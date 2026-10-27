@@ -1920,6 +1920,39 @@ class TestArchiveLockedObjectTags(TestTagTaxonomyMixin, TestCase):
         assert ObjectTag.objects.filter(pk=locked.pk, _value="Therians").exists()
         assert reapplied.deletion_locked is True
 
+    @ddt.data("association", "tag")
+    def test_tag_object_keeps_hidden_associations(self, hidden_by: str) -> None:
+        """
+        AC: saving a block's tags, changing only the visible ones, leaves an association the author cannot see alone.
+        """
+        self._replace_object_tags("obj1", ["Mammalia", "Fungi"])
+        hidden = self._get_object_tag("obj1", "Mammalia")
+        if hidden_by == "association":
+            ObjectTag.objects.filter(pk=hidden.pk).update(archived=True)
+        else:
+            Tag.objects.filter(pk=hidden.tag_id).update(archived=True)
+        assert [t.value for t in tagging_api.get_object_tags("obj1")] == ["Fungi"]
+
+        self._replace_object_tags("obj1", ["Archaea"])
+
+        assert [t.value for t in tagging_api.get_object_tags("obj1")] == ["Archaea"]
+        assert ObjectTag.objects.filter(object_id="obj1", _value="Mammalia").count() == 1
+        still_hidden = ObjectTag.objects.get(pk=hidden.pk)
+        assert still_hidden.archived is (hidden_by == "association")
+        assert still_hidden.deletion_locked is False
+
+    def test_tag_object_unarchives_unlocked_hidden_association_on_reapply(self) -> None:
+        """Re-applying an archived, unlocked association's own tag un-archives that same row."""
+        self._replace_object_tags("obj1", ["Mammalia"])
+        hidden = self._get_object_tag("obj1", "Mammalia")
+        ObjectTag.objects.filter(pk=hidden.pk).update(archived=True)
+
+        self._replace_object_tags("obj1", ["Mammalia", "Fungi"])
+
+        reapplied = ObjectTag.objects.get(pk=hidden.pk)
+        assert reapplied.archived is False
+        assert sorted(t.value for t in tagging_api.get_object_tags("obj1")) == ["Fungi", "Mammalia"]
+
     def test_tag_object_query_count_is_constant(self) -> None:
         """`tag_object()` removing a mixed set of tags runs the same queries however many tags it removes."""
         counts = []
