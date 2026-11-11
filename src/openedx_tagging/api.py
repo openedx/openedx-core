@@ -955,6 +955,7 @@ def lock_object_tags_for_deletion(object_tag_ids: Iterable[int]) -> None:
 
     UNSTABLE: this function is new, so its shape may change without a deprecation cycle.
 
+    A locked association is archived rather than deleted.
     Locks are permanent; there is no unlock.
 
     Call this before writing rows that depend on the object tag existing, in the same transaction. A delete that
