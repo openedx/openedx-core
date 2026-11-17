@@ -15,6 +15,7 @@ from django.test import TestCase
 from django.test.utils import CaptureQueriesContext
 
 import openedx_tagging.api as tagging_api
+from openedx_tagging.api import _get_current_tags as get_current_tags_unpatched
 from openedx_tagging.models import ObjectTag, Tag, Taxonomy
 
 from .test_models import TestTagTaxonomyMixin, get_tag
@@ -1522,7 +1523,10 @@ class TestDeletionLock(TestTagTaxonomyMixin, TestCase):
         real_update = QuerySet.update
 
         def delete_one_then_update(queryset: QuerySet[Any], **kwargs: Any) -> int:
-            ObjectTag.objects.filter(pk=vanishing.pk).delete()
+            # Delete the row just before the lock's own update. The delete runs an update too
+            # (archived=True), which must not trigger another delete.
+            if "deletion_locked" in kwargs:
+                ObjectTag.objects.filter(pk=vanishing.pk).delete()
             return real_update(queryset, **kwargs)
 
         with patch.object(QuerySet, "update", delete_one_then_update):
@@ -1754,9 +1758,9 @@ class TestArchiveLockedObjectTags(TestTagTaxonomyMixin, TestCase):
         assert reimported.archived is False
         assert reimported.deletion_locked is True
 
-    def test_archived_associations_do_not_count_toward_tag_limit(self) -> None:
+    def test_archived_object_tags_do_not_count_toward_tag_limit(self) -> None:
         """
-        Archived associations don't count toward OBJECT_MAX_TAGS.
+        Archived object tags don't count toward OBJECT_MAX_TAGS, with or without a taxonomy.
         """
         with patch("openedx_tagging.api.OBJECT_MAX_TAGS", 2):
             self._apply("obj1", ["Mammalia", "Fungi"])
@@ -1770,59 +1774,85 @@ class TestArchiveLockedObjectTags(TestTagTaxonomyMixin, TestCase):
             with pytest.raises(ValueError, match="Cannot add more than 2 tags"):
                 self._apply("obj1", ["Tag 4"], self.import_taxonomy)
 
+            tagging_api.tag_object("obj2", None, ["first", "second"], taxonomy_export_id="gone")
+            for object_tag in ObjectTag.objects.filter(object_id="obj2"):
+                tagging_api.lock_object_tags_for_deletion(object_tag.pk)
+            tagging_api.tag_object("obj2", None, [], taxonomy_export_id="gone")
+            assert ObjectTag.objects.filter(object_id="obj2", archived=True).count() == 2
+
+            tagging_api.tag_object("obj2", None, ["third", "fourth"], taxonomy_export_id="other")
+
+            with pytest.raises(ValueError, match="Cannot add more than 2 tags"):
+                tagging_api.tag_object("obj2", None, ["fifth"], taxonomy_export_id="another")
+
     @ddt.data(("Alpha", "alpha"), ("ß", "ss"), ("café", "cafe"))
     @ddt.unpack
-    def test_reapply_follows_database_collation(self, first: str, second: str) -> None:
+    def test_applying_value_restores_archived_object_tag_only_if_database_treats_it_as_equal(
+        self, first: str, second: str
+    ) -> None:
         """
-        Re-applying a value restores the archived row exactly when the database considers the values equal.
+        An archived free-text object tag is restored by a differently spelled value only if the database treats the
+        two spellings as equal; otherwise the archived object tag is left alone and a new one is created.
+
+        The database decides, because the unique constraint on the value uses its collation. MySQL, for example,
+        treats "Alpha" and "alpha" as equal, and SQLite doesn't.
         """
         taxonomy = self.free_text_taxonomy
         self._apply("obj1", [first], taxonomy)
         locked = self._locked("obj1", first, taxonomy)
         self._apply("obj1", [], taxonomy)
-        same = ObjectTag.objects.filter(pk=locked.pk, _value=second).exists()
-        known = {
-            "sqlite": {("Alpha", "alpha"): True, ("ß", "ss"): False, ("café", "cafe"): False},
-            "mysql": {("Alpha", "alpha"): True, ("café", "cafe"): True},  # ß is left out: not sure of its collation
-        }
-        if (first, second) in known.get(connection.vendor, {}):
-            assert same is known[connection.vendor][(first, second)]
+        database_treats_values_as_equal = ObjectTag.objects.filter(pk=locked.pk, _value=second).exists()
 
         self._apply("obj1", [second], taxonomy)
 
-        if same:
-            reapplied = ObjectTag.objects.get(object_id="obj1")
-            assert reapplied.pk == locked.pk
-            assert reapplied.value == second
-            assert reapplied.archived is False
-            assert reapplied.deletion_locked is True
+        if database_treats_values_as_equal:
+            restored = ObjectTag.objects.get(object_id="obj1")
+            assert restored.pk == locked.pk
+            assert restored.value == second
+            assert restored.archived is False
+            assert restored.deletion_locked is True
         else:
             still_archived = ObjectTag.objects.get(pk=locked.pk)
             assert still_archived.value == first
             assert still_archived.archived is True
-            new_tag = ObjectTag.objects.get(object_id="obj1", archived=False)
-            assert new_tag.pk != locked.pk
-            assert new_tag.value == second
-            assert new_tag.deletion_locked is False
+            new_object_tag = ObjectTag.objects.get(object_id="obj1", archived=False)
+            assert new_object_tag.pk != locked.pk
+            assert new_object_tag.value == second
+            assert new_object_tag.deletion_locked is False
 
-    def test_reapply_without_taxonomy_prefers_locked_match(self) -> None:
+    def test_applying_value_without_taxonomy_keeps_the_deletion_locked_object_tag(self) -> None:
         """
-        With several matching associations, re-applying reuses the locked one and removes the others.
+        When several object tags have an equal value, applying it keeps the deletion-locked one and removes the others.
         """
         kwargs: dict[str, Any] = {"taxonomy_export_id": "gone"}
         tagging_api.tag_object("obj1", None, ["Alpha", "alpha"], **kwargs)  # No unique constraint without a taxonomy
         assert ObjectTag.objects.filter(object_id="obj1").count() == 2
         # Pick by exact spelling in Python, since filtering on _value would match both rows.
-        locked = next(t for t in ObjectTag.objects.filter(object_id="obj1") if t.value == "alpha")
+        both_object_tags = ObjectTag.objects.filter(object_id="obj1")
+        locked = next(object_tag for object_tag in both_object_tags if object_tag.value == "alpha")
         tagging_api.lock_object_tags_for_deletion(locked.pk)
 
         tagging_api.tag_object("obj1", None, ["ALPHA"], **kwargs)
 
-        reapplied = ObjectTag.objects.get(object_id="obj1")
-        assert reapplied.pk == locked.pk
-        assert reapplied.value == "ALPHA"
-        assert reapplied.archived is False
-        assert reapplied.deletion_locked is True
+        restored = ObjectTag.objects.get(object_id="obj1")
+        assert restored.pk == locked.pk
+        assert restored.value == "ALPHA"
+        assert restored.archived is False
+        assert restored.deletion_locked is True
+
+    def test_applying_value_without_taxonomy_keeps_the_oldest_object_tag_if_none_is_locked(self) -> None:
+        """
+        When several unlocked object tags have an equal value, applying it keeps the one with the lowest id.
+        """
+        kwargs: dict[str, Any] = {"taxonomy_export_id": "gone"}
+        tagging_api.tag_object("obj1", None, ["Alpha", "alpha"], **kwargs)  # No unique constraint without a taxonomy
+        lowest_id = ObjectTag.objects.filter(object_id="obj1").order_by("pk")[0].pk
+
+        tagging_api.tag_object("obj1", None, ["ALPHA"], **kwargs)
+
+        kept = ObjectTag.objects.get(object_id="obj1")
+        assert kept.pk == lowest_id
+        assert kept.value == "ALPHA"
 
     def test_reapply_two_values_for_one_row_fails_atomically(self) -> None:
         """
@@ -1865,3 +1895,59 @@ class TestArchiveLockedObjectTags(TestTagTaxonomyMixin, TestCase):
                 self._locked(object_id, value, self.free_text_taxonomy)
             counts.append(self._query_count(self._apply, object_id, [], self.free_text_taxonomy))
         assert counts[0] == counts[1]
+
+    def test_applying_a_dropped_copy_again_makes_it_author_owned(self) -> None:
+        """
+        An archived copied object tag that is applied again becomes author-owned, so library sync leaves it alone.
+        """
+        self._apply("source", ["Mammalia"])
+        tagging_api.copy_tags("source", "dest")
+        locked = self._locked("dest", "Mammalia")
+        self._apply("source", [])
+        tagging_api.copy_tags("source", "dest")
+        assert ObjectTag.objects.get(pk=locked.pk).archived is True
+
+        self._apply("dest", ["Mammalia"])
+
+        restored = ObjectTag.objects.get(pk=locked.pk)
+        assert restored.archived is False
+        assert restored.is_copied is False
+        tagging_api.copy_tags("source", "dest")
+        assert ObjectTag.objects.get(pk=locked.pk).archived is False
+
+    def test_save_does_not_overwrite_a_lock_committed_after_reading(self) -> None:
+        """
+        A lock committed after `tag_object()` read an object tag survives, because only the changed columns are saved.
+        """
+        taxonomy = self.free_text_taxonomy
+        self._apply("obj1", ["Alpha"], taxonomy)
+        original_get_current_tags = get_current_tags_unpatched
+
+        def read_then_lock_in_database(*args: Any, **kwargs: Any) -> list[ObjectTag]:
+            existing_object_tags = original_get_current_tags(*args, **kwargs)
+            ObjectTag.objects.filter(object_id="obj1").update(deletion_locked=True)
+            return existing_object_tags
+
+        with patch("openedx_tagging.api._get_current_tags", read_then_lock_in_database):
+            self._apply("obj1", ["alpha"], taxonomy)
+
+        saved = ObjectTag.objects.get(object_id="obj1")
+        assert saved.value == "alpha"
+        assert saved.deletion_locked is True
+
+    def test_copy_tags_stores_the_spelling_of_the_source(self) -> None:
+        """
+        A restored copied free-text object tag takes the source's current spelling.
+        """
+        taxonomy = self.free_text_taxonomy
+        self._apply("source", ["Alpha"], taxonomy)
+        tagging_api.copy_tags("source", "dest")
+        locked = self._locked("dest", "Alpha", taxonomy)
+        self._apply("source", ["alpha"], taxonomy)
+
+        tagging_api.copy_tags("source", "dest")
+
+        copied = ObjectTag.objects.get(object_id="dest")
+        assert copied.pk == locked.pk
+        assert copied.value == "alpha"
+        assert copied.archived is False
