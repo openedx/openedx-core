@@ -16,6 +16,7 @@ import operator
 from collections import Counter, defaultdict
 from collections.abc import Iterable
 from enum import Enum
+from functools import partial
 from typing import Any, cast
 
 from django.db import models, transaction
@@ -26,10 +27,13 @@ from django.utils.translation import gettext as _
 
 from .data import TagDataQuerySet
 from .models import ObjectTag, Tag, Taxonomy
+from .models.base import ConcurrentDeleteError as _ConcurrentDeleteError
+from .models.base import _ConcurrentWrite, _retry_on_concurrent_write
 
 # Export this as part of the API
 TagDoesNotExist = Tag.DoesNotExist
 ObjectTagDoesNotExist = ObjectTag.DoesNotExist
+ConcurrentDeleteError = _ConcurrentDeleteError
 
 # Maximum number of tags allowed on any one object
 OBJECT_MAX_TAGS = 100
@@ -213,13 +217,18 @@ def resync_object_tags(object_tags: QuerySet | None = None) -> int:
     if not object_tags:
         object_tags = ObjectTag.objects.select_related("tag", "taxonomy")
 
+    # The fields resync() can change, each with the attribute that holds its stored value.
+    resynced_fields = {"taxonomy": "taxonomy_id", "tag": "tag_id", "_value": "_value", "_export_id": "_export_id"}
     num_changed = 0
     for object_tag in object_tags:
+        before = {field: getattr(object_tag, attribute) for field, attribute in resynced_fields.items()}
         changed = object_tag.resync()
         if changed:
-            # These rows were read before this save, so a `deletion_locked` committed in between must not be
-            # overwritten with the stale value. Only the columns that `resync()` can change are written.
-            object_tag.save(update_fields=["_export_id", "taxonomy", "tag", "_value"])
+            # Only the columns this resync changed are written, so that nothing set since the row was read, such
+            # as a deletion lock or a repaired tag, is overwritten with the stale value.
+            object_tag.save(update_fields=[
+                field for field, attribute in resynced_fields.items() if getattr(object_tag, attribute) != before[field]
+            ])
             num_changed += 1
 
     return num_changed
@@ -755,11 +764,70 @@ def delete_tags_from_taxonomy(
     with_subtags: bool
 ):
     """
-    Delete Tags that belong to a Taxonomy. If any of the Tags have children and
-    the `with_subtags` is not set to `True` it will fail, otherwise
-    the sub-tags will be deleted as well.
+    Delete Tags that belong to a Taxonomy. With `with_subtags`, their sub-tags are deleted as well.
+
+    A tag is archived instead if it, or any tag beneath it, has a deletion-locked association (``ObjectTag``).
+
+    :param taxonomy: The taxonomy the tags belong to.
+    :param tags: The values of the tags to delete.
+    :param with_subtags: Whether the tags' sub-tags may be deleted with them.
+    :raises ValueError: If the taxonomy is free-text or read-only, if a value is not a tag of this taxonomy, or if
+        a tag has unarchived sub-tags, at any depth, and `with_subtags` is not `True`.
+    :raises ConcurrentDeleteError: If tags or deletion locks kept being added beneath these tags on every attempt.
+    :raises ProtectedError: If none of the tags is archived by the rule above but another model still protects one
+        of them from deletion.
+    :raises IntegrityError: If the database refused every attempt to delete the tags.
     """
     taxonomy.delete_tags(tags, with_subtags)
+
+
+def delete_taxonomy(taxonomy: Taxonomy) -> None:
+    """
+    Delete the taxonomy, or archive it if any of its associations (``ObjectTag``) is deletion-locked.
+
+    An archived taxonomy stays in the database, and ``taxonomy.archived`` is set to match on the instance passed
+    in. Archiving does not set ``archived`` on the taxonomy's tags. When the taxonomy is deleted, the instance
+    passed in keeps its primary key, unlike after ``taxonomy.delete()``. Calling ``taxonomy.delete()`` directly
+    skips this rule.
+
+    :param taxonomy: The taxonomy to delete or archive.
+    :raises ProtectedError: If the taxonomy has no deletion-locked association but another model still protects
+        one of its tags from deletion.
+    :raises IntegrityError: If the database refused every attempt to delete the taxonomy.
+    :raises ConcurrentDeleteError: If, on every attempt, a deletion-locked association lost its taxonomy while
+        this taxonomy was being deleted.
+    """
+    taxonomy_id = taxonomy.pk
+    # This first check only saves work when the taxonomy is already known to be locked. The check that decides
+    # is the one each delete attempt makes.
+    if not is_taxonomy_locked_for_deletion(taxonomy_id):
+        if _retry_on_concurrent_write(partial(_delete_taxonomy_unless_locked, taxonomy_id)):
+            return
+    Taxonomy.objects.filter(pk=taxonomy_id).update(archived=True)
+    taxonomy.archived = True
+
+
+def _delete_taxonomy_unless_locked(taxonomy_id: int) -> bool:
+    """
+    Make one attempt to delete the taxonomy. Return False, deleting nothing, if it has a deletion-locked association.
+
+    Needs a transaction. The check after the delete catches an association that another transaction
+    deletion-locked, or added and deletion-locked, after the first read. It raises so that this attempt is
+    rolled back and made again. The check looks at every deletion-locked association without a taxonomy, so one
+    that never belonged to this taxonomy and reaches that state during the delete also causes another attempt.
+    """
+    if ObjectTag.objects.filter(taxonomy_id=taxonomy_id, deletion_locked=True).exists():
+        return False
+    # Deleting a taxonomy clears the taxonomy of its associations. A deletion-locked association that has no
+    # taxonomy after the delete, and was not in that state before it, may be one this delete orphaned. It may also
+    # be unrelated to this taxonomy, in which case the next attempt goes through.
+    orphaned = ObjectTag.objects.filter(deletion_locked=True, taxonomy__isnull=True)
+    orphaned_before = set(orphaned.values_list("pk", flat=True))
+    # The taxonomy is deleted by id, since a retry can't reuse an instance whose delete() already ran.
+    Taxonomy.objects.filter(pk=taxonomy_id).delete()
+    if orphaned.exclude(pk__in=orphaned_before).exists():
+        raise _ConcurrentWrite("A tag association was deletion-locked while its taxonomy was being deleted.")
+    return True
 
 
 def copy_tags(source_object_id: str, dest_object_id: str):
@@ -829,6 +897,17 @@ def _validated_object_tag_ids(object_tag_ids: Iterable[int]) -> set[int]:
     return ids
 
 
+def _lost_tag_or_taxonomy(before: ObjectTag, after: ObjectTag) -> bool:
+    """
+    Return whether an ObjectTag had a tag or a taxonomy in ``before`` that it no longer has in ``after``.
+
+    A tag or taxonomy that was missing and has been filled in is a repair, so it doesn't count.
+    """
+    lost_tag = before.tag_id is not None and after.tag_id is None
+    lost_taxonomy = before.taxonomy_id is not None and after.taxonomy_id is None
+    return lost_tag or lost_taxonomy
+
+
 def lock_object_tags_for_deletion(object_tag_ids: Iterable[int]) -> None:
     """
     Lock the given ObjectTags against deletion, recording that something outside the tagging app depends on them.
@@ -843,34 +922,41 @@ def lock_object_tags_for_deletion(object_tag_ids: Iterable[int]) -> None:
 
     :param object_tag_ids: An iterable of ObjectTag primary keys.
     :raises TypeError: If ``object_tag_ids`` is not an iterable of ints. ``str``, ``bytes``, and ``bool`` are rejected.
-    :raises ObjectTagDoesNotExist: If any id does not resolve to an ObjectTag. Nothing is locked when this is raised.
+    :raises ObjectTagDoesNotExist: If any id does not resolve to an ObjectTag, or if an ObjectTag, its tag, or its
+        taxonomy is deleted while this function runs. Nothing is locked when this is raised.
     """
     ids = _validated_object_tag_ids(object_tag_ids)
     if not ids:
         return
-    is_locked_by_id_map = dict(ObjectTag.objects.filter(pk__in=ids).values_list("pk", "deletion_locked"))
-    missing_ids = ids - is_locked_by_id_map.keys()
+    before = ObjectTag.objects.only("deletion_locked", "tag", "taxonomy").in_bulk(ids)
+    missing_ids = ids - before.keys()
     if missing_ids:
         raise ObjectTagDoesNotExist(f"ObjectTag ids not found: {sorted(missing_ids)}")
     # Only write the rows that are still unlocked. On MySQL, an UPDATE takes the row lock even when it changes
     # nothing, and keeps it until the caller's transaction ends. Writing an already-locked row would make every
     # caller that locks the same ObjectTag wait for the others to commit.
-    unlocked_ids = [object_tag_id for object_tag_id, is_locked in is_locked_by_id_map.items() if not is_locked]
+    unlocked_ids = [object_tag_id for object_tag_id, object_tag in before.items() if not object_tag.deletion_locked]
     if unlocked_ids:
-        # The savepoint lets the raise below undo the update.
+        # The savepoint lets the raises below undo the update.
         with transaction.atomic():
             # The deletion_locked=False condition means a caller that starts after another caller's commit matches
             # no row and keeps no lock. A caller that had to wait for that commit also matches no row, but keeps
             # the lock on the row it waited for until its own transaction ends. Callers that pile up behind the
             # first lock on a row therefore go through one at a time. That is accepted: it can only happen around
             # the first lock on a row, and the wait is short.
-            updated = ObjectTag.objects.filter(pk__in=unlocked_ids, deletion_locked=False).update(deletion_locked=True)
-            if updated != len(unlocked_ids):
-                # Another caller locked a row first, or a row was deleted. Only a deleted row is an error.
-                existing_ids = set(ObjectTag.objects.filter(pk__in=unlocked_ids).values_list("pk", flat=True))
-                deleted_ids = set(unlocked_ids) - existing_ids
-                if deleted_ids:
-                    raise ObjectTagDoesNotExist(f"ObjectTag ids not found: {sorted(deleted_ids)}")
+            ObjectTag.objects.filter(pk__in=unlocked_ids, deletion_locked=False).update(deletion_locked=True)
+            # The update waits for a concurrent delete of the row, its tag, or its taxonomy to finish, so what that
+            # delete did is read afterwards. Another caller locking the row first is not an error.
+            after = ObjectTag.objects.only("tag", "taxonomy").in_bulk(unlocked_ids)
+            deleted_ids = set(unlocked_ids) - after.keys()
+            if deleted_ids:
+                raise ObjectTagDoesNotExist(f"ObjectTag ids not found: {sorted(deleted_ids)}")
+            orphaned_ids = [pk for pk in unlocked_ids if _lost_tag_or_taxonomy(before[pk], after[pk])]
+            if orphaned_ids:
+                raise ObjectTagDoesNotExist(
+                    "ObjectTag ids whose tag or taxonomy was deleted before they could be locked: "
+                    f"{sorted(orphaned_ids)}"
+                )
 
 
 def get_tags_locked_for_deletion(tag_ids: Iterable[int]) -> set[int]:
