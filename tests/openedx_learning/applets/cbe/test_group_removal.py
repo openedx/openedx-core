@@ -28,6 +28,8 @@ from openedx_learning.models import (
 from openedx_tagging.api import get_object_tags
 from openedx_tagging.models import ObjectTag, Tag
 
+from .utils import make_object_tag
+
 pytestmark = pytest.mark.django_db
 
 CHANGE_OBJECTTAG_OBJECTID = "oel_tagging.change_objecttag_objectid"
@@ -46,11 +48,6 @@ def _allow_object_level_tagging() -> Iterator[None]:
     rules.set_perm(CHANGE_OBJECTTAG_OBJECTID, lambda _user, _object_id: True)
     yield
     rules.set_perm(CHANGE_OBJECTTAG_OBJECTID, original)
-
-
-def _make_object_tag(competency_taxonomy: CompetencyTaxonomy, tag: Tag, object_id: str) -> ObjectTag:
-    """Create an ObjectTag for `object_id`, distinct from the conftest `object_tag` fixture's own row."""
-    return ObjectTag.objects.create(object_id=object_id, taxonomy=competency_taxonomy, tag=tag)
 
 
 def _make_criterion(
@@ -106,8 +103,8 @@ def test_multilevel_cascade_hard_delete_counts_the_descendant_group_and_both_cri
     root = CompetencyCriteriaGroup.objects.create(tag=tag)
     target = CompetencyCriteriaGroup.objects.create(tag=tag, course=course_run, parent=root)
     child = CompetencyCriteriaGroup.objects.create(tag=tag, parent=target)
-    object_tag_a = _make_object_tag(competency_taxonomy, tag, "obj-a")
-    object_tag_b = _make_object_tag(competency_taxonomy, tag, "obj-b")
+    object_tag_a = make_object_tag(competency_taxonomy, tag, "obj-a")
+    object_tag_b = make_object_tag(competency_taxonomy, tag, "obj-b")
     criterion_a = _make_criterion(child, object_tag_a, default_rule_profile)
     criterion_b = _make_criterion(child, object_tag_b, default_rule_profile)
 
@@ -243,7 +240,7 @@ def test_orphaned_object_tag_is_removed_on_hard_delete(
     """An object_tag referenced only by a criterion inside the deleted subtree is untagged too."""
     root = CompetencyCriteriaGroup.objects.create(tag=tag)
     target = CompetencyCriteriaGroup.objects.create(tag=tag, course=course_run, parent=root)
-    object_tag = _make_object_tag(competency_taxonomy, tag, "obj-only-in-subtree")
+    object_tag = make_object_tag(competency_taxonomy, tag, "obj-only-in-subtree")
     _make_criterion(target, object_tag, default_rule_profile)
 
     delete_or_archive_competency_criteria_group(target.id, user)
@@ -288,7 +285,7 @@ def test_untag_with_the_competency_taxonomy_disabled_removes_only_the_orphaned_o
     target = CompetencyCriteriaGroup.objects.create(tag=tag, course=course_run, parent=root)
     criterion = _make_criterion(target, object_tag, default_rule_profile)
     other_tag = Tag.objects.create(taxonomy=competency_taxonomy, value="Reading Poetry")
-    other_object_tag = _make_object_tag(competency_taxonomy, other_tag, object_tag.object_id)
+    other_object_tag = make_object_tag(competency_taxonomy, other_tag, object_tag.object_id)
     other_criterion = _make_criterion(
         CompetencyCriteriaGroup.objects.create(tag=other_tag), other_object_tag, default_rule_profile
     )
@@ -319,7 +316,7 @@ def test_hard_delete_leaves_a_tag_of_another_competency_on_the_same_object(
     target = CompetencyCriteriaGroup.objects.create(tag=tag, course=course_run, parent=root)
     _make_criterion(target, object_tag, default_rule_profile)
     other_tag = Tag.objects.create(taxonomy=competency_taxonomy, value="Reading Poetry")
-    other_object_tag = _make_object_tag(competency_taxonomy, other_tag, object_tag.object_id)
+    other_object_tag = make_object_tag(competency_taxonomy, other_tag, object_tag.object_id)
     other_criterion = _make_criterion(
         CompetencyCriteriaGroup.objects.create(tag=other_tag), other_object_tag, default_rule_profile
     )
@@ -570,8 +567,8 @@ def test_group_archive_with_group_level_progress_archives_every_rule_object_tag(
     root = CompetencyCriteriaGroup.objects.create(tag=tag)
     target = CompetencyCriteriaGroup.objects.create(tag=tag, course=course_run, parent=root)
     leaf = CompetencyCriteriaGroup.objects.create(tag=tag, parent=target)
-    object_tag_a = _make_object_tag(competency_taxonomy, tag, "obj-a")
-    object_tag_b = _make_object_tag(competency_taxonomy, tag, "obj-b")
+    object_tag_a = make_object_tag(competency_taxonomy, tag, "obj-a")
+    object_tag_b = make_object_tag(competency_taxonomy, tag, "obj-b")
     criterion_a = _make_criterion(leaf, object_tag_a, default_rule_profile)
     criterion_b = _make_criterion(leaf, object_tag_b, default_rule_profile)
     StudentCompetencyCriteriaGroupStatus.objects.create(
@@ -602,8 +599,8 @@ def test_group_archive_leaves_an_object_tag_an_active_rule_outside_the_subtree_u
     target = CompetencyCriteriaGroup.objects.create(tag=tag, course=course_run, parent=root)
     group_to_remove = CompetencyCriteriaGroup.objects.create(tag=tag, parent=target)
     sibling_group_that_stays = CompetencyCriteriaGroup.objects.create(tag=tag, parent=target)
-    object_tag_used_in_both_groups = _make_object_tag(competency_taxonomy, tag, "obj-shared")
-    object_tag_used_only_in_removed_group = _make_object_tag(competency_taxonomy, tag, "obj-own")
+    object_tag_used_in_both_groups = make_object_tag(competency_taxonomy, tag, "obj-shared")
+    object_tag_used_only_in_removed_group = make_object_tag(competency_taxonomy, tag, "obj-own")
     _make_criterion(group_to_remove, object_tag_used_in_both_groups, default_rule_profile)
     _make_criterion(group_to_remove, object_tag_used_only_in_removed_group, default_rule_profile)
     active_criterion_in_sibling_group = _make_criterion(
@@ -731,7 +728,7 @@ def test_cascade_stops_at_an_ancestor_with_a_surviving_sibling_group(
     target = CompetencyCriteriaGroup.objects.create(tag=tag, parent=course_level)
     _make_criterion(target, object_tag, default_rule_profile)
     sibling = CompetencyCriteriaGroup.objects.create(tag=tag, parent=course_level)
-    sibling_object_tag = _make_object_tag(competency_taxonomy, tag, "obj-sibling")
+    sibling_object_tag = make_object_tag(competency_taxonomy, tag, "obj-sibling")
     sibling_criterion = _make_criterion(sibling, sibling_object_tag, default_rule_profile)
 
     delete_or_archive_competency_criteria_group(target.id, user)
@@ -762,7 +759,7 @@ def test_archive_cascade_stops_at_an_ancestor_with_a_surviving_sibling_group(
         user=user, criterion=criterion, status_id=MasteryStatus.DEMONSTRATED, created=now, modified=now,
     )
     sibling = CompetencyCriteriaGroup.objects.create(tag=tag, parent=course_level)
-    sibling_object_tag = _make_object_tag(competency_taxonomy, tag, "obj-sibling")
+    sibling_object_tag = make_object_tag(competency_taxonomy, tag, "obj-sibling")
     _make_criterion(sibling, sibling_object_tag, default_rule_profile)
 
     result = delete_or_archive_competency_criteria_group(target.id, user)
@@ -789,7 +786,7 @@ def test_archiving_one_group_leaves_a_sibling_group_with_its_own_status_untouche
     course_level = CompetencyCriteriaGroup.objects.create(tag=tag, course=course_run, parent=root)
     group_a = CompetencyCriteriaGroup.objects.create(tag=tag, parent=course_level)
     group_b = CompetencyCriteriaGroup.objects.create(tag=tag, parent=course_level)
-    object_tags = [_make_object_tag(competency_taxonomy, tag, f"obj-{name}") for name in ("a1", "a2", "b1")]
+    object_tags = [make_object_tag(competency_taxonomy, tag, f"obj-{name}") for name in ("a1", "a2", "b1")]
     a_with_status = _make_criterion(group_a, object_tags[0], default_rule_profile)
     a_without_status = _make_criterion(group_a, object_tags[1], default_rule_profile)
     b_criterion = _make_criterion(group_b, object_tags[2], default_rule_profile)
@@ -826,8 +823,8 @@ def test_repeat_delete_on_a_child_archived_only_because_a_sibling_had_status_sta
     parent = CompetencyCriteriaGroup.objects.create(tag=tag, course=course_run, parent=root)
     group_a = CompetencyCriteriaGroup.objects.create(tag=tag, parent=parent)
     group_b = CompetencyCriteriaGroup.objects.create(tag=tag, parent=parent)
-    a_object_tag = _make_object_tag(competency_taxonomy, tag, "obj-a")
-    b_object_tag = _make_object_tag(competency_taxonomy, tag, "obj-b")
+    a_object_tag = make_object_tag(competency_taxonomy, tag, "obj-a")
+    b_object_tag = make_object_tag(competency_taxonomy, tag, "obj-b")
     a_criterion = _make_criterion(group_a, a_object_tag, default_rule_profile)
     b_criterion = _make_criterion(group_b, b_object_tag, default_rule_profile)
     StudentCompetencyCriterionStatus.objects.create(
