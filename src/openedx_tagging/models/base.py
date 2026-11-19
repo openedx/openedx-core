@@ -13,6 +13,7 @@ from django.core.exceptions import ObjectDoesNotExist, ValidationError
 from django.db import DatabaseError, IntegrityError, models, transaction
 from django.db.models import F, Q, Value
 from django.db.models.functions import Concat, Length, Replace, Substr
+from django.dispatch import Signal
 from django.utils.functional import cached_property
 from django.utils.translation import gettext_lazy as _
 
@@ -400,6 +401,10 @@ class TagIsArchived(Tag.DoesNotExist):
 
 Tag.IsArchived = TagIsArchived
 
+
+# Sent by Taxonomy.delete_tags() with ``tag_ids``, the tags it has just archived. signal_handlers.py receives it,
+# because importing tasks.py here would be circular.
+_tags_archived_signal = Signal()
 
 _T = TypeVar("_T")
 
@@ -930,6 +935,13 @@ class Taxonomy(models.Model):
         )
         if tag_ids_to_archive:
             self.tag_set.filter(id__in=tag_ids_to_archive).update(archived=True)
+            # A bulk update sends no model signal, so the archive is announced here. Tags that were already archived
+            # are skipped, because this call changes nothing about them.
+            newly_archived_ids = [
+                tag_id for tag_id in tag_ids_to_archive if not tags_to_remove_by_id[tag_id].archived
+            ]
+            if newly_archived_ids:
+                _tags_archived_signal.send(sender=Taxonomy, tag_ids=newly_archived_ids)
 
         if tag_ids_to_delete:
             # Deleting a tag clears the tag of its associations. A deletion-locked association in this taxonomy
