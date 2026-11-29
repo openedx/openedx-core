@@ -6,18 +6,20 @@ from __future__ import annotations
 from contextlib import nullcontext
 from datetime import datetime, timezone
 from typing import Any
+from unittest import mock
 from uuid import UUID
 
 import pytest
 from django.contrib.auth import get_user_model
 from django.core.exceptions import ValidationError
-from django.db import transaction
+from django.db import IntegrityError, OperationalError, connection, transaction
 from django.db.models import QuerySet
 from django.test import TestCase, TransactionTestCase
 
 from openedx_content.applets.containers import api as containers_api
 from openedx_content.applets.publishing import api as publishing_api
 from openedx_content.applets.publishing import signals
+from openedx_content.applets.publishing.contextmanagers import get_active_draft_change_log
 from openedx_content.applets.publishing.models import (
     Draft,
     DraftChangeLog,
@@ -908,6 +910,162 @@ class DraftChangeLogTestCase(TestCase):
             publishing_api.set_draft_version(entity.id, v1.pk)
 
         assert DraftChangeLog.objects.all().count() == 1
+
+
+class BulkDraftChangesErrorTestCase(TransactionTestCase):
+    """
+    Test that an error inside bulk_draft_changes_for() unwinds cleanly.
+
+    The original exception should come out, the changes made in the block
+    should be rolled back, and the database connection should be left with no
+    open atomic block, so that it can still be used afterwards.
+
+    This needs TransactionTestCase, because TestCase's wrapping transaction
+    hides the problem: the connection is in an atomic block for the whole test.
+    """
+
+    now: datetime
+    learning_package_1: LearningPackage
+    learning_package_2: LearningPackage
+
+    def setUp(self) -> None:
+        super().setUp()
+        self.now = datetime(2024, 6, 15, 12, 0, 0, tzinfo=timezone.utc)
+        self.learning_package_1 = publishing_api.create_learning_package(
+            "bulk_error_lp_1",
+            "Bulk Draft Changes Error LP 1",
+            created=self.now,
+        )
+        self.learning_package_2 = publishing_api.create_learning_package(
+            "bulk_error_lp_2",
+            "Bulk Draft Changes Error LP 2",
+            created=self.now,
+        )
+        self.entity = publishing_api.create_publishable_entity(
+            self.learning_package_1.id,
+            "existing_entity",
+            created=self.now,
+            created_by=None,
+        )
+        publishing_api.create_publishable_entity_version(
+            self.entity.id,
+            version_num=1,
+            title="Existing Entity v1",
+            created=self.now,
+            created_by=None,
+        )
+        self.change_log_ids_before = set(DraftChangeLog.objects.values_list("id", flat=True))
+
+    def _make_changes(self) -> None:
+        """
+        Make a change that the tests expect to be rolled back.
+        """
+        entity = publishing_api.create_publishable_entity(
+            self.learning_package_1.id,
+            "rolled_back_entity",
+            created=self.now,
+            created_by=None,
+        )
+        publishing_api.create_publishable_entity_version(
+            entity.id,
+            version_num=1,
+            title="Rolled Back Entity v1",
+            created=self.now,
+            created_by=None,
+        )
+
+    def _raise_integrity_error(self) -> None:
+        """
+        Make the library raise an error from inside one of its atomic blocks.
+
+        Creating a version number that already exists is what the loser of two
+        concurrent edits gets. The atomic(savepoint=False) block inside
+        create_publishable_entity_version() marks the transaction as needing a
+        rollback on its way out, so no more queries can run in it.
+        """
+        publishing_api.create_publishable_entity_version(
+            self.entity.id,
+            version_num=1,
+            title="Duplicate Version",
+            created=self.now,
+            created_by=None,
+        )
+
+    def _assert_clean_state(self) -> None:
+        """
+        Assert that the changes were rolled back and the connection is usable.
+        """
+        assert not connection.in_atomic_block
+        assert not connection.needs_rollback
+        assert get_active_draft_change_log(self.learning_package_1.id) is None
+        assert get_active_draft_change_log(self.learning_package_2.id) is None
+
+        # These are also queries on the connection, so they check that it works.
+        assert not PublishableEntity.objects.filter(entity_ref="rolled_back_entity").exists()
+        assert set(DraftChangeLog.objects.values_list("id", flat=True)) == self.change_log_ids_before
+
+        # And a later change outside of a bulk context gets a new DraftChangeLog
+        # of its own, not one left over from the failed block.
+        v2 = publishing_api.create_publishable_entity_version(
+            self.entity.id,
+            version_num=2,
+            title="Existing Entity v2",
+            created=self.now,
+            created_by=None,
+        )
+        draft = Draft.objects.get(entity_id=self.entity.id)
+        assert draft.version_id == v2.pk
+        assert draft.draft_log_record is not None
+        assert draft.draft_log_record.draft_change_log_id not in self.change_log_ids_before
+
+    def test_error_in_block(self) -> None:
+        with pytest.raises(IntegrityError):
+            with publishing_api.bulk_draft_changes_for(self.learning_package_1.id):
+                self._make_changes()
+                self._raise_integrity_error()
+
+        self._assert_clean_state()
+
+    def test_error_in_block_inside_atomic(self) -> None:
+        """
+        The caller's own atomic block, as with ATOMIC_REQUESTS.
+        """
+        with pytest.raises(IntegrityError):
+            with transaction.atomic(), publishing_api.bulk_draft_changes_for(self.learning_package_1.id):
+                self._make_changes()
+                self._raise_integrity_error()
+
+        self._assert_clean_state()
+
+    def test_error_in_nested_block(self) -> None:
+        with pytest.raises(IntegrityError):
+            with publishing_api.bulk_draft_changes_for(self.learning_package_1.id):
+                self._make_changes()
+                with publishing_api.bulk_draft_changes_for(self.learning_package_2.id):
+                    self._raise_integrity_error()
+
+        self._assert_clean_state()
+
+    def test_error_creating_change_log(self) -> None:
+        with mock.patch.object(DraftChangeLog.objects, "create", side_effect=OperationalError("simulated")):
+            with pytest.raises(OperationalError, match="simulated"):
+                with publishing_api.bulk_draft_changes_for(self.learning_package_1.id):
+                    pytest.fail("The block should not run if the DraftChangeLog can't be created.")
+
+        self._assert_clean_state()
+
+    def test_error_in_exit_callback(self) -> None:
+        class CallbackError(Exception):
+            pass
+
+        with mock.patch.object(
+            publishing_api, "_create_side_effects_for_change_log", side_effect=CallbackError("simulated")
+        ):
+            with pytest.raises(CallbackError):
+                with publishing_api.bulk_draft_changes_for(self.learning_package_1.id):
+                    self._make_changes()
+
+        self._assert_clean_state()
 
 
 class PublishLogTestCase(TestCase):
@@ -2414,9 +2572,9 @@ class TestContainerSideEffects(TestCase):
 
         assert not component_change.affected_by.exists()
         assert unit_change.affected_by.count() == 1
-        assert unit_change.affected_by.first().cause == component_change
+        assert unit_change.affected_by.get().cause == component_change
         assert subsection_change.affected_by.count() == 1
-        assert subsection_change.affected_by.first().cause == unit_change
+        assert subsection_change.affected_by.get().cause == unit_change
 
         publish_log = publishing_api.publish_all_drafts(self.learning_package.id)
         assert publish_log.records.count() == 3
