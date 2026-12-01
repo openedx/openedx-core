@@ -132,8 +132,10 @@ def test_subtree_course_backfill_follows_the_derivation_rule(migrator, monkeypat
     """
     Migrating 0018 to 0019 backfills subtree_course on a nested tree built through historical models.
 
-    The tree has groups above any course, a course-level group, and groups nested below it. Each
-    group ends up with its own course if it has one, else its parent's subtree course, else null.
+    The tree has groups above any course, a course-level group, groups nested below it, and a legacy
+    group with a second course nested inside the first course's branch. Each group ends up with its
+    parent's subtree course if it has one, else its own course, else null, so the first course on the
+    path from the root wins, as it does when a tree read places a group in a branch.
     The batch size is patched down to 1 so the batching loop runs more than once per course.
     """
     monkeypatch.setattr(subtree_migration, "BACKFILL_BATCH_SIZE", 1)
@@ -149,6 +151,9 @@ def test_subtree_course_backfill_follows_the_derivation_rule(migrator, monkeypat
     run_a = CourseRun.objects.create(
         catalog_course=catalog_course, run_code="A", course_key="course-v1:Org1+Math100+A", title="Math",
     )
+    run_b = CourseRun.objects.create(
+        catalog_course=catalog_course, run_code="B", course_key="course-v1:Org1+Math100+B", title="Math",
+    )
     tag = _create_tag(apps, _create_taxonomy(apps), "Competency A")
 
     root = Group.objects.create(tag=tag, scope_code=f"tag:{tag.pk}")
@@ -157,6 +162,8 @@ def test_subtree_course_backfill_follows_the_derivation_rule(migrator, monkeypat
     leaf = Group.objects.create(tag=tag, parent=course_a)
     nested = Group.objects.create(tag=tag, parent=leaf)
     archived_leaf = Group.objects.create(tag=tag, parent=course_a, archived=True)
+    nested_course_b = Group.objects.create(tag=tag, parent=course_a, course=run_b)
+    below_nested_course_b = Group.objects.create(tag=tag, parent=nested_course_b)
 
     new_state = migrator.apply_tested_migration(SUBTREE_MIGRATE_TO)
     NewGroup = new_state.apps.get_model("openedx_learning", "CompetencyCriteriaGroup")
@@ -168,6 +175,8 @@ def test_subtree_course_backfill_follows_the_derivation_rule(migrator, monkeypat
         leaf: run_a.pk,
         nested: run_a.pk,
         archived_leaf: run_a.pk,
+        nested_course_b: run_a.pk,
+        below_nested_course_b: run_a.pk,
     }
     for group, course_id in expected_course_id.items():
         assert NewGroup.objects.get(pk=group.pk).subtree_course_id == course_id, group.pk

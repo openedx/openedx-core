@@ -210,23 +210,35 @@ class CompetencyCriteriaGroup(models.Model):
 
         The value is this group's own course, else its parent's subtree course, else None.
         """
-        parent_subtree_course_id = None
+        ancestor: tuple[CourseRun.ID | None, CourseRun.ID | None, int | None] | None = None
         if self.parent_id is not None:
             if "parent" in self._state.fields_cache:
-                parent_subtree_course_id = self.parent.subtree_course_id if self.parent is not None else None
+                if self.parent is not None:
+                    ancestor = (self.parent.subtree_course_id, self.parent.course_id, self.parent.parent_id)
             else:
-                parent_subtree_course_id = (
-                    CompetencyCriteriaGroup.objects.filter(pk=self.parent_id)
-                    .values_list("subtree_course_id", flat=True)
-                    .first()
-                )
-        if self.course_id is not None:
-            if parent_subtree_course_id is not None:
+                ancestor = self._ancestor_row(self.parent_id)
+        parent_subtree_course_id = ancestor[0] if ancestor is not None else None
+        if self.course_id is None:
+            return parent_subtree_course_id
+        # A NULL subtree_course does not prove the parent is above every course, because bulk_create() and fixture
+        # loads never set it. Walk up and check each ancestor's own course before allowing a new one.
+        while ancestor is not None:
+            ancestor_subtree_course_id, ancestor_course_id, grandparent_id = ancestor
+            if ancestor_subtree_course_id is not None or ancestor_course_id is not None:
                 raise ValidationError(
                     _("A CompetencyCriteriaGroup with its own course cannot be created inside a course-scoped subtree.")
                 )
-            return self.course_id
-        return parent_subtree_course_id
+            ancestor = self._ancestor_row(grandparent_id) if grandparent_id is not None else None
+        return self.course_id
+
+    @staticmethod
+    def _ancestor_row(group_id: int) -> tuple[CourseRun.ID | None, CourseRun.ID | None, int | None] | None:
+        """Return ``(subtree_course_id, course_id, parent_id)`` for the group ``group_id``, or None if it is gone."""
+        return (
+            CompetencyCriteriaGroup.objects.filter(pk=group_id)
+            .values_list("subtree_course_id", "course_id", "parent_id")
+            .first()
+        )
 
     def save(self, *args, **kwargs):
         """
