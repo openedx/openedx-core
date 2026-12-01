@@ -2188,9 +2188,10 @@ def test_archived_course_keys_ignores_archived_leaf_groups_and_criteria_under_an
     y = make_course_run(organization, "CS200", "2026")
     root = CompetencyCriteriaGroup.objects.create(tag=tag, parent=None)
     course_level = create_course_level_group(tag, y, root)
-    _archived_leaf_group = CompetencyCriteriaGroup.objects.create(
+    # bulk_create() skips save(), which rejects a group with its own course inside a course-scoped subtree.
+    CompetencyCriteriaGroup.objects.bulk_create([CompetencyCriteriaGroup(
         tag=tag, parent=course_level, course=y if leaf_group_carries_course else None, archived=True,
-    )
+    )])
     active_leaf_group = CompetencyCriteriaGroup.objects.create(tag=tag, parent=course_level, course=None)
     for block_id, archived in (("p1", True), ("p2", False)):
         object_tag = ObjectTag.objects.create(object_id=usage_key(y, block_id), taxonomy=tag.taxonomy, tag=tag)
