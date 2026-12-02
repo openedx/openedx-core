@@ -18,7 +18,7 @@ from django.utils.translation import gettext_lazy as _
 from opaque_keys import InvalidKeyError
 from opaque_keys.edx.keys import CourseKey, UsageKey
 
-from openedx_catalog.api import get_course_run
+from openedx_catalog.api import get_course_run, get_course_run_ids
 from openedx_catalog.models_api import CourseRun
 from openedx_tagging import api as tagging_api
 from openedx_tagging.api import create_taxonomy, get_ancestor_tags, get_descendant_tags
@@ -242,11 +242,14 @@ def _find_active_groups(
     active group to the key of the course run whose branch it is in, or to None for the root.
 
     ``groups`` must hold every group of one competency, archived ones included, with ``course``
-    loaded; any order works, and ``active_groups`` follows it.
+    loaded; any order works, and ``active_groups`` follows it. A scoped read passes only the groups
+    above any course and the requested branches, which still connect to the root.
     """
     # Walk down from the roots instead of relying on row order. A group's parent is fixed once
     # saved, but a QuerySet.update() can still give a group a parent with a larger id, and
-    # ordering by parent_id would then visit that child before its parent.
+    # ordering by parent_id would then visit that child before its parent. The branch must come from
+    # course, not subtree_course: a group whose subtree_course is NULL still places correctly by its
+    # branch, and placing it by subtree_course would put it in every scope.
     children_by_parent_id: dict[int | None, list[CompetencyCriteriaGroup]] = {}
     for group in groups:
         children_by_parent_id.setdefault(group.parent_id, []).append(group)
@@ -388,14 +391,14 @@ def get_competency_criteria_tree(tag: Tag, course_keys: list[CourseKey] | None =
     For the tree above, ``course_keys=[Z, X]`` returns the root, Z's branch, and X's branch, with
     ``archived_course_keys=[]``. ``course_keys=[Y]`` returns only the root, with
     ``archived_course_keys=[Y]``.
+
+    A group re-parented behind ``save()`` keeps its old ``subtree_course``, so a scoped read may omit it.
     """
+    run_ids_by_key = get_course_run_ids(course_keys) if course_keys else {}
+    scoped_run_ids = None if course_keys is None else set(run_ids_by_key.values())
     # Archived rows are fetched too: they are skipped for the tree but still read to find the
     # course runs whose course-level group is archived.
-    groups = list(
-        CompetencyCriteriaGroup.objects.filter(tag=tag)
-        .select_related("course")
-        .order_by(F("parent_id").asc(nulls_first=True), "ordering", "id")
-    )
+    groups = list(_tree_groups_queryset(tag, scoped_run_ids))
     if not groups:
         return CompetencyCriteriaTree(
             groups=[], criteria=[], criteria_count=0, total_criteria_count=0, archived_course_keys=[],
@@ -419,8 +422,15 @@ def get_competency_criteria_tree(tag: Tag, course_keys: list[CourseKey] | None =
     if course_keys is None:
         total_criteria_count = len(criteria)
     else:
+        # The scoped walk above saw only some branches, so reachability for the count needs its own scan.
+        # Thin (id, parent_id) rows keep it cheap. A single aggregate count over live criteria whose group is
+        # live is not used because it assumes no live group sits under an archived one, and the reachability
+        # rule documented above does not.
+        reachable_group_ids = _reachable_group_ids(
+            CompetencyCriteriaGroup.objects.filter(tag=tag, archived=False).values_list("id", "parent_id")
+        )
         total_criteria_count = CompetencyCriterion.objects.filter(
-            group_id__in=group_id_to_branch_course_key_map.keys(), archived=False,
+            group_id__in=reachable_group_ids, archived=False,
         ).count()
 
     return CompetencyCriteriaTree(
@@ -430,6 +440,42 @@ def get_competency_criteria_tree(tag: Tag, course_keys: list[CourseKey] | None =
         total_criteria_count=total_criteria_count,
         archived_course_keys=sorted(archived_course_keys, key=str),
     )
+
+
+def _tree_groups_queryset(tag: Tag, scoped_run_ids: set[int] | None) -> QuerySet[CompetencyCriteriaGroup]:
+    """
+    Return the groups of ``tag``, archived ones included, in tree-read order, with ``course`` loaded.
+
+    ``scoped_run_ids=None`` returns every group. A set returns only the groups above any course
+    (``subtree_course`` is null) and the groups whose branch belongs to one of those course runs, so a
+    scoped read loads full rows only for those groups. A course-level group's ``subtree_course`` is its
+    own course, so an archived course-level group of a requested course run is still returned.
+    ``total_criteria_count`` still needs reachability over the whole tree, so the caller reads thin
+    ``(id, parent_id)`` rows of every non-archived group separately.
+    """
+    groups = CompetencyCriteriaGroup.objects.filter(tag=tag)
+    if scoped_run_ids is not None:
+        groups = groups.filter(Q(subtree_course__isnull=True) | Q(subtree_course_id__in=scoped_run_ids))
+    return groups.select_related("course").order_by(F("parent_id").asc(nulls_first=True), "ordering", "id")
+
+
+def _reachable_group_ids(rows: Iterable[tuple[int, int | None]]) -> set[int]:
+    """
+    Return the ids reachable from the roots, given ``(id, parent_id)`` rows of non-archived groups.
+
+    A group whose parent is missing from ``rows`` (for example an archived parent) is unreachable,
+    and so is everything below it.
+    """
+    child_ids_by_parent_id: dict[int | None, list[int]] = {}
+    for group_id, parent_id in rows:
+        child_ids_by_parent_id.setdefault(parent_id, []).append(group_id)
+    reachable: set[int] = set()
+    pending = list(child_ids_by_parent_id.get(None, []))
+    while pending:
+        group_id = pending.pop()
+        reachable.add(group_id)
+        pending.extend(child_ids_by_parent_id.get(group_id, []))
+    return reachable
 
 
 def _create_leaf_group(
