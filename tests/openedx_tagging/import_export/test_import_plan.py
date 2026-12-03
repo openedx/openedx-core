@@ -1,9 +1,9 @@
 """
 Test for import_plan functions
 """
-import re
-
 from unittest.mock import patch
+
+import re
 
 import ddt  # type: ignore[import]
 from django.db import transaction

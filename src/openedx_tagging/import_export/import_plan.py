@@ -22,8 +22,8 @@ from .actions import (
     available_actions,
 )
 from .exceptions import (
-    ArchivedTagCollisionError,
     DeletedParentError,
+    ArchivedTagCollisionError,
     DuplicateFinalIdError,
     ParentCycleError,
     StaleIdTargetedByPlainRowError,
