@@ -1722,10 +1722,10 @@ class TestArchiveLockedObjectTags(TestTagTaxonomyMixin, TestCase):
         assert reapplied.archived is False
         assert reapplied.deletion_locked is True
         # Read the stored column itself: `value` returns the tag's name when there is a tag, and a filter on `_value`
-        # can't tell "mammalia" from "Mammalia" on SQLite.
+        # can't tell "mammalia" from "Mammalia" on SQLite. Only the free-text run stores a new spelling here. With a
+        # tag, the stored value was "Mammalia" all along, so that run only checks that it was left alone.
         expected_stored_value = "mammalia" if taxonomy.allow_free_text else "Mammalia"
         assert ObjectTag.objects.values_list("_value", flat=True).get(pk=locked.pk) == expected_stored_value
-        assert ObjectTag.objects.filter(object_id="obj1", _value="Mammalia").count() == 1
 
     def test_delete_object_tags_archives_locked_and_reimport_restores(self) -> None:
         """

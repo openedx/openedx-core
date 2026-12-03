@@ -72,7 +72,8 @@ class TagQuerySet(models.QuerySet["Tag"]):
 
 class ObjectTagQuerySet(models.QuerySet["ObjectTag"]):
     """
-    QuerySet for :class:`ObjectTag` with an opt-in filter for archived rows.
+    QuerySet for :class:`ObjectTag` with an opt-in filter for archived rows, and a ``delete()`` that archives
+    deletion-locked object tags instead of deleting them.
 
     Plain ``ObjectTag.objects`` still returns archived object tags.
     """
@@ -102,17 +103,20 @@ class ObjectTagQuerySet(models.QuerySet["ObjectTag"]):
         self._result_cache = None
         return delete_result
 
+    # Keeps delete() off the manager, as Django's own does, so `ObjectTag.objects.delete()` can't delete the table.
+    # Set through __dict__ because mypy rejects assigning an attribute to a function.
+    delete.__dict__["queryset_only"] = True
+
 
 def _archive_or_delete_object_tags(object_tags: ObjectTagQuerySet) -> tuple[list[int], tuple[int, dict[str, int]]]:
     """
     Archive the deletion-locked object tags in a queryset and delete the others, in one transaction.
 
-    The database is chosen by Django's router. Returns the ids of the object tags that were archived, so that
-    callers don't need to read the rows again, together with Django's ``(total, {model_label: count})`` delete
-    result, counting archived object tags as deleted.
-
     This is a module-level function so that ``ObjectTagQuerySet.delete()`` and ``ObjectTag.delete()`` can share it
     without calling each other's private methods.
+
+    :return: The ids of the archived object tags, and Django's ``(total, {model_label: count})`` delete result with
+        archived object tags counted as deleted.
     """
     # A model with a cascading foreign key to ObjectTag makes Django read the rows and then delete them by
     # primary key, so a `deletion_locked=False` filter would only be checked at read time. Locking the rows
@@ -965,7 +969,7 @@ class ObjectTag(models.Model):
         Delete this object tag, or archive it instead if it is deletion-locked.
 
         A deletion-locked object tag is kept in the database, and ``self.archived`` is set to match. Archiving
-        is counted as a deletion in the result. The database is chosen by Django's router, so ``using`` is ignored.
+        is counted as a deletion in the result. ``using`` is ignored.
 
         :raises ValueError: If the object tag hasn't been saved.
         """

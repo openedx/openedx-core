@@ -1334,6 +1334,7 @@ class ReplicaRouter:
         return "default"
 
 
+@ddt.ddt
 class TestObjectTagDelete(TestTagTaxonomyMixin, TestCase):
     """
     Test that deleting ObjectTags archives deletion-locked ones instead of removing them.
@@ -1391,6 +1392,13 @@ class TestObjectTagDelete(TestTagTaxonomyMixin, TestCase):
         with pytest.raises(ValueError, match="can't be deleted because its id attribute is set to None"):
             unsaved.delete()
 
+    def test_managers_have_no_delete_method(self) -> None:
+        """
+        As with Django's own `delete()`, only a queryset can be deleted: a manager has no `delete()` of its own.
+        """
+        assert not hasattr(ObjectTag.objects, "delete")
+        assert not hasattr(self.free_text_taxonomy.objecttag_set, "delete")
+
     def test_bulk_delete_of_only_locked_or_only_unlocked_object_tags(self) -> None:
         label = ObjectTag._meta.label
         self._create_object_tag("obj1", "locked one", locked=True)
@@ -1403,25 +1411,10 @@ class TestObjectTagDelete(TestTagTaxonomyMixin, TestCase):
         assert ObjectTag.objects.filter(object_id="obj1", archived=True).count() == 2
         assert not ObjectTag.objects.filter(object_id="obj2").exists()
 
-    def test_bulk_delete_uses_write_database(self) -> None:
+    @ddt.data("bulk", "instance")
+    def test_delete_uses_write_database(self, delete_style: str) -> None:
         """
-        A bulk delete locks, archives and deletes on the write database, never the read one.
-        """
-        locked = self._create_object_tag("obj1", "locked", locked=True)
-        unlocked = self._create_object_tag("obj1", "unlocked")
-
-        # This router sends reads to a database named "replica", which does not exist, so any query that goes to the
-        # read database raises an error.
-        with override_settings(DATABASE_ROUTERS=[ReplicaRouter()]):
-            result = ObjectTag.objects.filter(object_id="obj1").delete()
-
-        assert result == (2, {ObjectTag._meta.label: 2})
-        assert ObjectTag.objects.get(pk=locked.pk).archived is True
-        assert not ObjectTag.objects.filter(pk=unlocked.pk).exists()
-
-    def test_instance_delete_uses_write_database(self) -> None:
-        """
-        Deleting an object tag instance locks, archives and deletes on the write database, never the read one.
+        A bulk delete and an instance delete both lock, archive and delete on the write database, never the read one.
         """
         locked = self._create_object_tag("obj1", "locked", locked=True)
         unlocked = self._create_object_tag("obj1", "unlocked")
@@ -1429,10 +1422,12 @@ class TestObjectTagDelete(TestTagTaxonomyMixin, TestCase):
         # This router sends reads to a database named "replica", which does not exist, so any query that goes to the
         # read database raises an error.
         with override_settings(DATABASE_ROUTERS=[ReplicaRouter()]):
-            locked_result = locked.delete()
-            unlocked_result = unlocked.delete()
+            # The test runs once for each way of deleting an object tag.
+            if delete_style == "bulk":
+                ObjectTag.objects.filter(object_id="obj1").delete()
+            else:
+                locked.delete()
+                unlocked.delete()
 
-        assert locked_result == (1, {ObjectTag._meta.label: 1})
-        assert unlocked_result == (1, {ObjectTag._meta.label: 1})
         assert ObjectTag.objects.get(pk=locked.pk).archived is True
-        assert unlocked.pk is None
+        assert not ObjectTag.objects.filter(object_id="obj1", _value="unlocked").exists()

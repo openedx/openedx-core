@@ -18,7 +18,7 @@ from collections.abc import Iterable
 from enum import Enum
 from typing import Any, cast
 
-from django.db import models, router, transaction
+from django.db import models, transaction
 from django.db.models import F, QuerySet, Value
 from django.db.models.functions import Coalesce, Concat, Lower
 from django.utils.text import slugify
@@ -447,12 +447,11 @@ def _object_tags_with_equal_value(object_tags_without_tag: list[ObjectTag], valu
     if not object_tags_without_tag:
         return []
 
-    # Python can't tell which different spellings the database treats as equal, so ask the database. Use the write
-    # database, as the saves in `tag_object()` do.
+    # Python can't tell which different spellings the database treats as equal, so ask the database.
     primary_keys_with_equal_value = set(
-        ObjectTag.objects.using(router.db_for_write(ObjectTag))
-        .filter(pk__in=[object_tag.pk for object_tag in object_tags_without_tag], _value=value)
-        .values_list("pk", flat=True)
+        ObjectTag.objects.filter(
+            pk__in=[object_tag.pk for object_tag in object_tags_without_tag], _value=value
+        ).values_list("pk", flat=True)
     )
     object_tags_with_equal_value = []
     for object_tag in object_tags_without_tag:
@@ -466,8 +465,8 @@ def _choose_object_tag_to_keep_from_duplicates(object_tags_with_equal_value: lis
     Choose which of several object tags with equal values to keep.
 
     Several can only exist when there is no taxonomy, because no unique constraint applies then. A deletion-locked
-    object tag is preferred, because it carries learner history. If several qualify, the lowest primary key (the
-    oldest) wins.
+    object tag is preferred, because something outside the tagging app depends on it. If several qualify, the lowest
+    primary key (the oldest) wins.
     """
     deletion_locked_object_tags = []
     for object_tag in object_tags_with_equal_value:
@@ -485,8 +484,9 @@ def _restore_existing_object_tag(object_tag: ObjectTag, value: str) -> list[str]
     """
     Un-archive a kept object tag if it is archived, and set its stored value to the applied value, in memory only.
 
-    An un-archived object tag also stops being marked as copied: the author who applied the tag again owns it, and
-    otherwise Studio couldn't delete it and the next library sync would archive it again.
+    An un-archived object tag also stops being marked as copied, because whoever applied the tag again now owns it.
+    Left marked as copied, it would still count as belonging to the copy's source, and the next ``copy_tags()`` call
+    would archive it again.
 
     :param object_tag: The existing object tag found by :func:`_find_existing_object_tag`.
     :param value: The value being applied.

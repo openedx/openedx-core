@@ -22,7 +22,7 @@ from openedx_tagging.models import ObjectTag, Tag
 pytestmark = pytest.mark.django_db
 
 
-def test_criterion_survives_remove_and_reapply(
+def test_criterion_and_learner_status_survive_remove_reapply_and_reimport(
     *,
     group: CompetencyCriteriaGroup,
     object_tag: ObjectTag,
@@ -34,7 +34,8 @@ def test_criterion_survives_remove_and_reapply(
 ) -> None:
     """
     Removing a locked object tag archives it, so its criterion and a learner's status for that criterion
-    survive; applying the tag again restores the object tag.
+    survive. Applying the tag again un-archives the same object tag, and so does a re-import, which deletes
+    all of the object's tags and then applies them again.
     """
     tagging_api.lock_object_tags_for_deletion([object_tag.pk])
     criterion = CompetencyCriterion.objects.create(
@@ -57,5 +58,15 @@ def test_criterion_survives_remove_and_reapply(
     reapplied = ObjectTag.objects.get(object_id=object_tag.object_id, taxonomy=competency_taxonomy)
     assert reapplied.pk == object_tag.pk
     assert reapplied.archived is False
+    assert CompetencyCriterion.objects.get(pk=criterion.pk).object_tag_id == object_tag.pk
+    assert StudentCompetencyCriterionStatus.objects.get(pk=learner_status.pk).criterion_id == criterion.pk
+
+    tagging_api.delete_object_tags(object_tag.object_id)
+    assert ObjectTag.objects.get(pk=object_tag.pk).archived is True
+    tagging_api.tag_object(object_tag.object_id, competency_taxonomy, [tag.value])
+
+    reimported = ObjectTag.objects.get(object_id=object_tag.object_id, taxonomy=competency_taxonomy)
+    assert reimported.pk == object_tag.pk
+    assert reimported.archived is False
     assert CompetencyCriterion.objects.get(pk=criterion.pk).object_tag_id == object_tag.pk
     assert StudentCompetencyCriterionStatus.objects.get(pk=learner_status.pk).criterion_id == criterion.pk
