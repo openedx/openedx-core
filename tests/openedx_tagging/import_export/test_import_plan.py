@@ -3,8 +3,6 @@ Test for import_plan functions
 """
 from unittest.mock import patch
 
-import re
-
 import ddt  # type: ignore[import]
 from django.db import transaction
 from django.test.testcases import TestCase
