@@ -38,9 +38,8 @@ class ImportAction:
     Then the actions are executed. Ex. Create the tag on the database
     This is done in `execute`
 
-    `row` is the 1-based position of the action's row among the file's rows, as
-    in the "Row N" of DuplicateFinalIdError. It is None for an action that no row
-    of the file describes, such as a delete or a detach.
+    `row` is the 1-based position of the action's row among the file's rows. It is
+    None for an action that no row of the file describes, such as a delete or a detach.
 
     "Pre-import id" and "final id" are used as defined in TagImportPlan.
     """
@@ -153,9 +152,9 @@ class ImportAction:
                     "To move under the tag that takes the id {parent_id} in this file instead, "
                     "import the id changes and the move as two separate files."
                 ).format(parent_id=self.tag.parent_id)
+        elif self.row in indexed_actions.get("_rows_on_a_cycle", set()):
+            return None
         else:
-            if self.row in indexed_actions.get("_rows_on_a_cycle", set()):
-                return None
             message = _(
                 "Unknown parent tag ({parent_id}). "
                 "Add a row for the parent to your file."

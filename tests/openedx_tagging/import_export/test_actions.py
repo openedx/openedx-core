@@ -153,6 +153,39 @@ class TestImportAction(TestImportActionMixin, TestCase):
             ],
         )
 
+    def test_validate_parent_unknown_parent_skipped_on_a_cycle(self) -> None:
+        indexed_actions: dict[str, list[ImportAction] | dict[int, str] | set[int]] = dict(self.indexed_actions)
+        indexed_actions['_rows_on_a_cycle'] = {4}
+        action = CreateTag(
+            self.taxonomy,
+            TagItem(id='tag_110', value='_', parent_id='tag_100', index=100),
+            index=100,
+            row=4,
+        )
+        error = action._validate_parent(indexed_actions)  # pylint: disable=protected-access
+        self.assertIsNone(error)
+
+    def test_validate_parent_stale_parent_kept_on_a_cycle(self) -> None:
+        tag_1_pk = self.taxonomy.tag_set.get(external_id='tag_1').pk
+        indexed_actions: dict[str, list[ImportAction] | dict[int, str] | set[str] | set[int]] = dict(
+            self.indexed_actions
+        )
+        indexed_actions['_vacated_pks'] = {tag_1_pk: 'tag_60'}
+        indexed_actions['_renamed_to_ids'] = {'tag_60'}
+        indexed_actions['_rows_on_a_cycle'] = {4}
+        action = CreateTag(
+            self.taxonomy,
+            TagItem(id='tag_110', value='_', parent_id='tag_1', index=100),
+            index=100,
+            row=4,
+        )
+        error = action._validate_parent(indexed_actions)  # pylint: disable=protected-access
+        self.assertEqual(
+            str(error),
+            "Action error in 'create' (#100): Row 4: "
+            "Parent tag tag_1 is renamed to tag_60 in this file; use tag_60 as the parent_id.",
+        )
+
     def test_validate_parent_with_rename_external_id_action(self) -> None:
         """
         Regression: a parent referenced by external_id that doesn't exist in

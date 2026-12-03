@@ -2,6 +2,8 @@
 This module provides functionality to create a zip file containing the learning package data,
 including a TOML representation of the learning package and its entities.
 """
+
+import contextlib
 import hashlib
 import time
 import tomllib
@@ -11,7 +13,7 @@ from dataclasses import asdict, dataclass
 from datetime import datetime, timezone
 from io import StringIO
 from pathlib import Path
-from typing import Any, List, Literal, Optional, Tuple
+from typing import Any, Literal
 
 from django.contrib.auth.models import User as UserType  # pylint: disable=imported-auth-user
 from django.db import transaction
@@ -180,8 +182,8 @@ class LearningPackageZipper:
         lp_id = self.learning_package.id
         publishable_entities: QuerySet[PublishableEntity] = publishing_api.get_publishable_entities(lp_id)
         return (
-            publishable_entities  # type: ignore[no-redef]
-            .select_related(
+            publishable_entities.select_related(  # type: ignore[no-redef]
+                "asset",
                 "container",
                 "component__component_type",
                 "draft__version__componentversion",
@@ -216,10 +218,8 @@ class LearningPackageZipper:
         )
 
     def get_versions_to_write(
-            self, entity: PublishableEntity
-        ) -> Tuple[List[PublishableEntityVersion],
-                   Optional[PublishableEntityVersion],
-                   Optional[PublishableEntityVersion]]:
+        self, entity: PublishableEntity
+    ) -> tuple[list[PublishableEntityVersion], PublishableEntityVersion | None, PublishableEntityVersion | None]:
         """
         Get the versions of a publishable entity that should be written to the zip file.
         It retrieves both draft and published versions.
@@ -230,8 +230,8 @@ class LearningPackageZipper:
             - draft_version: The current draft version, if any.
             - published_version: The current published version, if any.
         """
-        draft_version: Optional[PublishableEntityVersion] = publishing_api.get_draft_version(entity)
-        published_version: Optional[PublishableEntityVersion] = publishing_api.get_published_version(entity)
+        draft_version: PublishableEntityVersion | None = publishing_api.get_draft_version(entity)
+        published_version: PublishableEntityVersion | None = publishing_api.get_published_version(entity)
 
         versions_to_write = [draft_version] if draft_version else []
 
@@ -264,7 +264,7 @@ class LearningPackageZipper:
         self.entities_filenames_already_created.add(slugify_name)
         return filename
 
-    def get_latest_modified(self, versions_to_check: List[PublishableEntityVersion]) -> datetime:
+    def get_latest_modified(self, versions_to_check: list[PublishableEntityVersion]) -> datetime:
         """
         Get the latest modification timestamp among the learning package and its entities.
         """
@@ -277,13 +277,32 @@ class LearningPackageZipper:
     def create_zip(self, path: str) -> None:
         """
         Creates a zip file containing the learning package data.
+
+        If zip creation fails partway through, the incomplete file is removed so
+        that it can't be mistaken for a valid backup.
+
         Args:
             path (str): The path where the zip file will be created.
         Raises:
             Exception: If the learning package cannot be found or if the zip creation fails.
         """
+        # Open the file outside the try block: if opening fails (e.g. an existing read-only file), that file was
+        # not touched, so it must not be deleted.
+        zipf = zipfile.ZipFile(path, "w", compression=zipfile.ZIP_DEFLATED, compresslevel=9)
+        try:
+            self._write_zip(zipf)  # closes zipf, even on error
+        except BaseException:
+            # Opening succeeded, so the file at ``path`` is one we created or truncated; it only holds partial data.
+            # Don't let a cleanup failure mask the original error.
+            with contextlib.suppress(OSError):
+                Path(path).unlink(missing_ok=True)
+            raise
 
-        with zipfile.ZipFile(path, "w", compression=zipfile.ZIP_DEFLATED, compresslevel=9) as zipf:
+    def _write_zip(self, zipf: zipfile.ZipFile) -> None:
+        """
+        Write the learning package data into the open ``zipf``, then close it. See ``create_zip()``.
+        """
+        with zipf:
             # Add the package.toml file
             package_toml_content: str = toml_learning_package(
                 self.learning_package, self.utc_now, user=self.user, origin_server=self.origin_server
@@ -316,13 +335,13 @@ class LearningPackageZipper:
                     entity, versions_to_write, draft_version, published_version
                 )
 
-                if hasattr(entity, 'container'):
+                if hasattr(entity, "container"):
                     entity_filename = self.get_entity_toml_filename(entity.entity_ref)
                     entity_toml_filename = f"{entity_filename}.toml"
                     entity_toml_path = entities_folder / entity_toml_filename
                     self.add_file_to_zip(zipf, entity_toml_path, entity_toml_content, timestamp=latest_modified)
 
-                if hasattr(entity, 'component'):
+                if hasattr(entity, "component"):
                     # Create the component folder structure for the entity. The structure is as follows:
                     # entities/
                     #     xblock.v1/  (component namespace)
@@ -397,6 +416,11 @@ class LearningPackageZipper:
                                 continue
                             self.add_file_to_zip(zipf, file_path, file_data, timestamp=media.created)
 
+                if hasattr(entity, "asset"):
+                    # As shared assets are new, we're holding off on defining the serialization format for them.
+                    # But we can implement this whenever it becomes needed (e.g. when libraries support assets)
+                    raise NotImplementedError("Packages with assets cannot yet be imported/exported.")
+
             # ------ COLLECTION SERIALIZATION -------------
             collections = self.get_collections()
 
@@ -417,6 +441,7 @@ class RestoreLearningPackageData:
     """
     Data about the restored learning package.
     """
+
     id: int  # The ID of the restored learning package
     package_ref: str  # The package_ref of the restored learning package (may be different if staged)
     archive_package_ref: str  # The original package_ref from the archive
@@ -436,6 +461,7 @@ class BackupMetadata:
     """
     Metadata about the backup operation.
     """
+
     format_version: int
     created_at: str
     created_by: str | None = None
@@ -448,6 +474,7 @@ class RestoreResult:
     """
     Result of the restore operation.
     """
+
     status: Literal["success", "error"]
     log_file_error: StringIO | None = None
     lp_restored_data: RestoreLearningPackageData | None = None
@@ -598,7 +625,7 @@ class LearningPackageUnzipper:
             components_validated,
             containers_validated,
             collections_validated,
-            component_static_files=organized_files["component_static_files"]
+            component_static_files=organized_files["component_static_files"],
         )
 
         num_containers = sum(
@@ -634,7 +661,7 @@ class LearningPackageUnzipper:
         )
         return asdict(result)
 
-    def check_mandatory_files(self) -> Tuple[list[dict[str, Any]], dict[str, Any]]:
+    def check_mandatory_files(self) -> tuple[list[dict[str, Any]], dict[str, Any]]:
         """
         Check for the presence of mandatory files in the zip archive.
         So far, the only mandatory file is package.toml.
@@ -755,7 +782,7 @@ class LearningPackageUnzipper:
         containers: dict[str, Any],
         collections: dict[str, Any],
         *,
-        component_static_files: dict[str, List[str]]
+        component_static_files: dict[str, list[str]],
     ) -> LearningPackage:
         """Persist all validated entities in two phases: published then drafts."""
 
@@ -800,7 +827,7 @@ class LearningPackageUnzipper:
                 collection_code=collection.collection_code,
                 entities_qset=publishing_api.get_publishable_entities(learning_package.id).filter(
                     entity_ref__in=entities
-                )
+                ),
             )
 
     def _save_components(self, learning_package, components, component_static_files):
@@ -825,7 +852,7 @@ class LearningPackageUnzipper:
                 media_to_replace=media_to_replace,
                 force_version_num=valid_published.pop("version_num", None),
                 created_by=self.user_id,
-                **valid_published
+                **valid_published,
             )
 
     def _save_container(
@@ -917,7 +944,7 @@ class LearningPackageUnzipper:
                 # Use case: published v1 had files A, B; draft v2 only has file A
                 ignore_previous_media=True,
                 created_by=self.user_id,
-                **valid_draft
+                **valid_draft,
             )
 
         def _process_draft_containers(
@@ -983,7 +1010,7 @@ class LearningPackageUnzipper:
             num_version: int,
             entity_ref: str,
             component_type: ComponentType,
-            static_files_map: dict[str, List[str]]
+            static_files_map: dict[str, list[str]]
     ) -> dict[str, bytes | int]:
         """Resolve static file paths into their binary media content."""
         resolved_files: dict[str, bytes | int] = {}
@@ -1086,7 +1113,7 @@ class LearningPackageUnzipper:
                     organized["components"].append(path)
                     component_toml_str = self._read_file_from_zip(path)
                     component_toml = tomllib.loads(component_toml_str)
-                    entity_ref = component_toml['entity']['key']
+                    entity_ref = component_toml["entity"]["key"]
                     comp_path = path.removesuffix(".toml")
 
                     # This maps the root path of a component, e.g."entities/xblock.v1/html/my_component_a822bb"
@@ -1100,7 +1127,7 @@ class LearningPackageUnzipper:
                     # Example: entities/xblock.v1/html/my_component_a822bb/component_versions/v1/static/...
 
                     # e.g. 'entities/xblock.v1/html/my_component_a822bb'
-                    component_root_path = '/'.join(Path(path).parts[0:4])
+                    component_root_path = "/".join(Path(path).parts[0:4])
 
                     try:
                         component_ref = comp_paths_to_refs[component_root_path]
@@ -1127,8 +1154,8 @@ class LearningPackageUnzipper:
     def _get_versions_to_write(
         self,
         version_data: list[dict[str, Any]],
-        entity_data: dict[str, Any]
-    ) -> tuple[Optional[dict[str, Any]], Optional[dict[str, Any]]]:
+        entity_data: dict[str, Any],
+    ) -> tuple[dict[str, Any] | None, dict[str, Any] | None]:
         """Return the draft and published versions to write, based on entity data."""
         draft_num = entity_data.get("draft", {}).get("version_num")
         published_num = entity_data.get("published", {}).get("version_num")
