@@ -8,7 +8,7 @@ import re
 from typing import ClassVar, Self, cast
 
 from django.core.exceptions import ObjectDoesNotExist, ValidationError
-from django.db import connections, models, router, transaction
+from django.db import connection, models, transaction
 from django.db.models import F, Q, Value
 from django.db.models.functions import Concat, Length, Replace, Substr
 from django.utils.functional import cached_property
@@ -94,57 +94,61 @@ class ObjectTagQuerySet(models.QuerySet["ObjectTag"]):
         Delete these object tags, except that deletion-locked ones are archived instead.
 
         A deletion-locked object tag is kept in the database with ``archived=True``, because something outside the
-        tagging app depends on it. Archived object tags are counted as deleted in the result, so a caller can't tell
-        which of the two happened.
+        tagging app depends on it. Archived object tags are counted as deleted in the result.
 
         :return: Django's ``(total, {model_label: count})`` result, counting archived object tags as deleted.
         """
-        # A model with a cascading foreign key to ObjectTag makes Django read the rows and then delete them by
-        # primary key, so a `deletion_locked=False` filter would only be checked at read time. Locking the rows
-        # first makes a concurrent lock_object_tags_for_deletion() call wait, find the row gone, and raise
-        # DoesNotExist, instead of locking a row that this transaction then deletes.
-        # No test covers this: it would need two concurrent transactions.
-        row_locking_queryset = self.select_for_update()
-        # A queryset marked for update names the write database as its .db, and still honors an explicit .using().
-        database_alias = row_locking_queryset.db
-        if connections[database_alias].features.has_select_for_update_of:
-            # of=("self",) keeps MySQL and PostgreSQL from also locking the joined Tag and Taxonomy rows, and
-            # MariaDB doesn't support it.
-            row_locking_queryset = row_locking_queryset.select_for_update(of=("self",))
-        write_database_object_tags = self.model.objects.using(database_alias)
-
-        with transaction.atomic(using=database_alias):
-            deletion_locked_by_id = dict(row_locking_queryset.values_list("pk", "deletion_locked"))
-            ids_to_archive = []
-            ids_to_delete = []
-            for object_tag_id, deletion_locked in deletion_locked_by_id.items():
-                if deletion_locked:
-                    ids_to_archive.append(object_tag_id)
-                else:
-                    ids_to_delete.append(object_tag_id)
-
-            archived_count = write_database_object_tags.filter(pk__in=ids_to_archive).update(archived=True)
-            # Call Django's implementation directly, since this method would otherwise recurse into itself.
-            deleted_count, deleted_count_by_model = models.QuerySet.delete(
-                write_database_object_tags.filter(pk__in=ids_to_delete)
-            )
-
+        _, delete_result = _archive_or_delete_object_tags(self)
         self._result_cache = None
-        return self._count_archived_as_deleted(archived_count, deleted_count, deleted_count_by_model)
+        return delete_result
 
-    def _count_archived_as_deleted(
-        self,
-        archived_count: int,
-        deleted_count: int,
-        deleted_count_by_model: dict[str, int],
-    ) -> tuple[int, dict[str, int]]:
-        """
-        Add the number of archived object tags to the result that Django's delete returned.
-        """
-        if archived_count:
-            model_label = self.model._meta.label
-            deleted_count_by_model[model_label] = deleted_count_by_model.get(model_label, 0) + archived_count
-        return deleted_count + archived_count, deleted_count_by_model
+
+def _archive_or_delete_object_tags(object_tags: ObjectTagQuerySet) -> tuple[list[int], tuple[int, dict[str, int]]]:
+    """
+    Archive the deletion-locked object tags in a queryset and delete the others, in one transaction.
+
+    The database is chosen by Django's router. Returns the ids of the object tags that were archived, so that
+    callers don't need to read the rows again, together with Django's ``(total, {model_label: count})`` delete
+    result, counting archived object tags as deleted.
+
+    This is a module-level function so that ``ObjectTagQuerySet.delete()`` and ``ObjectTag.delete()`` can share it
+    without calling each other's private methods.
+    """
+    # A model with a cascading foreign key to ObjectTag makes Django read the rows and then delete them by
+    # primary key, so a `deletion_locked=False` filter would only be checked at read time. Locking the rows
+    # first makes a concurrent lock_object_tags_for_deletion() call wait, find the row gone, and raise
+    # DoesNotExist, instead of locking a row that this transaction then deletes.
+    # A constraint can't do this job: the dependency lives outside the tagging app, and Django's cascading
+    # delete cannot be made conditional.
+    # No test covers this: it would need two concurrent transactions.
+    row_locking_queryset = object_tags.select_for_update()
+    if connection.features.has_select_for_update_of:
+        # of=("self",) keeps MySQL and PostgreSQL from also locking the joined Tag and Taxonomy rows, and
+        # MariaDB doesn't support it.
+        row_locking_queryset = row_locking_queryset.select_for_update(of=("self",))
+
+    with transaction.atomic():
+        # ``deletion_locked`` is a marker that an object tag must be archived instead of deleted. It is not a
+        # database lock.
+        deletion_locked_by_id = dict(row_locking_queryset.values_list("pk", "deletion_locked"))
+        ids_to_archive = []
+        ids_to_delete = []
+        for object_tag_id, deletion_locked in deletion_locked_by_id.items():
+            if deletion_locked:
+                ids_to_archive.append(object_tag_id)
+            else:
+                ids_to_delete.append(object_tag_id)
+
+        archived_count = object_tags.model.objects.filter(pk__in=ids_to_archive).update(archived=True)
+        # Call Django's implementation directly, since ObjectTagQuerySet.delete() would otherwise recurse into itself.
+        deleted_count, deleted_count_by_model = models.QuerySet.delete(
+            object_tags.model.objects.filter(pk__in=ids_to_delete)
+        )
+
+    if archived_count:
+        model_label = object_tags.model._meta.label
+        deleted_count_by_model[model_label] = deleted_count_by_model.get(model_label, 0) + archived_count
+    return ids_to_archive, (deleted_count + archived_count, deleted_count_by_model)
 
 
 class Tag(models.Model):
@@ -961,19 +965,16 @@ class ObjectTag(models.Model):
         Delete this object tag, or archive it instead if it is deletion-locked.
 
         A deletion-locked object tag is kept in the database, and ``self.archived`` is set to match. Archiving
-        is counted as a deletion in the result, so a caller can't tell which of the two happened.
+        is counted as a deletion in the result. The database is chosen by Django's router, so ``using`` is ignored.
 
-        :param using: The database alias to delete from, defaulting to the one Django's router picks for writes.
         :raises ValueError: If the object tag hasn't been saved.
         """
         if self.pk is None:
             raise ValueError(
                 f"{type(self).__name__} object can't be deleted because its id attribute is set to None."
             )
-        database_alias = using or router.db_for_write(type(self), instance=self)
-        this_object_tag = type(self).objects.using(database_alias).filter(pk=self.pk)
-        delete_result = this_object_tag.delete()
-        if this_object_tag.exists():
+        archived_ids, delete_result = _archive_or_delete_object_tags(type(self).objects.filter(pk=self.pk))
+        if self.pk in archived_ids:
             self.archived = True
         else:
             self.pk = None

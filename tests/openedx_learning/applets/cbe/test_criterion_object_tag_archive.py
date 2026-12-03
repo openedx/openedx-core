@@ -33,10 +33,10 @@ def test_criterion_survives_remove_and_reapply(
     now: datetime,
 ) -> None:
     """
-    AC: removing a locked object tag archives it, so its criterion and a learner's status for that criterion
+    Removing a locked object tag archives it, so its criterion and a learner's status for that criterion
     survive; applying the tag again restores the object tag.
     """
-    tagging_api.lock_object_tags_for_deletion(object_tag.pk)
+    tagging_api.lock_object_tags_for_deletion([object_tag.pk])
     criterion = CompetencyCriterion.objects.create(
         group=group, object_tag=object_tag, rule_profile=default_rule_profile
     )

@@ -1283,7 +1283,7 @@ class TestObjectTagViewSet(TestTagTaxonomyMixin, APITestCase):
 
     def test_tag_object_clear_locked_tag_looks_the_same(self):
         """
-        AC: the PUT that removes a deletion-locked tag returns the same status and body shape as one that removes an
+        The PUT that removes a deletion-locked tag returns the same status and body shape as one that removes an
         unlocked tag.
         """
         self.client.force_authenticate(user=self.staff)
@@ -1291,7 +1291,7 @@ class TestObjectTagViewSet(TestTagTaxonomyMixin, APITestCase):
         for object_id, locked in (("abc", True), ("problem7", False)):
             api.tag_object(object_id=object_id, taxonomy=self.taxonomy, tags=["Mammalia"])
             if locked:
-                api.lock_object_tags_for_deletion(ObjectTag.objects.get(object_id=object_id).pk)
+                api.lock_object_tags_for_deletion([ObjectTag.objects.get(object_id=object_id).pk])
             url = OBJECT_TAGS_UPDATE_URL.format(object_id=object_id)
             responses[locked] = self.client.put(
                 url, {"tagsData": [{"taxonomy": self.taxonomy.pk, "tags": []}]}, format="json"

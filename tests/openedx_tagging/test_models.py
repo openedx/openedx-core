@@ -1339,7 +1339,7 @@ class TestObjectTagDelete(TestTagTaxonomyMixin, TestCase):
     Test that deleting ObjectTags archives deletion-locked ones instead of removing them.
     """
 
-    def _object_tag(self, object_id: str, value: str, locked: bool = False) -> ObjectTag:
+    def _create_object_tag(self, object_id: str, value: str, locked: bool = False) -> ObjectTag:
         return ObjectTag.objects.create(
             object_id=object_id,
             taxonomy=self.free_text_taxonomy,
@@ -1349,10 +1349,10 @@ class TestObjectTagDelete(TestTagTaxonomyMixin, TestCase):
 
     def test_direct_deletes_archive_locked_rows(self) -> None:
         """
-        AC: instance and bulk deletes archive locked rows, remove unlocked ones, and return the same shape for both.
+        Instance and bulk deletes archive locked rows, remove unlocked ones, and return the same shape for both.
         """
         label = ObjectTag._meta.label
-        locked = self._object_tag("obj1", "locked", locked=True)
+        locked = self._create_object_tag("obj1", "locked", locked=True)
 
         assert locked.delete() == (1, {label: 1})
 
@@ -1360,7 +1360,7 @@ class TestObjectTagDelete(TestTagTaxonomyMixin, TestCase):
         assert locked.pk is not None
         assert ObjectTag.objects.get(pk=locked.pk).archived is True
 
-        unlocked = self._object_tag("obj2", "unlocked")
+        unlocked = self._create_object_tag("obj2", "unlocked")
         pk = unlocked.pk
 
         assert unlocked.delete() == (1, {label: 1})
@@ -1368,15 +1368,19 @@ class TestObjectTagDelete(TestTagTaxonomyMixin, TestCase):
         assert unlocked.pk is None
         assert not ObjectTag.objects.filter(pk=pk).exists()
 
-        bulk_locked = self._object_tag("obj3", "locked", locked=True)
-        bulk_unlocked = self._object_tag("obj3", "unlocked")
+        bulk_locked = self._create_object_tag("obj3", "locked", locked=True)
+        bulk_unlocked = self._create_object_tag("obj3", "unlocked")
 
-        bulk = ObjectTag.objects.filter(object_id="obj3")
-        assert len(list(bulk)) == 2  # Evaluate it, so the delete has a result cache to clear
+        object_tags_on_obj3 = ObjectTag.objects.filter(object_id="obj3")
+        assert len(list(object_tags_on_obj3)) == 2  # Evaluate it, so the delete has a result cache to clear
 
-        assert bulk.delete() == (2, {label: 2})
+        assert object_tags_on_obj3.delete() == (2, {label: 2})
 
-        assert [(t.pk, t.archived) for t in bulk] == [(bulk_locked.pk, True)]
+        # Reading the same queryset again runs a new query, because delete() cleared its cached rows.
+        object_tags_left_on_obj3 = list(object_tags_on_obj3)
+        assert len(object_tags_left_on_obj3) == 1
+        assert object_tags_left_on_obj3[0].pk == bulk_locked.pk
+        assert object_tags_left_on_obj3[0].archived is True
         assert not ObjectTag.objects.filter(pk=bulk_unlocked.pk).exists()
 
     def test_deleting_an_unsaved_object_tag_raises(self) -> None:
@@ -1388,13 +1392,10 @@ class TestObjectTagDelete(TestTagTaxonomyMixin, TestCase):
             unsaved.delete()
 
     def test_bulk_delete_of_only_locked_or_only_unlocked_object_tags(self) -> None:
-        """
-        A bulk delete returns the right counts when every object tag is locked, and when none is.
-        """
         label = ObjectTag._meta.label
-        self._object_tag("obj1", "locked one", locked=True)
-        self._object_tag("obj1", "locked two", locked=True)
-        self._object_tag("obj2", "unlocked")
+        self._create_object_tag("obj1", "locked one", locked=True)
+        self._create_object_tag("obj1", "locked two", locked=True)
+        self._create_object_tag("obj2", "unlocked")
 
         assert ObjectTag.objects.filter(object_id="obj1").delete() == (2, {label: 2})
         assert ObjectTag.objects.filter(object_id="obj2").delete() == (1, {label: 1})
@@ -1406,10 +1407,11 @@ class TestObjectTagDelete(TestTagTaxonomyMixin, TestCase):
         """
         A bulk delete locks, archives and deletes on the write database, never the read one.
         """
-        locked = self._object_tag("obj1", "locked", locked=True)
-        unlocked = self._object_tag("obj1", "unlocked")
+        locked = self._create_object_tag("obj1", "locked", locked=True)
+        unlocked = self._create_object_tag("obj1", "unlocked")
 
-        # The read alias isn't configured, so any query routed to it would raise.
+        # This router sends reads to a database named "replica", which does not exist, so any query that goes to the
+        # read database raises an error.
         with override_settings(DATABASE_ROUTERS=[ReplicaRouter()]):
             result = ObjectTag.objects.filter(object_id="obj1").delete()
 
@@ -1421,10 +1423,11 @@ class TestObjectTagDelete(TestTagTaxonomyMixin, TestCase):
         """
         Deleting an object tag instance locks, archives and deletes on the write database, never the read one.
         """
-        locked = self._object_tag("obj1", "locked", locked=True)
-        unlocked = self._object_tag("obj1", "unlocked")
+        locked = self._create_object_tag("obj1", "locked", locked=True)
+        unlocked = self._create_object_tag("obj1", "unlocked")
 
-        # The read alias isn't configured, so any query routed to it would raise.
+        # This router sends reads to a database named "replica", which does not exist, so any query that goes to the
+        # read database raises an error.
         with override_settings(DATABASE_ROUTERS=[ReplicaRouter()]):
             locked_result = locked.delete()
             unlocked_result = unlocked.delete()
