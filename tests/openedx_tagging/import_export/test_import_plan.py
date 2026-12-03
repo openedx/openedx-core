@@ -8,7 +8,7 @@ from django.db import transaction
 from django.test.testcases import TestCase
 
 from openedx_tagging.import_export.actions import CreateTag, DeleteTag
-from openedx_tagging.import_export.exceptions import ArchivedTagCollisionError, TagImportError
+from openedx_tagging.import_export.exceptions import ArchivedTagCollisionError, DeletedParentError, TagImportError
 from openedx_tagging.import_export.import_plan import TagImportPlan, TagItem
 from openedx_tagging.models import Tag, TagImportTask, Taxonomy
 
@@ -1188,6 +1188,39 @@ class TestTagImportPlan(TestImportActionMixin, TestCase):
         plan = self._plan_for_tree({'TAG_3': None, 'tag_4': 'TAG_3'})
         plan.generate_actions(tags=[TagItem(id='tag_4', value='tag_4', parent_id='tag_3')], replace=True)
         assert [str(error) for error in plan.errors] == [self._deleted_parent_message(1, "tag_3")]
+
+    @ddt.data(
+        ('Photosynthesis', 'PHOTOSYNTHESIS'),  # every supported collation folds these
+        ('Straße', 'STRASSE'),  # casefold folds these; SQLite NOCASE does not
+        ('Café', 'Cafe'),  # MySQL's collation folds these; casefold does not
+    )
+    @ddt.unpack
+    def test_generate_actions_deleted_parent_follows_db_collation(self, stored_id: str, parent_id: str) -> None:
+        plan = self._plan_for_tree({stored_id: None})
+        collides = plan.taxonomy.tag_set.filter(external_id=parent_id).exists()
+
+        plan.generate_actions(tags=[TagItem(id='new_tag', value='New tag', parent_id=parent_id)], replace=True)
+
+        # On SQLite the Café case collides on neither side; it only bites on MySQL.
+        deleted_parent_errors = [e for e in plan.errors if isinstance(e, DeletedParentError)]
+        assert bool(deleted_parent_errors) == collides
+        # The row is rejected either way: its parent is deleted or unknown.
+        assert plan.errors
+
+    def test_validate_no_parent_is_deleted_query_count(self) -> None:
+        tags = [TagItem(id=f'new_{i}', value=f'New {i}', parent_id='tag_1') for i in range(5)]
+        existing = self.import_plan._existing_tags()  # pylint: disable=protected-access
+        validate = self.import_plan._validate_no_parent_is_deleted  # pylint: disable=protected-access
+
+        # No delete actions: no queries.
+        with self.assertNumQueries(0):
+            validate(tags, {}, existing)
+
+        # Deletes and no row names a deleted tag: one query per chunk, no per-row lookups.
+        self.import_plan.indexed_actions["delete"] = [DeleteTag(self.taxonomy, TagItem(id='tag_3', value='Tag 3'), 0)]
+        with patch.object(TagImportPlan, 'IN_CHUNK_SIZE', 2), self.assertNumQueries(3):
+            validate(tags, {}, existing)
+        assert not self.import_plan.errors
 
     def test_generate_actions_deleted_parent_ignored_without_replace(self) -> None:
         """

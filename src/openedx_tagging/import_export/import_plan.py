@@ -475,19 +475,34 @@ class TagImportPlan:
             tag_id = tags[row_of[key]].id if key in row_of else existing[key].external_id
             self.errors.append(TagTooDeepError(tag_id, TAXONOMY_MAX_DEPTH + 1))
 
-    def _validate_no_parent_is_deleted(self, tags: list[TagItem], parent_of: dict[str, str | None]) -> None:
+    def _validate_no_parent_is_deleted(
+        self, tags: list[TagItem], parent_of: dict[str, str | None], existing: dict[str, ExistingTag],
+    ) -> None:
         """
         Reject each row whose parent_id names a tag the import deletes.
 
-        A row is accepted when a tag of the final tree holds that id, as a tag renamed
-        onto the deleted tag's id does. Ids are compared without regard to case, and
-        every offending row gets its own error. Must run after the delete actions
-        are built.
+        A parent_id names a deleted tag when it matches that tag's external_id under the
+        column's DB collation. The row is still accepted when a tag of the final tree holds
+        that id, as a tag renamed onto the deleted tag's id does. Every offending row gets
+        its own error. Must run after the delete actions are built.
         """
-        deleted = {action.tag.id.casefold() for action in self.indexed_actions["delete"]}
-        for position, tag in enumerate(tags, start=1):
-            if tag.parent_id and tag.parent_id.casefold() in deleted and tag.parent_id.casefold() not in parent_of:
-                self.errors.append(DeletedParentError(position, tag.parent_id))
+        deleted_pks = {existing[action.tag.id.casefold()].pk for action in self.indexed_actions["delete"]}
+        if not deleted_pks:
+            return
+        deleted_tags = self.taxonomy.tag_set.filter(pk__in=deleted_pks)
+        # Match in the DB, as _reject_rows_targeting_archived_subtree does: a Python comparison
+        # misses what the collation folds (MySQL also folds accents and trailing spaces).
+        candidates = [
+            (position, tag.parent_id) for position, tag in enumerate(tags, start=1)
+            if tag.parent_id and tag.parent_id.casefold() not in parent_of
+        ]
+        for start in range(0, len(candidates), self.IN_CHUNK_SIZE):
+            chunk = candidates[start:start + self.IN_CHUNK_SIZE]
+            if not deleted_tags.filter(external_id__in=[parent_id for _, parent_id in chunk]).exists():
+                continue
+            for position, parent_id in chunk:
+                if deleted_tags.filter(external_id=parent_id).exists():
+                    self.errors.append(DeletedParentError(position, parent_id))
 
     def _build_detach_actions(
         self, existing: dict[str, ExistingTag], parent_of: dict[str, str | None], pk_of: dict[str, int],
@@ -629,7 +644,7 @@ class TagImportPlan:
         # then detach every moved tag.
         parent_of, pk_of, row_of = self._end_state(tags, existing)
         self._validate_hierarchy(tags, existing, parent_of, row_of)
-        self._validate_no_parent_is_deleted(tags, parent_of)
+        self._validate_no_parent_is_deleted(tags, parent_of, existing)
         self._build_detach_actions(existing, parent_of, pk_of)
 
         for position in self._order_rows_parent_first(tags, existing):
