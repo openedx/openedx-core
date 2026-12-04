@@ -43,9 +43,9 @@ Because the API only accepts variant names, a caller cannot request arbitrary di
 
 Thumbnails are stored as plain files, under a path computed from the source :class:`Media` and the parameters used to generate them:
 
-``thumbnails/{media_file_namespace}/{source-media-hash}-{width}x{height}-{mode}-{algorithm-version}.{ext}``
+``thumbnails/{media_file_namespace}/{source-media-hash}/{width}x{height}-{mode}-{algorithm-version}.{ext}``
 
-This mirrors the ``content/{media_file_namespace}/{hash_digest}`` path that :class:`Media` files already use (:ref:`openedx-content-adr-0012`, decision 6), under a separate ``thumbnails/`` prefix.
+This mirrors the ``content/{media_file_namespace}/{hash_digest}`` path that :class:`Media` files already use (:ref:`openedx-content-adr-0012`, decision 6), under a separate ``thumbnails/`` prefix. Each source hash is a directory, so that all thumbnails of an image can be listed or deleted in one go through Django's storage API (e.g. when an image has to be purged).
 
 There is no database model that maps a source image to its thumbnails. Given a source :class:`Media` and a size, the path is computed, and the thumbnail either already exists there or does not.
 
@@ -142,8 +142,8 @@ Consequences
 - Thumbnails are not included in a course's export package, and are regenerated after import. This preserves the behavior of the legacy contentstore.
 - Serving thumbnails depends on the cache from decision 5 to avoid checking storage. When the cache is empty (e.g. after it is cleared), the first request for each thumbnail checks storage again.
 - Thumbnail files are never deleted. When a configured size or the algorithm version changes, the previous files are left behind. ``openedx_content`` has no garbage-collection mechanism for :class:`Media` files either.
-- There is no inventory of thumbnails: finding which thumbnails exist for a :class:`Media` requires listing the storage under its hash. No such inventory is needed for now, because nothing in this design has to enumerate thumbnails.
-- Thumbnails are not covered by the per-learning-package storage accounting and cleanup that :class:`Media` rows support. A thumbnail is shared by every learning package that uses the same image bytes, so it cannot be attributed to a single one. Because every thumbnail path starts with ``thumbnails/{media_file_namespace}/``, thumbnails can still be measured or removed per organization by storage prefix, and any removed thumbnail is regenerated on its next request once its cache entry expires.
+- There is no inventory of thumbnails: finding which thumbnails exist for a :class:`Media` requires listing its ``thumbnails/{media_file_namespace}/{source-media-hash}/`` directory. No such inventory is needed for now, because nothing in this design has to enumerate thumbnails.
+- Thumbnails are not covered by the per-learning-package storage accounting and cleanup that :class:`Media` rows support. A thumbnail is shared by every learning package that uses the same image bytes, so it cannot be attributed to a single one. Because every thumbnail path starts with ``thumbnails/{media_file_namespace}/``, thumbnails can still be measured or removed per organization under that prefix, and any removed thumbnail is regenerated on its next request once its cache entry expires.
 
 Rejected Alternatives
 ---------------------
@@ -160,6 +160,11 @@ Storing the thumbnail inside the source's versioned data
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
 An :class:`Asset` holds exactly one file per version (:ref:`openedx-content-adr-0013`), so a thumbnail cannot be grouped with its source in the same :class:`AssetVersion`. Storing it as a separate version, or making versions mutable for derived files, was rejected because :class:`PublishableEntityVersion` is immutable by design: backup and restore, export/import and version history all depend on a version being a fixed snapshot. Adding a derived file must never create a new version of authored content.
+
+Storing thumbnails under the source Media's own path
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+Thumbnails could be stored under ``content/{media_file_namespace}/{hash_digest}/thumbnails/``, so that everything related to a :class:`Media` lives under its own path. This was rejected because ``content/{media_file_namespace}/{hash_digest}`` is already the path of the :class:`Media` file itself, and a path cannot be both a file and a directory on a filesystem storage backend. Making it work would require changing :meth:`Media.path` and moving every existing :class:`Media` file (e.g. those of content libraries), which :ref:`openedx-content-adr-0012` (decision 6) avoids. The separate ``thumbnails/`` prefix keeps all thumbnails of an image in a single directory without moving any file.
 
 Keeping thumbnails in the legacy MongoDB-backed contentstore
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
