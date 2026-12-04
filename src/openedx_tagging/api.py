@@ -513,8 +513,10 @@ def _keep_or_restore_existing_object_tag(
     """
     Keep the existing object tag for a value being applied, if there is one, un-archiving it if it is archived.
 
-    The object tag is removed from ``existing_object_tags``, so that what remains there at the end is what
-    :func:`tag_object` removes from the object. It is added to ``object_tags_to_update`` if any of its fields changed.
+    ``existing_object_tags`` starts as every object tag the object has for the taxonomy. A kept object tag is taken
+    out of that list, so the ones still in it after :func:`tag_object` has gone through every value are the ones no
+    value asked to keep, and :func:`tag_object` deletes or archives them. A kept object tag is added to
+    ``object_tags_to_update`` if any of its fields changed.
 
     :return: ``True`` if an existing object tag was kept, ``False`` if the caller needs to create a new one.
     """

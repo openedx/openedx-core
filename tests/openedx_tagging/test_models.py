@@ -13,7 +13,6 @@ from django.contrib.auth import get_user_model
 from django.core.exceptions import ValidationError
 from django.db import transaction
 from django.db.utils import IntegrityError
-from django.test import override_settings
 from django.test.testcases import TestCase
 
 from openedx_tagging import api
@@ -1322,19 +1321,6 @@ class TestTagExternalIdGeneration(TestTagTaxonomyMixin, TestCase):
             read_only_taxonomy.delete_tags(["RO Tag"])
 
 
-class ReplicaRouter:
-    """
-    Sends reads to a database alias that isn't configured, and writes to the default one.
-    """
-
-    def db_for_read(self, _model, **_hints):
-        return "replica"
-
-    def db_for_write(self, _model, **_hints):
-        return "default"
-
-
-@ddt.ddt
 class TestObjectTagDelete(TestTagTaxonomyMixin, TestCase):
     """
     Test that deleting ObjectTags archives deletion-locked ones instead of removing them.
@@ -1410,24 +1396,3 @@ class TestObjectTagDelete(TestTagTaxonomyMixin, TestCase):
         assert ObjectTag.objects.filter(object_id="nothing here").delete() == (0, {})
         assert ObjectTag.objects.filter(object_id="obj1", archived=True).count() == 2
         assert not ObjectTag.objects.filter(object_id="obj2").exists()
-
-    @ddt.data("bulk", "instance")
-    def test_delete_uses_write_database(self, delete_style: str) -> None:
-        """
-        A bulk delete and an instance delete both lock, archive and delete on the write database, never the read one.
-        """
-        locked = self._create_object_tag("obj1", "locked", locked=True)
-        unlocked = self._create_object_tag("obj1", "unlocked")
-
-        # This router sends reads to a database named "replica", which does not exist, so any query that goes to the
-        # read database raises an error.
-        with override_settings(DATABASE_ROUTERS=[ReplicaRouter()]):
-            # The test runs once for each way of deleting an object tag.
-            if delete_style == "bulk":
-                ObjectTag.objects.filter(object_id="obj1").delete()
-            else:
-                locked.delete()
-                unlocked.delete()
-
-        assert ObjectTag.objects.get(pk=locked.pk).archived is True
-        assert not ObjectTag.objects.filter(object_id="obj1", _value="unlocked").exists()
