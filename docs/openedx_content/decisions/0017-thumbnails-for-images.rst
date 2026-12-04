@@ -85,7 +85,7 @@ Which properties a variant has beyond its dimensions and mode (e.g. whether it i
 5. Thumbnails are generated eagerly when possible, and lazily as a fallback
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
-Thumbnails for the variants configured to be generated eagerly are generated at the points where the legacy contentstore already generates them: when an author uploads an image, and when a course is imported. Other variants are only generated lazily, the first time they are requested.
+Thumbnails for the variants configured to be generated eagerly are generated at the points where the legacy contentstore already generates them: when an author uploads an image, and when a course is imported. They are also generated when a course is migrated from contentstore (:ref:`openedx-content-adr-0016`), which reports the images that fail to generate up front. Other variants are only generated lazily, the first time they are requested.
 
 When a thumbnail is requested and its file does not exist yet, it is generated at that moment from the source :class:`Media`, stored at its path, and served. Because the path is a pure function of its inputs, two concurrent requests for the same missing thumbnail produce the same file at the same path.
 
@@ -102,7 +102,7 @@ Entries expire after a while, so a failure is retried eventually (e.g. after a f
 
 A request for a thumbnail of an image that fails to generate returns a 404, and clients are expected to show a generic placeholder instead. The source image is not served in its place, because that would hide the failure.
 
-The lazy fallback covers every case where no eager generation happened, without any special handling: courses migrated from contentstore, whose thumbnails are not migrated; reruns, copies and syncs into other learning packages; past versions of an :class:`Asset`; and new variants added after the image was uploaded.
+The lazy fallback covers every case where no eager generation happened, without any special handling: reruns, copies and syncs into other learning packages; past versions of an :class:`Asset`; and new variants added after the image was uploaded.
 
 6. Thumbnails are requested through their source, not by storage path
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
@@ -130,7 +130,7 @@ During the first phase of :ref:`openedx-content-adr-0016`, Studio keeps calling 
 - **Deleting a thumbnail** (when a file is deleted) does nothing, because thumbnail files are never deleted (see Consequences).
 - **Legacy thumbnail URLs** (``asset-v1:...+type@thumbnail+block@...``) are not :class:`Asset`\ s. The shim either maps them to the URL of their source file with the ``card`` variant, or returns a 404.
 
-This keeps image previews on the Files page of migrated courses. The only change needed in the frontend is a fallback to the file icon when a thumbnail fails to load, for images whose failure is not known yet when the thumbnail location is returned (e.g. in a migrated course whose thumbnails have not been generated yet).
+This keeps image previews on the Files page of migrated courses. The only change needed in the frontend is a fallback to the file icon when a thumbnail fails to load, for images whose failure is not known yet when the thumbnail location is returned (e.g. after its cache entry has expired).
 
 Consequences
 ------------
@@ -138,7 +138,7 @@ Consequences
 - No schema changes are required in ``openedx_content``, and no new database models are required anywhere: :class:`Asset` and :class:`AssetVersion` are used as defined in :ref:`openedx-content-adr-0013`.
 - Thumbnails are deduplicated within a ``media_file_namespace``: the same image bytes used by different :class:`Asset`\ s, by files attached to :class:`Component`\ s, or by different learning packages (e.g. a course and its reruns) share the same thumbnail files.
 - Copying content between learning packages (reruns, copy/paste, library sync) requires no thumbnail-specific handling.
-- Migrating a course from contentstore requires no thumbnail-specific step: thumbnails are generated on first request.
+- Migrating a course from contentstore generates its thumbnails, and reports images that fail to generate, but does not depend on it: any thumbnail it does not generate is generated on first request.
 - This system must be implemented in time for the first phase of :ref:`openedx-content-adr-0016`. Otherwise, the Files page of migrated courses would show no image previews.
 - The thumbnail for a past version of an :class:`Asset` can be retrieved the same way as the current one, starting from that version's :class:`Media`.
 - Supporting a new size only requires adding a variant to the openedx-core app.
@@ -203,7 +203,7 @@ Serving the source image in place of a thumbnail that fails to generate would sh
 Generating thumbnails only at upload and import time
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
-Generating thumbnails only eagerly would avoid any image processing during requests, but every case not covered by an upload or import (migrated courses, copies into other learning packages, new variants, past versions) would then need its own explicit generation step. The lazy fallback (decision 5) handles all of them with a single mechanism.
+Generating thumbnails only eagerly would avoid any image processing during requests, but every case not covered by an upload, import or migration (copies into other learning packages, new variants, past versions) would then need its own explicit generation step. The lazy fallback (decision 5) handles all of them with a single mechanism.
 
 Rasterizing SVG images
 ~~~~~~~~~~~~~~~~~~~~~~
