@@ -21,7 +21,7 @@ Three properties of the existing design shape this decision:
 
 - :class:`PublishableEntityVersion` objects, which back every :class:`AssetVersion` (as well as every :class:`ComponentVersion`), are created once and never updated.
 - A thumbnail is not authored content: it is a derived, disposable artifact that can always be regenerated from the original file. The legacy contentstore already treats it this way: it is generated whenever an asset is uploaded or a course is imported, but never written into a course's export package.
-- :class:`Media` is content-addressed: its file is stored under a path derived from the hash of its bytes, inside the ``media_file_namespace`` of its :class:`LearningPackage` (:ref:`openedx-content-adr-0012`, decision 6). Two :class:`Media` rows with the same bytes in the same namespace share a single stored file, even when they belong to different learning packages.
+- :class:`Media` is content-addressed: its file is stored under a path derived from the hash of its bytes, inside the ``media_file_namespace`` that :ref:`openedx-content-adr-0012` (decision 6) adds to its :class:`LearningPackage`. Two :class:`Media` rows with the same bytes in the same namespace share a single stored file, even when they belong to different learning packages.
 
 Decisions
 ---------
@@ -45,11 +45,11 @@ Thumbnails are stored as plain files, under a path computed from the source :cla
 
 ``thumbnails/{media_file_namespace}/{source-media-hash}/{width}x{height}-{mode}-{algorithm-version}.webp``
 
-This mirrors the ``content/{media_file_namespace}/{hash_digest}`` path that :class:`Media` files already use (:ref:`openedx-content-adr-0012`, decision 6), under a separate ``thumbnails/`` prefix. Each source hash is a directory, so that all thumbnails of an image can be listed or deleted in one go through Django's storage API (e.g. when an image has to be purged).
+This mirrors the ``content/{media_file_namespace}/{hash_digest}`` path that :class:`Media` files use (:ref:`openedx-content-adr-0012`, decision 6), under a separate ``thumbnails/`` prefix. Each source hash is a directory, so that all thumbnails of an image can be listed or deleted in one go through Django's storage API (e.g. when an image has to be purged).
 
 There is no database model that maps a source image to its thumbnails. Given a source :class:`Media` and a size, the path is computed, and the thumbnail either already exists there or does not.
 
-- The **source hash** is the content hash that :class:`Media` already uses to store its own file, so the same image bytes always map to the same thumbnail, regardless of which :class:`Asset`, :class:`Component` or learning package they belong to.
+- The **source hash** is the content hash that :class:`Media` already uses to store its own file, so the same image bytes always map to the same thumbnail within a namespace, regardless of which :class:`Asset`, :class:`Component` or learning package they belong to.
 - The **width and height** are the actual dimensions requested. Changing a variant's dimensions therefore produces new files, instead of leaving stale ones under the same name.
 - The **mode** defines how the image is fitted into those dimensions, and is part of each variant's definition:
 
@@ -89,7 +89,7 @@ Thumbnails for the variants configured to be generated eagerly are generated at 
 
 When a thumbnail is requested and its file does not exist yet, it is generated at that moment from the source :class:`Media`, stored at its path, and served. Because the path is a pure function of its inputs, two concurrent requests for the same missing thumbnail produce the same file at the same path.
 
-Vector images (SVG) are not resized. For every variant, the thumbnail of an SVG is the source file itself, as in the legacy contentstore: browsers scale vector images without loss, so nothing is generated, stored or cached for them.
+Vector images (SVG) are not resized. For every variant, the thumbnail of an SVG is the source file itself, as in the legacy contentstore: browsers scale vector images without loss, so nothing is generated, stored or cached for them. The variant's mode is not applied either: clients fit SVG thumbnails into the variant's dimensions themselves (e.g. with CSS ``object-fit``).
 
 Because lazy generation can be triggered by anyone who can view the source image, images whose declared dimensions exceed a safe limit are not decoded, and are treated as images that fail to generate.
 
