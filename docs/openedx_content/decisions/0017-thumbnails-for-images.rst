@@ -139,6 +139,7 @@ Consequences
 - This system must be implemented in time for the first phase of :ref:`openedx-content-adr-0016`. Otherwise, the Files page of migrated courses would show no image previews.
 - The thumbnail for a past version of an :class:`Asset` can be retrieved the same way as the current one, starting from that version's :class:`Media`.
 - Supporting a new size only requires adding a variant to the openedx-core app.
+- ``CourseOverviewImageConfig``, which lets operators change the sizes of the course card images in the Django admin, no longer applies to migrated courses: their course images use the ``card`` variant, whatever sizes are configured. ``CourseOverviewImageConfig`` is disabled by default, and its configurable sizes go against decision 4, so it will be deprecated through a DEPR together with the legacy contentstore (:ref:`openedx-content-adr-0016`, decision 6).
 - Thumbnails are not included in a course's export package, and are regenerated after import. This preserves the behavior of the legacy contentstore.
 - Serving thumbnails depends on the cache from decision 5 to avoid checking storage. When the cache is empty (e.g. after it is cleared), the first request for each thumbnail checks storage again.
 - Thumbnail files are never deleted. When a configured size or the algorithm version changes, the previous files are left behind. ``openedx_content`` has no garbage-collection mechanism for :class:`Media` files either.
