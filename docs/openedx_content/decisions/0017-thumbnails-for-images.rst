@@ -100,6 +100,8 @@ Checking whether a thumbnail exists in remote storage (e.g. S3) on every request
 
 Entries expire after a while, so a failure is retried eventually (e.g. after a fix in the resizing code), and a thumbnail removed from storage is regenerated. Losing the cache never affects correctness: it only means checking storage, or retrying a generation, once more.
 
+A request for a thumbnail of an image that fails to generate returns a 404, and clients are expected to show a generic placeholder instead. The source image is not served in its place, because that would hide the failure.
+
 The lazy fallback covers every case where no eager generation happened, without any special handling: courses migrated from contentstore, whose thumbnails are not migrated; reruns, copies and syncs into other learning packages; past versions of an :class:`Asset`; and new variants added after the image was uploaded.
 
 6. Thumbnails are requested through their source, not by storage path
@@ -124,11 +126,11 @@ Once the source :class:`Media` is resolved and access is granted, the view calls
 During the first phase of :ref:`openedx-content-adr-0016`, Studio keeps calling the legacy contentstore API, which a compatibility shim implements on top of Assets. That API includes thumbnail functions, which the shim implements with this system:
 
 - **Generating a thumbnail** (``generate_thumbnail()``, called on upload and import) triggers the eager generation from decision 5.
-- **The thumbnail location** returned for each file (``thumbnail_location``, which the Files page uses to show the preview) is the URL of the source file with the ``card`` variant, as described in decision 6.
+- **The thumbnail location** returned for each file (``thumbnail_location``, which the Files page uses to show the preview) is the URL of the source file with the ``card`` variant, as described in decision 6. When the generation is already known to have failed (e.g. the eager generation on upload failed, or the failure is in the cache from decision 5), it is left unset, as in the legacy contentstore, and the Files page shows a file icon.
 - **Deleting a thumbnail** (when a file is deleted) does nothing, because thumbnail files are never deleted (see Consequences).
 - **Legacy thumbnail URLs** (``asset-v1:...+type@thumbnail+block@...``) are not :class:`Asset`\ s. The shim either maps them to the URL of their source file with the ``card`` variant, or returns a 404.
 
-This keeps image previews on the Files page of migrated courses without changes to the frontend.
+This keeps image previews on the Files page of migrated courses. The only change needed in the frontend is a fallback to the file icon when a thumbnail fails to load, for images whose failure is not known yet when the thumbnail location is returned (e.g. in a migrated course whose thumbnails have not been generated yet).
 
 Consequences
 ------------
@@ -192,6 +194,11 @@ Configuring variants at runtime through a model
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
 Variants could be stored in a model editable through the Django admin. This would allow changing sizes without a deployment. It was rejected because variant names and dimensions are tied to the frontend code that requests and displays them, and because a change made from the admin would silently cause every thumbnail of that variant to be generated again.
+
+Serving the source image when a thumbnail fails to generate
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+Serving the source image in place of a thumbnail that fails to generate would show something to the user without any change to clients. It was rejected because it quietly hides the failure, as the fallback of course images to the original has done in the past, and because the source image may be much larger than a thumbnail, or exceed the safe limit from decision 5.
 
 Generating thumbnails only at upload and import time
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
