@@ -43,7 +43,7 @@ Because the API only accepts variant names, a caller cannot request arbitrary di
 
 Thumbnails are stored as plain files, under a path computed from the source :class:`Media` and the parameters used to generate them:
 
-``thumbnails/{media_file_namespace}/{source-media-hash}/{width}x{height}-{mode}-{algorithm-version}.{ext}``
+``thumbnails/{media_file_namespace}/{source-media-hash}/{width}x{height}-{mode}-{algorithm-version}.webp``
 
 This mirrors the ``content/{media_file_namespace}/{hash_digest}`` path that :class:`Media` files already use (:ref:`openedx-content-adr-0012`, decision 6), under a separate ``thumbnails/`` prefix. Each source hash is a directory, so that all thumbnails of an image can be listed or deleted in one go through Django's storage API (e.g. when an image has to be purged).
 
@@ -58,6 +58,7 @@ There is no database model that maps a source image to its thumbnails. Given a s
 
   Including it in the path means that two variants with the same dimensions but different modes never share a file.
 - The **algorithm version** is bumped whenever the resizing code or its output format changes in a way that changes the result, so that existing thumbnails are never overwritten with different content.
+- The **format** of every thumbnail is lossy WebP, whatever the type of the source image. Unlike the JPEG thumbnails of the legacy contentstore, WebP keeps transparency, and its files are usually smaller. Changing the format would bump the algorithm version.
 
 4. Thumbnail sizes are a fixed set of named variants
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
