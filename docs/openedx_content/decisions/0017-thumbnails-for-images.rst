@@ -125,7 +125,7 @@ Once the source :class:`Media` is resolved and access is granted, the view calls
 
 During the first phase of :ref:`openedx-content-adr-0016`, Studio keeps calling the legacy contentstore API, which a compatibility shim implements on top of Assets. That API includes thumbnail functions, which the shim implements with this system:
 
-- **Generating a thumbnail** (``generate_thumbnail()``, called on upload and import) triggers the eager generation from decision 5.
+- **Generating a thumbnail** (``generate_thumbnail()``, called on upload, on import, and to generate the course card images of course overviews) triggers the eager generation from decision 5.
 - **The thumbnail location** returned for each file (``thumbnail_location``, which the Files page uses to show the preview) is the URL of the source file with the ``card`` variant, as described in decision 6. When the generation is already known to have failed (e.g. the eager generation on upload failed, or the failure is in the cache from decision 5), it is left unset, as in the legacy contentstore, and the Files page shows a file icon.
 - **Deleting a thumbnail** (when a file is deleted) does nothing, because thumbnail files are never deleted (see Consequences).
 - **Legacy thumbnail URLs** (``asset-v1:...+type@thumbnail+block@...``) are not :class:`Asset`\ s. The shim either maps them to the URL of their source file with the ``card`` variant, or returns a 404.
