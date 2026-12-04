@@ -7,7 +7,6 @@ from __future__ import annotations
 from unittest import mock
 
 import pytest
-from django.db import IntegrityError
 from django.db.models import ProtectedError
 from opaque_keys.edx.keys import CourseKey
 
@@ -65,9 +64,12 @@ def test_create_course_content_existing_learning_package(course_run: CourseRun) 
 
 def test_create_course_content_twice(course_run: CourseRun) -> None:
     """A course run can have at most one CourseContent."""
-    api.create_course_content(course_run)
-    with pytest.raises(IntegrityError):
+    existing = api.create_course_content(course_run)
+    with pytest.raises(api.CourseContentAlreadyExists) as exc_info:
         api.create_course_content(course_run)
+    assert exc_info.value.course_key == COURSE_KEY
+    # The Learning Package that the second attempt made was rolled back:
+    assert list(LearningPackage.objects.all()) == [existing.learning_package]
 
 
 def test_create_course_content_no_course_run() -> None:

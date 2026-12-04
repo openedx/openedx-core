@@ -10,6 +10,7 @@ from __future__ import annotations
 import secrets
 from datetime import datetime
 
+from django.core.exceptions import ValidationError
 from django.db import IntegrityError
 from django.db.models import QuerySet
 from django.db.transaction import atomic
@@ -28,6 +29,7 @@ from .models import CourseContent
 # start with an underscore AND it is not in __all__, that function is considered
 # to be callable only by other applets in the openedx_content package.
 __all__ = [
+    "CourseContentAlreadyExists",
     "create_course_content",
     "delete_course_content",
     "get_course_content",
@@ -35,6 +37,19 @@ __all__ = [
     "get_learning_package_for_course_run",
     "get_or_create_course_content",
 ]
+
+
+class CourseContentAlreadyExists(ValidationError):
+    """
+    Exception raised when trying to create a ``CourseContent`` for a course run
+    that already has one.
+    """
+
+    course_key: CourseKey
+
+    def __init__(self, course_key: CourseKey):
+        self.course_key = course_key
+        super().__init__(f'Course run "{course_key}" already has a Learning Package.')
 
 
 def _get_course_run(course_run: CourseRun | CourseKey) -> CourseRun:
@@ -72,22 +87,31 @@ def create_course_content(
     Associate a course run with a Learning Package that holds its content.
 
     If ``learning_package`` is ``None``, a new Learning Package is created for
-    the course run. Raises ``IntegrityError`` if the course run already has a
+    the course run.
+
+    Raises ``CourseContentAlreadyExists`` if the course run already has a
     Learning Package. Raises ``CourseRun.DoesNotExist`` if no such course run
     exists.
     """
     course_run = _get_course_run(course_run)
     assert course_run.course_key is not None  # for type checking; the column is not nullable
-    with atomic():
-        if learning_package is None:
-            learning_package = publishing_api.create_learning_package(
-                package_ref=_generate_package_ref(course_run.course_key),
-                title=course_run.title,
-                created=created,
-            )
-        elif not isinstance(learning_package, LearningPackage):
-            learning_package = publishing_api.get_learning_package(learning_package)
-        return CourseContent.objects.create(course_run=course_run, learning_package=learning_package)
+    try:
+        with atomic():
+            if learning_package is None:
+                learning_package = publishing_api.create_learning_package(
+                    package_ref=_generate_package_ref(course_run.course_key),
+                    title=course_run.title,
+                    created=created,
+                )
+            elif not isinstance(learning_package, LearningPackage):
+                learning_package = publishing_api.get_learning_package(learning_package)
+            return CourseContent.objects.create(course_run=course_run, learning_package=learning_package)
+    except IntegrityError as exc:
+        # Most likely, this course run already has a CourseContent (possibly created concurrently; at READ COMMITTED we
+        # can see the other transaction's committed row). Anything else is unexpected, so don't disguise it.
+        if CourseContent.objects.filter(course_run=course_run).exists():
+            raise CourseContentAlreadyExists(course_run.course_key) from exc
+        raise
 
 
 def get_or_create_course_content(
@@ -120,7 +144,7 @@ def get_or_create_course_content(
     try:
         # create_course_content() uses atomic(), so if this fails, its new Learning Package is rolled back too.
         return create_course_content(course_run, created=created), True
-    except IntegrityError:
+    except CourseContentAlreadyExists:
         # Another caller created this course run's CourseContent concurrently.
         return get_course_content(course_run), False
 
