@@ -50,7 +50,7 @@ This mirrors the ``content/{media_file_namespace}/{hash_digest}`` path that :cla
 There is no database model that maps a source image to its thumbnails. Given a source :class:`Media` and a size, the path is computed, and the thumbnail either already exists there or does not.
 
 - The **source hash** is the content hash that :class:`Media` already uses to store its own file, so the same image bytes always map to the same thumbnail, regardless of which :class:`Asset`, :class:`Component` or learning package they belong to.
-- The **width and height** are the actual dimensions requested. Changing the configured size of a thumbnail therefore produces new files, instead of leaving stale ones under the same name.
+- The **width and height** are the actual dimensions requested. Changing a variant's dimensions therefore produces new files, instead of leaving stale ones under the same name.
 - The **mode** defines how the image is fitted into those dimensions, and is part of each variant's definition:
 
   - ``fit``: at most ``{width}x{height}``, preserving the aspect ratio of the source image.
@@ -58,7 +58,7 @@ There is no database model that maps a source image to its thumbnails. Given a s
 
   Including it in the path means that two variants with the same dimensions but different modes never share a file.
 - The **algorithm version** is bumped whenever the resizing code or its output format changes in a way that changes the result, so that existing thumbnails are never overwritten with different content.
-- The **format** of every thumbnail is lossy WebP, whatever the type of the source image. Unlike the JPEG thumbnails of the legacy contentstore, WebP keeps transparency, and its files are usually smaller. Changing the format would bump the algorithm version.
+- The **format** of every thumbnail is lossy WebP, whatever the type of the source image, except for SVG images (see decision 5). Unlike the JPEG thumbnails of the legacy contentstore, WebP keeps transparency, and its files are usually smaller. Changing the format would bump the algorithm version.
 
 4. Thumbnail sizes are a fixed set of named variants
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
@@ -100,7 +100,7 @@ Checking whether a thumbnail exists in remote storage (e.g. S3) on every request
 
 Entries expire after a while, so a failure is retried eventually (e.g. after a fix in the resizing code), and a thumbnail removed from storage is regenerated. Losing the cache never affects correctness: it only means checking storage, or retrying a generation, once more.
 
-A request for a thumbnail of an image that fails to generate returns a 404, and clients are expected to show a generic placeholder instead. The source image is not served in its place, because that would hide the failure.
+A request for a thumbnail of a file that is not an image, or of an image that fails to generate, returns a 404, and clients are expected to show a generic placeholder instead. The source image is not served in its place, because that would hide the failure.
 
 The lazy fallback covers every case where no eager generation happened, without any special handling: reruns, copies and syncs into other learning packages; past versions of an :class:`Asset`; and new variants added after the image was uploaded.
 
@@ -127,7 +127,7 @@ During the first phase of :ref:`openedx-content-adr-0016`, Studio keeps calling 
 
 - **Generating a thumbnail** (``generate_thumbnail()``, called on upload, on import, and to generate the course card images of course overviews) triggers the eager generation from decision 5.
 - **The thumbnail location** returned for each file (``thumbnail_location``, which the Files page uses to show the preview) is the URL of the source file with the ``card`` variant, as described in decision 6. When the generation is already known to have failed (e.g. the eager generation on upload failed, or the failure is in the cache from decision 5), it is left unset, as in the legacy contentstore, and the Files page shows a file icon.
-- **Deleting a thumbnail** (when a file is deleted) does nothing, because thumbnail files are never deleted (see Consequences).
+- **Deleting a thumbnail** (when a file is deleted) does nothing, because this system never deletes thumbnail files (see Consequences).
 - **Legacy thumbnail URLs** (``asset-v1:...+type@thumbnail+block@...``) are not :class:`Asset`\ s. The shim either maps them to the URL of their source file with the ``card`` variant, or returns a 404.
 
 This keeps image previews on the Files page of migrated courses. The only change needed in the frontend is a fallback to the file icon when a thumbnail fails to load, for images whose failure is not known yet when the thumbnail location is returned (e.g. after its cache entry has expired).
@@ -145,7 +145,7 @@ Consequences
 - ``CourseOverviewImageConfig``, which lets operators change the sizes of the course card images in the Django admin, no longer applies to migrated courses: their course images use the ``card`` variant, whatever sizes are configured. ``CourseOverviewImageConfig`` is disabled by default, and its configurable sizes go against decision 4, so it will be deprecated through a DEPR together with the legacy contentstore (:ref:`openedx-content-adr-0016`, decision 6).
 - Thumbnails are not included in a course's export package, and are regenerated after import. This preserves the behavior of the legacy contentstore.
 - Serving thumbnails depends on the cache from decision 5 to avoid checking storage. When the cache is empty (e.g. after it is cleared), the first request for each thumbnail checks storage again.
-- Thumbnail files are never deleted. When a configured size or the algorithm version changes, the previous files are left behind. ``openedx_content`` has no garbage-collection mechanism for :class:`Media` files either.
+- This system never deletes thumbnail files. When the dimensions or mode of a variant change, or the algorithm version is bumped, the previous files are left behind. ``openedx_content`` has no garbage-collection mechanism for :class:`Media` files either.
 - There is no inventory of thumbnails: finding which thumbnails exist for a :class:`Media` requires listing its ``thumbnails/{media_file_namespace}/{source-media-hash}/`` directory. No such inventory is needed for now, because nothing in this design has to enumerate thumbnails.
 - Thumbnails are not covered by the per-learning-package storage accounting and cleanup that :class:`Media` rows support. A thumbnail is shared by every learning package that uses the same image bytes, so it cannot be attributed to a single one. Because every thumbnail path starts with ``thumbnails/{media_file_namespace}/``, thumbnails can still be measured or removed per organization under that prefix, and any removed thumbnail is regenerated on its next request once its cache entry expires.
 
