@@ -88,6 +88,8 @@ Thumbnails for the variants configured to be generated eagerly are generated at 
 
 When a thumbnail is requested and its file does not exist yet, it is generated at that moment from the source :class:`Media`, stored at its path, and served. Because the path is a pure function of its inputs, two concurrent requests for the same missing thumbnail produce the same file at the same path.
 
+Vector images (SVG) are not resized. For every variant, the thumbnail of an SVG is the source file itself, as in the legacy contentstore: browsers scale vector images without loss, so nothing is generated, stored or cached for them.
+
 Because lazy generation can be triggered by anyone who can view the source image, images whose declared dimensions exceed a safe limit are not decoded, and are treated as images that fail to generate.
 
 Checking whether a thumbnail exists in remote storage (e.g. S3) on every request would add significant latency, so the API keeps a cache of the outcome of each generation:
@@ -188,6 +190,11 @@ Generating thumbnails only at upload and import time
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
 Generating thumbnails only eagerly would avoid any image processing during requests, but every case not covered by an upload or import (migrated courses, copies into other learning packages, new variants, past versions) would then need its own explicit generation step. The lazy fallback (decision 5) handles all of them with a single mechanism.
+
+Rasterizing SVG images
+~~~~~~~~~~~~~~~~~~~~~~
+
+SVG images could be converted into bitmap thumbnails like any other image. This was rejected because Pillow cannot read SVG, so it would require an additional rendering library with native dependencies, and rendering untrusted XML brings its own security risks (e.g. references to external resources). Serving the SVG itself keeps the previews that the legacy contentstore shows today.
 
 Open Questions
 --------------
