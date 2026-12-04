@@ -980,6 +980,44 @@ def test_set_legacy_flat_path_later_collision(black: Asset, grey: Asset) -> None
     assert grey.legacy_flat_path is None
 
 
+def test_set_legacy_flat_path_stale_instance(black: Asset) -> None:
+    """
+    An ``Asset`` instance loaded before the legacy flat path was set can't be
+    used to overwrite it.
+    """
+    stale = api.get_asset(black.id)
+    api.update_asset(black, legacy_flat_path="black.png")
+    assert stale.legacy_flat_path is None
+
+    with pytest.raises(ValidationError, match='Cannot change the legacy path of asset "black.png" from "black.png"'):
+        api.update_asset(stale, legacy_flat_path="other.png", permissions=api.AssetPermissions.STAFF)
+    black.refresh_from_db()
+    assert black.legacy_flat_path == "black.png"
+    assert black.permissions == api.AssetPermissions.PUBLIC  # The other changes weren't saved either
+
+    # But setting the same value is still a no-op, and updates the stale instance:
+    api.update_asset(stale, legacy_flat_path="black.png")
+    assert stale.legacy_flat_path == "black.png"
+
+
+def test_set_legacy_flat_path_failure_keeps_instance(black: Asset, grey: Asset) -> None:
+    """
+    If setting the legacy flat path fails, the caller's instance is unchanged,
+    so that retrying with the same instance works correctly.
+    """
+    api.update_asset(black, legacy_flat_path="taken.png")
+    for _attempt in range(2):  # The second attempt must not be mistaken for a no-op
+        with pytest.raises(api.LegacyFlatPathAlreadyExists):
+            api.update_asset(grey, legacy_flat_path="taken.png", permissions=api.AssetPermissions.STAFF)
+        assert grey.legacy_flat_path is None
+        assert grey.permissions == api.AssetPermissions.PUBLIC
+
+    api.update_asset(grey, legacy_flat_path="available.png")
+    assert grey.legacy_flat_path == "available.png"
+    grey.refresh_from_db()
+    assert grey.legacy_flat_path == "available.png"
+
+
 def test_deleted_asset_keeps_legacy_flat_path(lp: LearningPackage) -> None:
     """
     A deleted asset keeps its flat name, so a different asset can't take it

@@ -12,7 +12,7 @@ import mimetypes
 from datetime import UTC, datetime
 
 from django.core.exceptions import ValidationError
-from django.db.models import Prefetch, QuerySet
+from django.db.models import Prefetch, Q, QuerySet
 from django.db.transaction import atomic
 from django.db.utils import IntegrityError
 
@@ -428,38 +428,34 @@ def update_asset(
     """
     asset = get_asset(asset_id)
     fields: list[str] = []
-    if permissions is not None:
-        asset.permissions = permissions
-        fields.append("permissions")
-    if allow_scripts is not None:
-        asset.allow_scripts = allow_scripts
-        fields.append("allow_scripts")
-    if legacy_flat_path is not None and legacy_flat_path != asset.legacy_flat_path:
-        if asset.legacy_flat_path is not None:
-            raise ValidationError(
-                f'Cannot change the legacy path of asset "{asset.path}" from "{asset.legacy_flat_path}" '
-                f'to "{legacy_flat_path}".'
-            )
-        validate_legacy_flat_path(legacy_flat_path)
-        asset.legacy_flat_path = legacy_flat_path
-        fields.append("legacy_flat_path")
-    if fields:
-        # legacy_flat_path is validated above, and its uniqueness is left to the database (to catch races).
-        asset.full_clean(exclude=["legacy_flat_path"])
-        try:
-            with atomic():
-                asset.save(update_fields=fields, saved_from=INTERNAL_API)
-        except IntegrityError as e:
-            if (
-                legacy_flat_path is not None
-                and "legacy_flat_path" in fields
-                and Asset.objects
-                .filter(learning_package_id=asset.learning_package_id, legacy_flat_path=legacy_flat_path)
-                .exclude(pk=asset.id)
-                .exists()
-            ):
+    with atomic():
+        # Do this first, so that if it fails, we haven't modified the caller's ``asset`` instance.
+        if legacy_flat_path is not None:
+            validate_legacy_flat_path(legacy_flat_path)
+            # Check and set in a single query, so a concurrent change can't be overwritten.
+            can_set = Q(legacy_flat_path__isnull=True) | Q(legacy_flat_path=legacy_flat_path)
+            try:
+                with atomic():
+                    updated = Asset.objects.filter(can_set, pk=asset.id).update(legacy_flat_path=legacy_flat_path)
+            except IntegrityError as e:
                 raise LegacyFlatPathAlreadyExists(legacy_flat_path) from e
-            raise
+            if not updated:
+                existing_value = Asset.objects.get(pk=asset.id).legacy_flat_path
+                raise ValidationError(
+                    f'Cannot change the legacy path of asset "{asset.path}" from "{existing_value}" '
+                    f'to "{legacy_flat_path}".'
+                )
+            asset.legacy_flat_path = legacy_flat_path
+        if permissions is not None:
+            asset.permissions = permissions
+            fields.append("permissions")
+        if allow_scripts is not None:
+            asset.allow_scripts = allow_scripts
+            fields.append("allow_scripts")
+        if fields:
+            # legacy_flat_path is validated above, and its uniqueness is left to the database (to catch races).
+            asset.full_clean(exclude=["legacy_flat_path"])
+            asset.save(update_fields=fields, saved_from=INTERNAL_API)
     return asset
 
 
