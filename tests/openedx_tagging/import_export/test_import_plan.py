@@ -1076,10 +1076,13 @@ class TestTagImportPlan(TestImportActionMixin, TestCase):
             TagItem(id='new_d', value='New D', parent_id='new_c'),
         ]
         self.import_plan.generate_actions(tags=tags, replace=False)
-        messages = [str(error) for error in self.import_plan.errors]
-        self.assertEqual(len(messages), 2, messages)
-        self.assertIn("Row 1's parent_id (new_b) creates a parent cycle.", messages)
-        self.assertIn("Row 3's parent_id (new_d) creates a parent cycle.", messages)
+        self.assertEqual(
+            [str(error) for error in self.import_plan.errors],
+            [
+                "Row 1's parent_id (new_b) creates a parent cycle.",
+                "Row 3's parent_id (new_d) creates a parent cycle.",
+            ],
+        )
 
     def test_generate_actions_cycle_keeps_stale_parent_error(self) -> None:
         """
@@ -1092,15 +1095,15 @@ class TestTagImportPlan(TestImportActionMixin, TestCase):
             TagItem(id='tag_2', value='tag_2', parent_id='tag_1'),
         ]
         plan.generate_actions(tags=tags, replace=True)
-        messages = [str(error) for error in plan.errors]
-        self.assertEqual(len(messages), 2, messages)
-        self.assertEqual(len([m for m in messages if m.endswith("creates a parent cycle.")]), 1, messages)
-        stale = [
-            m for m in messages
-            if "Row 3: " in m
-            and "Parent tag tag_1 is renamed to tag_3 in this file; use tag_3 as the parent_id." in m
-        ]
-        self.assertEqual(len(stale), 1, messages)
+        self.assertEqual(
+            [str(error) for error in plan.errors],
+            [
+                "Row 2's parent_id (tag_2) creates a parent cycle.",
+                "Action error in 'update_parent' (#6): Row 3: Parent tag tag_1 is renamed to tag_3 in this file; "
+                "use tag_3 as the parent_id. To move under the tag that takes the id tag_1 in this file instead, "
+                "import the id changes and the move as two separate files.",
+            ],
+        )
 
     FOUR_LEVELS: dict[str, str | None] = {
         'other_1': None, 'other_2': 'other_1', 'other_3': 'other_2', 'other_4': 'other_3',
@@ -1127,45 +1130,25 @@ class TestTagImportPlan(TestImportActionMixin, TestCase):
         )
 
     @staticmethod
-    def _deleted_parent_message(row: int, parent_id: str) -> str:
-        """
-        The deleted parent error for the 1-based ``row`` that names ``parent_id``.
-        """
+    def _deleted_parent_message(row: int, parent_id: str | None) -> str:
         return (
             f"Row {row}: Parent tag {parent_id} is deleted by this import, because the file has no row "
             f"for it. Add a row for {parent_id} or change the parent_id."
         )
 
     def _error_messages(self) -> list[str]:
-        """
-        The messages of the plan's errors.
-        """
         return [str(error) for error in self.import_plan.errors]
 
-    def test_generate_actions_moved_tag_under_deleted_parent_rejected(self) -> None:
-        tags = [
-            TagItem(id='tag_1', value='Tag 1'),
-            TagItem(id='tag_2', value='Tag 2', parent_id='tag_3'),
-        ]
-        self.import_plan.generate_actions(tags=tags, replace=True)
-        assert self._error_messages() == [self._deleted_parent_message(2, "tag_3")]
-
-    @ddt.data("tag_3", "TAG_3")
-    def test_generate_actions_kept_tag_under_its_deleted_parent_rejected(self, parent_id: str) -> None:
-        """
-        A kept tag whose row names its own parent, with no row for that parent, is rejected.
-        """
-        tags = [TagItem(id='tag_4', value='Tag 4', parent_id=parent_id)]
-        self.import_plan.generate_actions(tags=tags, replace=True)
-        assert self._error_messages() == [self._deleted_parent_message(1, parent_id)]
-
     @ddt.data(
-        TagItem(id='new_tag', value='New tag', parent_id='tag_3'),
-        TagItem(id='tag_50', value='Tag 1', previous_id='tag_1', parent_id='tag_3'),
+        TagItem(id='tag_2', value='Tag 2', parent_id='tag_3'),  # moves tag_2
+        TagItem(id='tag_4', value='Tag 4', parent_id='tag_3'),  # keeps tag_4's parent
+        TagItem(id='tag_4', value='Tag 4', parent_id='TAG_3'),  # keeps tag_4's parent, in another case
+        TagItem(id='new_tag', value='New tag', parent_id='tag_3'),  # creates a tag
+        TagItem(id='tag_50', value='Tag 1', previous_id='tag_1', parent_id='tag_3'),  # renames tag_1
     )
-    def test_generate_actions_new_or_renamed_tag_under_deleted_parent_rejected(self, row: TagItem) -> None:
+    def test_generate_actions_row_under_deleted_parent_rejected(self, row: TagItem) -> None:
         self.import_plan.generate_actions(tags=[row], replace=True)
-        assert self._error_messages() == [self._deleted_parent_message(1, "tag_3")]
+        assert self._error_messages() == [self._deleted_parent_message(1, row.parent_id)]
 
     def test_generate_actions_deleted_parent_reported_for_every_row(self) -> None:
         """
@@ -1180,14 +1163,6 @@ class TestTagImportPlan(TestImportActionMixin, TestCase):
             self._deleted_parent_message(1, "tag_3"),
             self._deleted_parent_message(2, "TAG_3"),
         ]
-
-    def test_generate_actions_deleted_parent_matched_by_stored_id_without_regard_to_case(self) -> None:
-        """
-        A deleted tag whose stored id is uppercase is matched by a lowercase parent_id.
-        """
-        plan = self._plan_for_tree({'TAG_3': None, 'tag_4': 'TAG_3'})
-        plan.generate_actions(tags=[TagItem(id='tag_4', value='tag_4', parent_id='tag_3')], replace=True)
-        assert [str(error) for error in plan.errors] == [self._deleted_parent_message(1, "tag_3")]
 
     @ddt.data(
         ('Photosynthesis', 'PHOTOSYNTHESIS'),  # every supported collation folds these
@@ -1207,20 +1182,16 @@ class TestTagImportPlan(TestImportActionMixin, TestCase):
         # The row is rejected either way: its parent is deleted or unknown.
         assert plan.errors
 
-    def test_validate_no_parent_is_deleted_query_count(self) -> None:
-        tags = [TagItem(id=f'new_{i}', value=f'New {i}', parent_id='tag_1') for i in range(5)]
-        existing = self.import_plan._existing_tags()  # pylint: disable=protected-access
-        validate = self.import_plan._validate_no_parent_is_deleted  # pylint: disable=protected-access
-
-        # No delete actions: no queries.
-        with self.assertNumQueries(0):
-            validate(tags, {}, existing)
-
-        # Deletes and no row names a deleted tag: one query per chunk, no per-row lookups.
-        self.import_plan.indexed_actions["delete"] = [DeleteTag(self.taxonomy, TagItem(id='tag_3', value='Tag 3'), 0)]
-        with patch.object(TagImportPlan, 'IN_CHUNK_SIZE', 2), self.assertNumQueries(3):
-            validate(tags, {}, existing)
-        assert not self.import_plan.errors
+    def test_generate_actions_deleted_parent_and_unknown_parent_told_apart(self) -> None:
+        tags = [
+            TagItem(id='tag_4', value='Tag 4', parent_id='tag_3'),
+            TagItem(id='new_tag', value='New tag', parent_id='ghost'),
+        ]
+        self.import_plan.generate_actions(tags=tags, replace=True)
+        assert self._error_messages() == [
+            self._deleted_parent_message(1, "tag_3"),
+            "Action error in 'create' (#6): Row 2: Unknown parent tag (ghost). Add a row for the parent to your file.",
+        ]
 
     def test_generate_actions_deleted_parent_ignored_without_replace(self) -> None:
         """

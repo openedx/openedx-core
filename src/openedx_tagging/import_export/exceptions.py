@@ -102,8 +102,7 @@ class ParentCycleError(TagImportError):
     """
     Exception raised when a row's parent_id would make its tag its own ancestor.
 
-    ``row`` is the 1-based position of the row among the file's data rows, as
-    in ``TagImportPlan._validate_no_duplicate_final_ids``.
+    ``row`` is the 1-based position of the row among the file's data rows.
     """
 
     def __init__(self, row: int, parent_id: str, **kargs):
@@ -117,8 +116,7 @@ class DeletedParentError(TagImportError):
     """
     Exception raised when a row's parent_id names a tag that the import deletes.
 
-    ``row`` is the 1-based position of the row among the file's data rows, as
-    in ``TagImportPlan._validate_no_duplicate_final_ids``.
+    ``row`` is the 1-based position of the row among the file's data rows.
     """
 
     def __init__(self, row: int, parent_id: str, **kargs):

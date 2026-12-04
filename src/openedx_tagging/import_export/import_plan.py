@@ -430,9 +430,9 @@ class TagImportPlan:
         are recorded as 1-based numbers in ``indexed_actions["_rows_on_a_cycle"]``, so
         that ``_validate_parent`` does not also report an unknown parent for them.
 
-        A parent_id that is no tag of the final tree counts as a root here.
-        ``_validate_parent`` reports an unknown id or an id this file renames away, and
-        ``_validate_no_parent_is_deleted`` reports a deleted one.
+        A parent_id that is no tag of the final tree counts as a root here. The per-row
+        parent validation reports an unknown id or an id this file renames away, and the
+        deleted-parent check reports a deleted one.
         """
         rows_on_a_cycle: set[int] = set()
         depth_of: dict[str, int] = {}
@@ -483,26 +483,26 @@ class TagImportPlan:
 
         A parent_id names a deleted tag when it matches that tag's external_id under the
         column's DB collation. The row is still accepted when a tag of the final tree holds
-        that id, as a tag renamed onto the deleted tag's id does. Every offending row gets
-        its own error. Must run after the delete actions are built.
+        that id, as a tag renamed onto the deleted tag's id does. That check compares ids
+        case-insensitively, as the final tree is keyed. Every offending row gets its own
+        error. Must run after the delete actions are built.
         """
         deleted_pks = {existing[action.tag.id.casefold()].pk for action in self.indexed_actions["delete"]}
         if not deleted_pks:
             return
-        deleted_tags = self.taxonomy.tag_set.filter(pk__in=deleted_pks)
-        # Match in the DB, as _reject_rows_targeting_archived_subtree does: a Python comparison
-        # misses what the collation folds (MySQL also folds accents and trailing spaces).
-        candidates = [
-            (position, tag.parent_id) for position, tag in enumerate(tags, start=1)
-            if tag.parent_id and tag.parent_id.casefold() not in parent_of
-        ]
-        for start in range(0, len(candidates), self.IN_CHUNK_SIZE):
-            chunk = candidates[start:start + self.IN_CHUNK_SIZE]
-            if not deleted_tags.filter(external_id__in=[parent_id for _, parent_id in chunk]).exists():
+        # Match in the DB: a Python comparison misses what the collation folds (MySQL also
+        # folds accents and trailing spaces).
+        pk_of_parent_id: dict[str, int | None] = {}
+        for position, tag in enumerate(tags, start=1):
+            parent_id = tag.parent_id
+            if not parent_id or parent_id.casefold() in parent_of:
                 continue
-            for position, parent_id in chunk:
-                if deleted_tags.filter(external_id=parent_id).exists():
-                    self.errors.append(DeletedParentError(position, parent_id))
+            if parent_id not in pk_of_parent_id:
+                pk_of_parent_id[parent_id] = self.taxonomy.tag_set.filter(
+                    external_id=parent_id,
+                ).values_list("pk", flat=True).first()
+            if pk_of_parent_id[parent_id] in deleted_pks:
+                self.errors.append(DeletedParentError(position, parent_id))
 
     def _build_detach_actions(
         self, existing: dict[str, ExistingTag], parent_of: dict[str, str | None], pk_of: dict[str, int],
@@ -523,9 +523,8 @@ class TagImportPlan:
                 continue  # The delete phase already promotes a kept child of a deleted tag.
             parent_key = parent_of[key]
             if parent_key is not None and parent_key not in pk_of:
-                # The parent_id names no tag of the final tree, and the plan rejects that row:
-                # _validate_parent reports an unknown id or an id renamed away,
-                # _validate_no_parent_is_deleted reports a deleted one.
+                # The parent_id names no tag of the final tree: the row is left to the per-row
+                # parent validation and the deleted-parent check.
                 continue
             final_parent_pk = pk_of[parent_key] if parent_key is not None else None
             if final_parent_pk != info.parent_pk:
