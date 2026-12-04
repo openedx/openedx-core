@@ -59,8 +59,12 @@ def is_valid_legacy_flat_path(value: str) -> bool:
     return len(value) <= PATH_MAX_LENGTH and _LEGACY_FLAT_PATH_RE.fullmatch(value) is not None
 
 
-def validate_legacy_flat_path(value: str) -> None:
+def validate_legacy_flat_path(value: str | None) -> None:
     """Validate an ``Asset.legacy_flat_path`` value, raising ``ValidationError`` if invalid."""
+    if value is None:
+        return
+    if not value:
+        raise ValidationError(INVALID_LEGACY_FLAT_PATH_MSG + " An asset without a legacy path should use None, not ''.")
     if not is_valid_legacy_flat_path(value):
         raise ValidationError(INVALID_LEGACY_FLAT_PATH_MSG)
 
@@ -151,7 +155,7 @@ class Asset(PublishableEntityMixin):
     legacy_flat_path = case_sensitive_char_field(
         max_length=PATH_MAX_LENGTH,
         null=True,
-        blank=False,
+        blank=True,
         validators=[validate_legacy_flat_path],
     )
     """

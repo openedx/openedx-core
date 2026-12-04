@@ -20,6 +20,7 @@ class Migration(migrations.Migration):
                 db_collations={"mysql": "utf8mb4_bin", "sqlite": "BINARY"},
                 max_length=480,
                 null=True,
+                blank=True,
                 validators=[openedx_content.applets.assets.models.validate_legacy_flat_path],
             ),
         ),
