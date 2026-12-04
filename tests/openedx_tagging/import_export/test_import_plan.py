@@ -1,12 +1,14 @@
 """
 Test for import_plan functions
 """
+from unittest.mock import patch
+
 import ddt  # type: ignore[import]
 from django.db import transaction
 from django.test.testcases import TestCase
 
-from openedx_tagging.import_export.actions import CreateTag
-from openedx_tagging.import_export.exceptions import TagImportError
+from openedx_tagging.import_export.actions import CreateTag, DeleteTag
+from openedx_tagging.import_export.exceptions import ArchivedTagCollisionError, TagImportError
 from openedx_tagging.import_export.import_plan import TagImportPlan, TagItem
 from openedx_tagging.models import Tag, TagImportTask, Taxonomy
 
@@ -272,7 +274,7 @@ class TestTagImportPlan(TestImportActionMixin, TestCase):
             "Each row's id must be unique within a single import.\n"
             "Conflict with 'create' (#3) and action #2: Duplicated external_id tag.\n"
             "Action error in 'rename' (#4): Duplicated tag value with tag in database (external_id=tag_2).\n"
-            "Action error in 'update_parent' (#5): Unknown parent tag (tag_100). "
+            "Action error in 'update_parent' (#5): Row 4: Unknown parent tag (tag_100). "
             "Add a row for the parent to your file.\n"
             "Conflict with 'create' (#6) and action #3: Duplicated tag value.\n"
             "Conflict with 'rename' (#8) and action #2: Duplicated tag value.\n"
@@ -928,6 +930,82 @@ class TestTagImportPlan(TestImportActionMixin, TestCase):
             True,
             "Row 2's parent_id (tag_2)",
         ),
+        # Two new tags name each other.
+        (
+            [
+                TagItem(id='new_a', value='New A', parent_id='new_b'),
+                TagItem(id='new_b', value='New B', parent_id='new_a'),
+            ],
+            False,
+            "Row 1's parent_id (new_b)",
+        ),
+        # A new tag under itself.
+        ([TagItem(id='new_a', value='New A', parent_id='new_a')], False, "Row 1's parent_id (new_a)"),
+        # Three new tags in a ring.
+        (
+            [
+                TagItem(id='new_a', value='New A', parent_id='new_b'),
+                TagItem(id='new_b', value='New B', parent_id='new_c'),
+                TagItem(id='new_c', value='New C', parent_id='new_a'),
+            ],
+            False,
+            "Row 1's parent_id (new_b)",
+        ),
+        # A renamed tag and a new tag name each other, the rename row first.
+        (
+            [
+                TagItem(id='tag_50', value='Tag 1', previous_id='tag_1', parent_id='new_x'),
+                TagItem(id='new_x', value='New X', parent_id='tag_50'),
+            ],
+            False,
+            "Row 1's parent_id (new_x)",
+        ),
+        # The same two rows, the new tag first.
+        (
+            [
+                TagItem(id='new_x', value='New X', parent_id='tag_50'),
+                TagItem(id='tag_50', value='Tag 1', previous_id='tag_1', parent_id='new_x'),
+            ],
+            False,
+            "Row 1's parent_id (tag_50)",
+        ),
+        # An existing tag and a new tag name each other, the existing tag first.
+        (
+            [
+                TagItem(id='tag_1', value='Tag 1', parent_id='new_x'),
+                TagItem(id='new_x', value='New X', parent_id='tag_1'),
+            ],
+            False,
+            "Row 1's parent_id (new_x)",
+        ),
+        # A cycle whose parent_id is spelled in another case.
+        (
+            [
+                TagItem(id='new_a', value='New A', parent_id='NEW_B'),
+                TagItem(id='new_b', value='New B', parent_id='new_a'),
+            ],
+            False,
+            "Row 1's parent_id (NEW_B)",
+        ),
+        # A row below a cycle is not on it: the cycle is reported on its own first row.
+        (
+            [
+                TagItem(id='new_c', value='New C', parent_id='new_a'),
+                TagItem(id='new_a', value='New A', parent_id='new_b'),
+                TagItem(id='new_b', value='New B', parent_id='new_a'),
+            ],
+            False,
+            "Row 2's parent_id (new_b)",
+        ),
+        (
+            [
+                TagItem(id='new_a', value='New A', parent_id='new_b'),
+                TagItem(id='new_b', value='New B', parent_id='new_a'),
+                TagItem(id='new_c', value='New C', parent_id='new_a'),
+            ],
+            False,
+            "Row 1's parent_id (new_b)",
+        ),
     )
     @ddt.unpack
     def test_generate_actions_parent_cycle_rejected_once(
@@ -960,19 +1038,75 @@ class TestTagImportPlan(TestImportActionMixin, TestCase):
             ["This import would leave tag n6 more than 6 levels deep."],
         )
 
-    def test_generate_actions_cycle_of_new_tags_reports_an_unknown_parent_once(self) -> None:
-        """
-        New tags that name each other as parent get the existing "Unknown parent"
-        error for one of them, and no cycle error on top.
-        """
+    def test_generate_actions_unknown_parent_names_each_row(self) -> None:
+        tags = [
+            TagItem(id='new_tag', value='New Tag', parent_id='tag_100'),
+            TagItem(id='tag_4', value='Tag 4', parent_id='tag_100'),
+            TagItem(id='tag_50', value='Tag 3', previous_id='tag_3', parent_id='tag_100'),
+        ]
+        self.import_plan.generate_actions(tags=tags, replace=True)
+        unknown = "Unknown parent tag (tag_100). Add a row for the parent to your file."
+        self.assertEqual(
+            [str(error) for error in self.import_plan.errors],
+            [
+                f"Action error in 'create' (#3): Row 1: {unknown}",
+                f"Action error in 'update_parent' (#4): Row 2: {unknown}",
+                f"Action error in 'rename_external_id' (#5): Row 3: {unknown}",
+            ],
+        )
+
+    def test_generate_actions_cycle_and_unknown_parent_outside_it(self) -> None:
         tags = [
             TagItem(id='new_a', value='New A', parent_id='new_b'),
             TagItem(id='new_b', value='New B', parent_id='new_a'),
+            TagItem(id='new_q', value='New Q', parent_id='tag_100'),
         ]
         self.import_plan.generate_actions(tags=tags, replace=False)
-        messages = [str(error) for error in self.import_plan.errors]
-        self.assertEqual(len(messages), 1, messages)
-        self.assertIn("Unknown parent tag", messages[0])
+        self.assertEqual(
+            [str(error) for error in self.import_plan.errors],
+            [
+                "Row 1's parent_id (new_b) creates a parent cycle.",
+                "Action error in 'create' (#3): Row 3: Unknown parent tag (tag_100). "
+                "Add a row for the parent to your file.",
+            ],
+        )
+
+    def test_generate_actions_two_cycles_reported_separately(self) -> None:
+        tags = [
+            TagItem(id='new_a', value='New A', parent_id='new_b'),
+            TagItem(id='new_b', value='New B', parent_id='new_a'),
+            TagItem(id='new_c', value='New C', parent_id='new_d'),
+            TagItem(id='new_d', value='New D', parent_id='new_c'),
+        ]
+        self.import_plan.generate_actions(tags=tags, replace=False)
+        self.assertEqual(
+            [str(error) for error in self.import_plan.errors],
+            [
+                "Row 1's parent_id (new_b) creates a parent cycle.",
+                "Row 3's parent_id (new_d) creates a parent cycle.",
+            ],
+        )
+
+    def test_generate_actions_cycle_keeps_stale_parent_error(self) -> None:
+        """
+        A row on a cycle that names a parent this file renames still gets the stale-parent error.
+        """
+        plan = self._plan_for_tree({'tag_1': None, 'tag_2': 'tag_1', 'tag_3': None})
+        tags = [
+            TagItem(id='tag_3', value='tag_1', previous_id='tag_1', parent_id=None),
+            TagItem(id='tag_1', value='tag_3', previous_id='tag_3', parent_id='tag_2'),
+            TagItem(id='tag_2', value='tag_2', parent_id='tag_1'),
+        ]
+        plan.generate_actions(tags=tags, replace=True)
+        self.assertEqual(
+            [str(error) for error in plan.errors],
+            [
+                "Row 2's parent_id (tag_2) creates a parent cycle.",
+                "Action error in 'update_parent' (#6): Row 3: Parent tag tag_1 is renamed to tag_3 in this file; "
+                "use tag_3 as the parent_id. To move under the tag that takes the id tag_1 in this file instead, "
+                "import the id changes and the move as two separate files.",
+            ],
+        )
 
     FOUR_LEVELS: dict[str, str | None] = {
         'other_1': None, 'other_2': 'other_1', 'other_3': 'other_2', 'other_4': 'other_3',
@@ -1053,3 +1187,136 @@ class TestTagImportPlan(TestImportActionMixin, TestCase):
         error = str(self.import_plan.errors[0])
         self.assertIn("tag_1", error)
         self.assertIn("file rows 1, 3", error)
+
+    def _archive(self, external_id: str) -> None:
+        Tag.objects.filter(taxonomy=self.taxonomy, external_id=external_id).update(archived=True)
+
+    @ddt.data(
+        (TagItem(id='tag_50', value='Tag 3'), "value (Tag 3)", "Use a different value."),
+        (TagItem(id='tag_50', value=' Tag 3 '), "value (Tag 3)", "Use a different value."),
+        (TagItem(id='TAG_3', value='Brand New'), "id (TAG_3)", "Use a different id."),
+        (TagItem(id='tag_50', value='Brand New', parent_id='tag_3'), "parent_id (tag_3)", "Use a different parent_id."),
+        (
+            TagItem(id='tag_50', value='Brand New', previous_id='tag_3'),
+            "previous_id (tag_3)",
+            "An import cannot change it.",
+        ),
+        # A row matching on several fields gets one error, for the first of them.
+        (TagItem(id='tag_3', value='Tag 3', parent_id='tag_3'), "value (Tag 3)", "Use a different value."),
+    )
+    @ddt.unpack
+    def test_generate_actions_archived_tag_rejected(self, row: TagItem, field_and_value: str, advice: str) -> None:
+        self._archive('tag_3')
+        self.import_plan.generate_actions(tags=[row])
+        assert len(self.import_plan.errors) == 1
+        error = self.import_plan.errors[0]
+        assert isinstance(error, ArchivedTagCollisionError)
+        assert str(error) == f"Row 1's {field_and_value} belongs to an archived tag in this taxonomy. {advice}"
+        assert not self.import_plan.actions
+
+    def test_generate_actions_reports_every_archived_collision(self) -> None:
+        self._archive('tag_3')
+        tags = [
+            TagItem(id='tag_50', value='Fifty'),
+            TagItem(id='tag_51', value='Tag 3'),
+            TagItem(id='tag_52', value='Fifty Two'),
+            TagItem(id='tag_3', value='Fifty Three'),
+        ]
+        self.import_plan.generate_actions(tags=tags)
+        errors = [str(error) for error in self.import_plan.errors]
+        assert len(errors) == 2
+        assert errors[0].startswith("Row 2's value (Tag 3)")
+        assert errors[1].startswith("Row 4's id (tag_3)")
+        assert not self.import_plan.actions
+
+    @ddt.data(
+        ('Photosynthesis', 'PHOTOSYNTHESIS'),  # every supported collation folds these
+        ('Straße', 'STRASSE'),  # casefold folds these; SQLite NOCASE does not
+        ('Café', 'Cafe'),  # MySQL's collation folds these; casefold does not
+    )
+    @ddt.unpack
+    def test_generate_actions_archived_match_follows_db_collation(self, archived_value: str, row_value: str) -> None:
+        archived = self.taxonomy.add_tag(archived_value)
+        Tag.objects.filter(pk=archived.pk).update(archived=True)
+        collides = self.taxonomy.tag_set.filter(value=row_value).exists()
+
+        self.import_plan.generate_actions(tags=[TagItem(id='tag_50', value=row_value)])
+
+        # On SQLite the Café case collides on neither side; it only bites on MySQL.
+        archived_errors = [e for e in self.import_plan.errors if isinstance(e, ArchivedTagCollisionError)]
+        assert bool(archived_errors) == collides
+
+    @ddt.data(
+        ('id', TagItem(id='tag_4', value='Renamed Tag 4')),
+        ('value', TagItem(id='tag_50', value='Tag 4')),
+        ('parent_id', TagItem(id='tag_50', value='Fifty', parent_id='tag_4')),
+    )
+    @ddt.unpack
+    def test_generate_actions_tag_under_archived_tag_rejected(self, field: str, row: TagItem) -> None:
+        self._archive('tag_3')  # tag_4 stays unarchived, under it
+        self.import_plan.generate_actions(tags=[row])
+        value = getattr(row, field)
+        assert [str(error) for error in self.import_plan.errors] == [
+            f"Row 1's {field} ({value}) belongs to a tag under an archived tag in this taxonomy. "
+            f"Use a different {field}."
+        ]
+        assert not self.import_plan.actions
+
+    def test_generate_actions_tag_two_levels_under_archived_tag_rejected(self) -> None:
+        tag_4 = self.taxonomy.tag_set.get(external_id='tag_4')
+        Tag.objects.create(taxonomy=self.taxonomy, value='Tag 5', external_id='tag_5', parent=tag_4)
+        self._archive('tag_3')  # tag_5 sits two levels under it
+        self.import_plan.generate_actions(tags=[TagItem(id='tag_5', value='Renamed Tag 5')])
+        assert [str(error) for error in self.import_plan.errors] == [
+            "Row 1's id (tag_5) belongs to a tag under an archived tag in this taxonomy. Use a different id."
+        ]
+        assert not self.import_plan.actions
+
+    def test_reject_rows_targeting_archived_subtree_query_count(self) -> None:
+        tags = [TagItem(id=f'tag_{i}', value=f'New {i}') for i in range(50, 55)]
+        reject = self.import_plan._reject_rows_targeting_archived_subtree  # pylint: disable=protected-access
+
+        # Nothing archived: one query settles it.
+        with self.assertNumQueries(1):
+            assert not reject(tags)
+
+        # Something archived and no row matches: one more query per chunk, no per-row lookups.
+        self._archive('tag_3')
+        with patch.object(TagImportPlan, 'IN_CHUNK_SIZE', 2), self.assertNumQueries(1 + 3):
+            assert not reject(tags)
+
+    def test_generate_actions_replace_keeps_archived_subtree(self) -> None:
+        self._archive('tag_3')
+        tags = [TagItem(id='tag_1', value='Tag 1'), TagItem(id='tag_2', value='Tag 2', parent_id='tag_1')]
+        self.import_plan.generate_actions(tags=tags, replace=True)
+        assert not self.import_plan.errors
+        deleted_ids = {action.tag.id for action in self.import_plan.actions if isinstance(action, DeleteTag)}
+        # Neither the archived tag_3 nor tag_4, which is unarchived but sits under it, is deleted.
+        assert not deleted_ids
+
+    @ddt.data(False, True)
+    def test_generate_actions_with_many_archived_tags(self, replace: bool) -> None:
+        # More archived tags than SQLite allows terms in one expression tree.
+        Tag.objects.bulk_create(
+            Tag(taxonomy=self.taxonomy, value=f"Old {i}", external_id=f"old_{i}", lineage=f"Old {i}\t", archived=True)
+            for i in range(1100)
+        )
+        tags = [TagItem(id=tag.external_id, value=tag.value) for tag in self.taxonomy.tag_set.unarchived()]
+        tags.append(TagItem(id='tag_50', value='Fifty'))
+
+        self.import_plan.generate_actions(tags=tags, replace=replace)
+
+        assert not self.import_plan.errors
+        assert not [action for action in self.import_plan.actions if isinstance(action, DeleteTag)]
+
+    def test_generate_actions_archived_collision_in_last_chunk(self) -> None:
+        self._archive('tag_3')
+        tags = [TagItem(id=f'tag_{i}', value=f'New {i}') for i in range(50, 55)]
+        tags.append(TagItem(id='tag_60', value='Tag 3'))
+
+        with patch.object(TagImportPlan, 'IN_CHUNK_SIZE', 2):
+            self.import_plan.generate_actions(tags=tags)
+
+        assert [str(error) for error in self.import_plan.errors] == [
+            "Row 6's value (Tag 3) belongs to an archived tag in this taxonomy. Use a different value."
+        ]
