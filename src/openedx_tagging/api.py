@@ -13,6 +13,7 @@ are stored in this app.
 from __future__ import annotations
 
 from collections import Counter, defaultdict
+from collections.abc import Iterable
 from enum import Enum
 from typing import Any, cast
 
@@ -27,6 +28,7 @@ from .models import ObjectTag, Tag, Taxonomy
 
 # Export this as part of the API
 TagDoesNotExist = Tag.DoesNotExist
+ObjectTagDoesNotExist = ObjectTag.DoesNotExist
 
 # Maximum number of tags allowed on any one object
 OBJECT_MAX_TAGS = 100
@@ -621,6 +623,93 @@ def unmark_copied_tags(object_id: str) -> None:
     Update copied object tags on the given object to mark them as "not copied".
     """
     ObjectTag.objects.filter(object_id=object_id).update(is_copied=False)
+
+
+def _validated_object_tag_ids(object_tag_ids: Iterable[int]) -> set[int]:
+    """
+    Return ``object_tag_ids`` as a set, raising TypeError unless it is an iterable of ints.
+    """
+    if isinstance(object_tag_ids, (str, bytes)) or not isinstance(object_tag_ids, Iterable):
+        raise TypeError(
+            f"ObjectTag ids must be an iterable of ints, got {object_tag_ids!r} ({type(object_tag_ids).__name__})"
+        )
+    ids: set[int] = set()
+    for object_tag_id in object_tag_ids:
+        if isinstance(object_tag_id, bool) or not isinstance(object_tag_id, int):
+            raise TypeError(f"ObjectTag ids must be ints, got {object_tag_id!r} ({type(object_tag_id).__name__})")
+        ids.add(object_tag_id)
+    return ids
+
+
+def lock_object_tags_for_deletion(object_tag_ids: Iterable[int]) -> None:
+    """
+    Lock the given ObjectTags against deletion, recording that something outside the tagging app depends on them.
+
+    UNSTABLE: this function is new, so its shape may change without a deprecation cycle.
+
+    Locks are permanent; there is no unlock.
+
+    :param object_tag_ids: An iterable of ObjectTag primary keys.
+    :raises TypeError: If ``object_tag_ids`` is not an iterable of ints. ``str``, ``bytes``, and ``bool`` are rejected.
+    :raises ObjectTagDoesNotExist: If any id does not resolve to an ObjectTag. Nothing is locked when this is raised.
+    """
+    ids = _validated_object_tag_ids(object_tag_ids)
+    if not ids:
+        return
+    is_locked_by_id_map = dict(ObjectTag.objects.filter(pk__in=ids).values_list("pk", "deletion_locked"))
+    missing_ids = ids - is_locked_by_id_map.keys()
+    if missing_ids:
+        raise ObjectTagDoesNotExist(f"ObjectTag ids not found: {sorted(missing_ids)}")
+    # Only write the rows that are still unlocked. On MySQL, an UPDATE takes the row lock even when it changes
+    # nothing, and keeps it until the caller's transaction ends. Writing an already-locked row would make every
+    # caller that locks the same ObjectTag wait for the others to commit.
+    unlocked_ids = [object_tag_id for object_tag_id, is_locked in is_locked_by_id_map.items() if not is_locked]
+    if unlocked_ids:
+        # The savepoint lets the raise below undo the update.
+        with transaction.atomic():
+            # The deletion_locked=False condition means a caller that starts after another caller's commit matches
+            # no row and keeps no lock. A caller that had to wait for that commit also matches no row, but keeps
+            # the lock on the row it waited for until its own transaction ends. Callers that pile up behind the
+            # first lock on a row therefore go through one at a time. That is accepted: it can only happen around
+            # the first lock on a row, and the wait is short.
+            updated = ObjectTag.objects.filter(pk__in=unlocked_ids, deletion_locked=False).update(deletion_locked=True)
+            if updated != len(unlocked_ids):
+                # Another caller locked a row first, or a row was deleted. Only a deleted row is an error.
+                existing_ids = set(ObjectTag.objects.filter(pk__in=unlocked_ids).values_list("pk", flat=True))
+                deleted_ids = set(unlocked_ids) - existing_ids
+                if deleted_ids:
+                    raise ObjectTagDoesNotExist(f"ObjectTag ids not found: {sorted(deleted_ids)}")
+
+
+def get_tags_locked_for_deletion(tag_ids: Iterable[int]) -> set[int]:
+    """
+    Return the subset of ``tag_ids`` that have a deletion-locked ObjectTag of their own (subtags are not checked).
+
+    UNSTABLE: this function is new, so its shape may change without a deprecation cycle.
+
+    Archived ObjectTags count: a locked ObjectTag keeps protecting its tag after it is archived.
+
+    :param tag_ids: The tag ids to check.
+    """
+    ids = set(tag_ids)
+    locked_object_tags = ObjectTag.objects.filter(tag_id__in=ids, deletion_locked=True)
+    return set(locked_object_tags.values_list("tag_id", flat=True).distinct())
+
+
+def is_taxonomy_locked_for_deletion(taxonomy_id: int | None) -> bool:
+    """
+    Return whether any ObjectTag in the taxonomy is deletion-locked.
+
+    UNSTABLE: this function is new, so its shape may change without a deprecation cycle.
+
+    Archived ObjectTags count: a locked ObjectTag keeps protecting its taxonomy after it is archived.
+
+    :param taxonomy_id: The taxonomy id to check. ``None`` returns ``False`` instead of matching ObjectTags whose
+        taxonomy was deleted.
+    """
+    if taxonomy_id is None:
+        return False
+    return ObjectTag.objects.filter(taxonomy_id=taxonomy_id, deletion_locked=True).exists()
 
 
 def add_usage_counts(taxonomy: Taxonomy, tag_data: TagDataQuerySet) -> TagDataQuerySet:
