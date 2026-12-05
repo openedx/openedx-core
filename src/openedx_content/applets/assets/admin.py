@@ -20,6 +20,7 @@ class AssetAdmin(ReadOnlyModelAdmin):
         "id",
         "path",
         "legacy_flat_path",
+        "draft_title",
         "learning_package",
         "permissions",
         "allow_scripts",
@@ -36,6 +37,11 @@ class AssetAdmin(ReadOnlyModelAdmin):
             "publishable_entity",
             "publishable_entity__created_by",
         )
+
+    def draft_title(self, obj: Asset) -> str:
+        if obj.versioning.draft:
+            return obj.versioning.draft.title
+        return "-"
 
 
 @admin.register(AssetVersion)
