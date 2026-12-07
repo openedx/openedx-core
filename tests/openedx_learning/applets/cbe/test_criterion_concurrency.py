@@ -450,7 +450,7 @@ def test_grade_write_and_hard_delete_fail_one_side_never_silently_delete_first(
     _, criterion = leaf_and_criterion
     pause = pause_before_the_walk(monkeypatch)
     grade_reached, grade_release = threading.Event(), threading.Event()
-    # Already released: the grade's transaction ends as soon as its insert returns, so only the delete holds locks.
+    # Already released: the grade's transaction ends as soon as the grade call returns, so only the delete holds locks.
     grade_release.set()
     try:
         delete = start(delete_or_archive_competency_criterion, criterion.id, user)

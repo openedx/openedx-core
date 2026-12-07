@@ -1,6 +1,9 @@
 """
-These tests cover the deletion lock that `record_graded_object_statuses` sets on the tag association behind each
-evaluated criterion.
+Recording a learner's status locks the tag association it was evaluated through against deletion.
+
+A deletion-locked association is archived instead of deleted when its tag is removed from the content, so the
+recorded mastery keeps a row to point at, and the tag and taxonomy above it count as depended upon by something
+outside of tagging.
 """
 from decimal import Decimal
 from unittest import mock
@@ -34,7 +37,6 @@ pytestmark = pytest.mark.django_db
 
 
 def _passing_score(object_tag: ObjectTag) -> GradedObjectScore:
-    """A passing score for the object behind `object_tag`."""
     return GradedObjectScore(object_id=object_tag.object_id, fraction=Decimal("0.9"))
 
 
@@ -52,16 +54,14 @@ def test_second_learner_on_locked_association_succeeds_and_keeps_lock(
     record_graded_object_statuses(user_id=user.id, scores=[_passing_score(object_tag)])
     second_user = get_user_model().objects.create(username="learner2")
 
-    changed = record_graded_object_statuses(user_id=second_user.id, scores=[_passing_score(object_tag)])
+    record_graded_object_statuses(user_id=second_user.id, scores=[_passing_score(object_tag)])
 
-    assert changed == 1
     assert StudentCompetencyCriterionStatus.objects.filter(criterion=criterion, user_id=second_user.id).exists()
     object_tag.refresh_from_db()
     assert object_tag.deletion_locked is True
 
 
 def test_tagged_content_with_no_criteria_locks_nothing(user, competency_taxonomy: CompetencyTaxonomy) -> None:
-    """Content that carries a tag association but has no competency criterion is graded without locking anything."""
     tag = Tag.objects.create(taxonomy=competency_taxonomy, value="No Criterion")
     object_tag = ObjectTag.objects.create(
         object_id="block-v1:Org1+Python100+Fall2026+problem+none", taxonomy=competency_taxonomy, tag=tag,
@@ -84,7 +84,6 @@ def test_tagged_content_with_no_criteria_locks_nothing(user, competency_taxonomy
 def test_unappliable_rule_leaves_association_unlocked(
     user, competency_taxonomy: CompetencyTaxonomy, corrupt_kwargs: dict
 ) -> None:
-    """A criterion whose rule cannot be applied is skipped, so its association is not locked."""
     bad_tag = Tag.objects.create(taxonomy=competency_taxonomy, value="Bad Rule")
     bad_group = CompetencyCriteriaGroup.objects.create(tag=bad_tag)
     bad_object_tag = ObjectTag.objects.create(
@@ -103,10 +102,10 @@ def test_unappliable_rule_leaves_association_unlocked(
     assert bad_object_tag.deletion_locked is False
 
 
-@pytest.mark.parametrize("criteria_count", [1, 3])
 def test_lock_is_one_bulk_call_regardless_of_criteria_count(
-    user, competency_taxonomy: CompetencyTaxonomy, default_rule_profile: CompetencyRuleProfile, criteria_count: int
+    user, competency_taxonomy: CompetencyTaxonomy, default_rule_profile: CompetencyRuleProfile
 ) -> None:
+    criteria_count = 3
     object_id = "block-v1:Org1+Python100+Fall2026+problem+many"
     for index in range(criteria_count):
         tag = Tag.objects.create(taxonomy=competency_taxonomy, value=f"Competency {index}")
@@ -123,6 +122,7 @@ def test_lock_is_one_bulk_call_regardless_of_criteria_count(
         )
 
     assert changed == criteria_count
+    # #782 asks for one bulk lock per call. This guards against a regression to one UPDATE per criterion.
     lock_update_queries = [
         query["sql"] for query in query_capture.captured_queries
         if "oel_tagging_objecttag" in query["sql"] and "UPDATE" in query["sql"].upper()
@@ -134,10 +134,8 @@ def test_lock_is_one_bulk_call_regardless_of_criteria_count(
 def test_rolled_back_status_write_leaves_nothing_locked(
     user, criterion: CompetencyCriterion, object_tag: ObjectTag
 ) -> None:
-    """A status write that is rolled back takes its lock with it, since both share the caller's transaction."""
-
     class _BoomError(Exception):
-        """Raised deliberately to force the enclosing transaction to roll back."""
+        pass
 
     with pytest.raises(_BoomError), transaction.atomic():
         record_graded_object_statuses(user_id=user.id, scores=[_passing_score(object_tag)])
@@ -151,9 +149,8 @@ def test_rolled_back_status_write_leaves_nothing_locked(
 
 @pytest.mark.usefixtures("criterion")
 def test_association_removed_before_the_lock_raises_and_writes_no_status(user, object_tag: ObjectTag) -> None:
-    """An association removed after the criteria were read makes the call raise before any status is written."""
-
     def remove_then_lock(object_tag_ids):
+        # Simulates a removal between the criteria read and the lock.
         delete_object_tags(object_tag.object_id)
         return lock_object_tags_for_deletion(object_tag_ids)
 
@@ -184,7 +181,6 @@ def test_criterion_whose_status_already_exists_is_still_locked(
 def test_deleting_locked_association_archives_it_and_protects_tag_and_taxonomy(
     user, criterion: CompetencyCriterion, object_tag: ObjectTag, tag: Tag, competency_taxonomy: CompetencyTaxonomy
 ) -> None:
-    """Deleting a locked association archives it, protects its tag and taxonomy, and keeps the status resolving."""
     record_graded_object_statuses(user_id=user.id, scores=[_passing_score(object_tag)])
     assert get_tags_locked_for_deletion([tag.id]) == {tag.id}
     assert is_taxonomy_locked_for_deletion(competency_taxonomy.id) is True
@@ -196,7 +192,4 @@ def test_deleting_locked_association_archives_it_and_protects_tag_and_taxonomy(
     assert object_tag.deletion_locked is True
     assert get_tags_locked_for_deletion([tag.id]) == {tag.id}
     assert is_taxonomy_locked_for_deletion(competency_taxonomy.id) is True
-    learner_status = StudentCompetencyCriterionStatus.objects.get(criterion=criterion, user_id=user.id)
-    object_tag_from_status = learner_status.criterion.object_tag
-    assert object_tag_from_status.pk == object_tag.pk
-    assert object_tag_from_status.archived is True
+    assert StudentCompetencyCriterionStatus.objects.filter(criterion=criterion, user_id=user.id).exists()

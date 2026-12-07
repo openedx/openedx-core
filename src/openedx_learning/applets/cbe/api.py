@@ -1163,8 +1163,9 @@ def record_graded_object_statuses(*, user_id: int, scores: Sequence[GradedObject
         status = MasteryStatus.DEMONSTRATED if demonstrated else MasteryStatus.ATTEMPTED_NOT_DEMONSTRATED
         criteria_and_statuses_to_record.append((criterion, status))
 
-    # A tag removal locks the association before it deletes the criteria beneath it, so this lock has to be taken
-    # before the first status row, which holds its criterion until commit. The other order can deadlock.
+    # Set the deletion lock before writing any status. Setting it takes a row lock on the association, and a status
+    # insert takes a row lock on its criterion. The tagging app's delete takes those two row locks in the same order,
+    # which prevents a deadlock with it.
     lock_object_tags_for_deletion({criterion.object_tag_id for criterion, _ in criteria_and_statuses_to_record})
 
     now = datetime.now(tz=timezone.utc)
@@ -1382,8 +1383,11 @@ def delete_or_archive_competency_criterion(criterion_id: int, user: UserType) ->
 
     ``ProtectedError`` is a subclass of ``IntegrityError``. Either one rolls this transaction back and
     leaves the criterion in place, and the REST view maps both to a retryable 409, since a second delete
-    archives the criterion. If the DELETE comes first instead, the grade's INSERT waits for it to commit
-    and then fails inside the learner's grade transaction.
+    archives the criterion. If the delete comes first instead, the grade fails inside the learner's grade
+    transaction. When the delete also removes the criterion's ObjectTag, which it does unless another
+    criterion references it, the grade's lock call waits for the delete to commit, finds the association
+    gone, and raises ``ObjectTag.DoesNotExist`` before any status is written. Otherwise the grade's status
+    insert waits for the delete to commit and fails the foreign-key check with ``IntegrityError``.
     """
     criterion = CompetencyCriterion.objects.select_related("group__tag__taxonomy", "object_tag").get(pk=criterion_id)
     # The create path only accepts competency tags, and a group's tag never changes, so its taxonomy is set.
