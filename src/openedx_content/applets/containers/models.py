@@ -219,7 +219,7 @@ class Container(PublishableEntityMixin):
     def id(self) -> ID:
         return cast(Container.ID, self.publishable_entity_id)
 
-    @property
+    @property  # type: ignore[no-redef]  # django-stubs >= 6.1.3 already declares `pk` on the model
     @deprecated("Use .id instead")
     def pk(self):
         """Mark the .pk attribute as deprecated"""

@@ -585,13 +585,13 @@ def _get_component_version_info_headers(component_version: ComponentVersion) -> 
     return {
         # Component
         "X-Open-edX-Component-Ref": component.publishable_entity.entity_ref,
-        "X-Open-edX-Component-Uuid": component.uuid,
+        "X-Open-edX-Component-Uuid": str(component.uuid),
         # Component Version
-        "X-Open-edX-Component-Version-Uuid": component_version.uuid,
+        "X-Open-edX-Component-Version-Uuid": str(component_version.uuid),
         "X-Open-edX-Component-Version-Num": str(component_version.version_num),
         # Learning Package
         "X-Open-edX-Learning-Package-Ref": learning_package.package_ref,
-        "X-Open-edX-Learning-Package-Uuid": learning_package.uuid,
+        "X-Open-edX-Learning-Package-Uuid": str(learning_package.uuid),
     }
 
 
