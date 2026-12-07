@@ -586,7 +586,7 @@ class Taxonomy(models.Model):
                 for pk in row.values():
                     if pk is not None:
                         matching_ids.append(cast(int, pk))
-                next_ancestor_id = row["parent__parent__parent_id"]
+                next_ancestor_id: int | None = row["parent__parent__parent_id"]
                 while next_ancestor_id:  # If there are even deeper ancestors, add them (inefficiently):
                     next_ancestor_id = Tag.objects.get(pk=next_ancestor_id).parent_id
                     if next_ancestor_id:
@@ -679,7 +679,7 @@ class Taxonomy(models.Model):
                 raise ValueError(f"Cannot add a tag under the archived tag '{archived.value}'.")
 
         tag = Tag.objects.create(
-            taxonomy=self, value=tag_value, parent=parent, external_id=external_id
+            taxonomy=self, value=tag_value, parent=parent, external_id=external_id or ""  # save() fills in a blank one
         )
         tag.full_clean()
 

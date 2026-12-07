@@ -617,7 +617,7 @@ def publish_from_drafts(
         # Insertion order matters here: the PublishLogRecords get ascending IDs
         # in the order we create them, and that ordering is what consumers of
         # the ENTITIES_PUBLISHED event see.
-        drafts_to_publish: dict[int, Draft] = {}  # entity_id -> Draft, in publish order
+        drafts_to_publish: dict[PublishableEntity.ID, Draft] = {}  # entity_id -> Draft, in publish order
         publish_log_records: list[PublishLogRecord] = []
         for group in all_draft_groups:
             for draft in group:

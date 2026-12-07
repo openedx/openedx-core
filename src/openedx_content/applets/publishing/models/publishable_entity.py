@@ -7,6 +7,7 @@ from __future__ import annotations
 from datetime import datetime
 from functools import cached_property
 from typing import ClassVar, NewType, Self
+from uuid import UUID
 
 from django.conf import settings
 from django.core.exceptions import ImproperlyConfigured
@@ -383,7 +384,7 @@ class PublishableEntityMixin(models.Model):
         return self.VersioningHelper(self)
 
     @property
-    def uuid(self) -> str:
+    def uuid(self) -> UUID:
         return self.publishable_entity.uuid
 
     @property
@@ -671,7 +672,7 @@ class PublishableEntityVersionMixin(models.Model):
     )
 
     @property
-    def uuid(self) -> str:
+    def uuid(self) -> UUID:
         return self.publishable_entity_version.uuid
 
     @property
