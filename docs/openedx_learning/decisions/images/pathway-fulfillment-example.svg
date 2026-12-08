@@ -54,54 +54,47 @@
 <!-- item6 -->
 <g id="node1" class="node">
 <title>item6</title>
-<path fill="none" stroke="black" d="M314.25,-111C314.25,-111 255.5,-111 255.5,-111 249.5,-111 243.5,-105 243.5,-99 243.5,-99 243.5,-87 243.5,-87 243.5,-81 249.5,-75 255.5,-75 255.5,-75 314.25,-75 314.25,-75 320.25,-75 326.25,-81 326.25,-87 326.25,-87 326.25,-99 326.25,-99 326.25,-105 320.25,-111 314.25,-111"/>
-<text xml:space="preserve" text-anchor="start" x="251.5" y="-89.55" font-family="Helvetica,sans-Serif" font-weight="bold" font-size="11.00">PathwayItem</text>
+<path fill="none" stroke="black" d="M314.25,-90C314.25,-90 255.5,-90 255.5,-90 249.5,-90 243.5,-84 243.5,-78 243.5,-78 243.5,-66 243.5,-66 243.5,-60 249.5,-54 255.5,-54 255.5,-54 314.25,-54 314.25,-54 320.25,-54 326.25,-60 326.25,-66 326.25,-66 326.25,-78 326.25,-78 326.25,-84 320.25,-90 314.25,-90"/>
+<text xml:space="preserve" text-anchor="start" x="251.5" y="-68.55" font-family="Helvetica,sans-Serif" font-weight="bold" font-size="11.00">PathwayItem</text>
 </g>
 <!-- ver6_3 -->
 <g id="node2" class="node">
 <title>ver6_3</title>
-<path fill="none" stroke="black" d="M477.75,-57C477.75,-57 447.75,-57 447.75,-57 441.75,-57 435.75,-51 435.75,-45 435.75,-45 435.75,-33 435.75,-33 435.75,-27 441.75,-21 447.75,-21 447.75,-21 477.75,-21 477.75,-21 483.75,-21 489.75,-27 489.75,-33 489.75,-33 489.75,-45 489.75,-45 489.75,-51 483.75,-57 477.75,-57"/>
-<text xml:space="preserve" text-anchor="start" x="456.75" y="-35.55" font-family="Helvetica,sans-Serif" font-weight="bold" font-size="11.00">v3</text>
+<path fill="none" stroke="black" d="M477.75,-54C477.75,-54 447.75,-54 447.75,-54 441.75,-54 435.75,-48 435.75,-42 435.75,-42 435.75,-30 435.75,-30 435.75,-24 441.75,-18 447.75,-18 447.75,-18 477.75,-18 477.75,-18 483.75,-18 489.75,-24 489.75,-30 489.75,-30 489.75,-42 489.75,-42 489.75,-48 483.75,-54 477.75,-54"/>
+<text xml:space="preserve" text-anchor="start" x="456.75" y="-32.55" font-family="Helvetica,sans-Serif" font-weight="bold" font-size="11.00">v3</text>
 </g>
 <!-- item6&#45;&gt;ver6_3 -->
 <g id="edge1" class="edge">
 <title>item6&#45;&gt;ver6_3</title>
-<path fill="none" stroke="black" d="M326.67,-80.48C356.23,-71.4 395.88,-59.22 424.58,-50.41"/>
-<polygon fill="black" stroke="black" points="425.39,-53.82 433.93,-47.54 423.34,-47.13 425.39,-53.82"/>
-<text xml:space="preserve" text-anchor="middle" x="381" y="-75.74" font-family="Helvetica,sans-Serif" font-size="10.00">published</text>
+<path fill="none" stroke="black" d="M326.67,-63.65C356.1,-57.63 395.53,-49.55 424.19,-43.69"/>
+<polygon fill="black" stroke="black" points="424.79,-47.14 433.89,-41.7 423.39,-40.28 424.79,-47.14"/>
+<text xml:space="preserve" text-anchor="middle" x="381" y="-61.08" font-family="Helvetica,sans-Serif" font-size="10.00">published</text>
 </g>
 <!-- ver6_2 -->
 <g id="node7" class="node">
 <title>ver6_2</title>
-<path fill="none" stroke="black" stroke-dasharray="5,2" d="M477.75,-111C477.75,-111 447.75,-111 447.75,-111 441.75,-111 435.75,-105 435.75,-99 435.75,-99 435.75,-87 435.75,-87 435.75,-81 441.75,-75 447.75,-75 447.75,-75 477.75,-75 477.75,-75 483.75,-75 489.75,-81 489.75,-87 489.75,-87 489.75,-99 489.75,-99 489.75,-105 483.75,-111 477.75,-111"/>
-<text xml:space="preserve" text-anchor="start" x="456.75" y="-89.55" font-family="Helvetica,sans-Serif" font-weight="bold" font-size="11.00">v2</text>
+<path fill="none" stroke="black" stroke-dasharray="5,2" d="M477.75,-108C477.75,-108 447.75,-108 447.75,-108 441.75,-108 435.75,-102 435.75,-96 435.75,-96 435.75,-84 435.75,-84 435.75,-78 441.75,-72 447.75,-72 447.75,-72 477.75,-72 477.75,-72 483.75,-72 489.75,-78 489.75,-84 489.75,-84 489.75,-96 489.75,-96 489.75,-102 483.75,-108 477.75,-108"/>
+<text xml:space="preserve" text-anchor="start" x="456.75" y="-86.55" font-family="Helvetica,sans-Serif" font-weight="bold" font-size="11.00">v2</text>
 </g>
 <!-- item6&#45;&gt;ver6_2 -->
-<g id="edge5" class="edge">
+<g id="edge6" class="edge">
 <title>item6&#45;&gt;ver6_2</title>
-<path fill="none" stroke="black" stroke-dasharray="5,2" d="M326.67,-93C356.1,-93 395.53,-93 424.19,-93"/>
-<polygon fill="black" stroke="black" points="423.86,-96.5 433.86,-93 423.86,-89.5 423.86,-96.5"/>
-</g>
-<!-- ver6_1 -->
-<!-- item6&#45;&gt;ver6_1 -->
-<g id="edge8" class="edge">
-<title>item6&#45;&gt;ver6_1</title>
-<path fill="none" stroke="black" stroke-dasharray="5,2" d="M326.52,-98.86C352.72,-102.93 387.43,-108.9 417.75,-116 429.17,-118.67 442.01,-122.57 450.86,-125.4"/>
-<polygon fill="black" stroke="black" points="449.65,-128.69 460.24,-128.5 451.84,-122.04 449.65,-128.69"/>
+<path fill="none" stroke="black" stroke-dasharray="5,2" d="M326.67,-76.17C356.1,-79.19 395.53,-83.22 424.19,-86.16"/>
+<polygon fill="black" stroke="black" points="423.56,-89.61 433.87,-87.15 424.27,-82.65 423.56,-89.61"/>
 </g>
 <!-- opt6_3 -->
 <g id="node3" class="node">
 <title>opt6_3</title>
-<path fill="none" stroke="black" d="M705.25,-57C705.25,-57 562.5,-57 562.5,-57 556.5,-57 550.5,-51 550.5,-45 550.5,-45 550.5,-33 550.5,-33 550.5,-27 556.5,-21 562.5,-21 562.5,-21 705.25,-21 705.25,-21 711.25,-21 717.25,-27 717.25,-33 717.25,-33 717.25,-45 717.25,-45 717.25,-51 711.25,-57 705.25,-57"/>
-<text xml:space="preserve" text-anchor="start" x="558.5" y="-40.55" font-family="Helvetica,sans-Serif" font-weight="bold" font-size="11.00">CourseRunFulfillmentOption</text>
-<text xml:space="preserve" text-anchor="start" x="590.75" y="-29.55" font-family="Helvetica,sans-Serif" font-size="11.00">course_run: run B</text>
+<path fill="none" stroke="black" d="M705.25,-54C705.25,-54 562.5,-54 562.5,-54 556.5,-54 550.5,-48 550.5,-42 550.5,-42 550.5,-30 550.5,-30 550.5,-24 556.5,-18 562.5,-18 562.5,-18 705.25,-18 705.25,-18 711.25,-18 717.25,-24 717.25,-30 717.25,-30 717.25,-42 717.25,-42 717.25,-48 711.25,-54 705.25,-54"/>
+<text xml:space="preserve" text-anchor="start" x="558.5" y="-37.55" font-family="Helvetica,sans-Serif" font-weight="bold" font-size="11.00">CourseRunFulfillmentOption</text>
+<text xml:space="preserve" text-anchor="start" x="590.75" y="-26.55" font-family="Helvetica,sans-Serif" font-size="11.00">course_run: run B</text>
 </g>
 <!-- ver6_3&#45;&gt;opt6_3 -->
 <g id="edge2" class="edge">
 <title>ver6_3&#45;&gt;opt6_3</title>
-<path fill="none" stroke="black" d="M490.18,-39C503.65,-39 520.95,-39 538.82,-39"/>
-<polygon fill="black" stroke="black" points="538.78,-42.5 548.78,-39 538.78,-35.5 538.78,-42.5"/>
-<text xml:space="preserve" text-anchor="middle" x="520.12" y="-40.75" font-family="Helvetica,sans-Serif" font-size="10.00">offers</text>
+<path fill="none" stroke="black" d="M490.18,-36C503.65,-36 520.95,-36 538.82,-36"/>
+<polygon fill="black" stroke="black" points="538.78,-39.5 548.78,-36 538.78,-32.5 538.78,-39.5"/>
+<text xml:space="preserve" text-anchor="middle" x="520.12" y="-37.75" font-family="Helvetica,sans-Serif" font-size="10.00">offers</text>
 </g>
 <!-- waiver6 -->
 <g id="node4" class="node">
@@ -120,9 +113,9 @@
 <!-- waiver6&#45;&gt;item6 -->
 <g id="edge3" class="edge">
 <title>waiver6&#45;&gt;item6</title>
-<path fill="none" stroke="black" d="M146.43,-67.04C171.25,-69.51 199.81,-73.01 225.5,-77.75 227.66,-78.15 229.86,-78.59 232.08,-79.05"/>
-<polygon fill="black" stroke="black" points="231.22,-82.44 241.74,-81.24 232.76,-75.62 231.22,-82.44"/>
-<text xml:space="preserve" text-anchor="middle" x="195.12" y="-79.5" font-family="Helvetica,sans-Serif" font-size="10.00">pathway_item</text>
+<path fill="none" stroke="black" d="M146.68,-65.19C174.15,-66.55 205.79,-68.13 231.76,-69.41"/>
+<polygon fill="black" stroke="black" points="231.59,-72.91 241.75,-69.91 231.94,-65.92 231.59,-72.91"/>
+<text xml:space="preserve" text-anchor="middle" x="195.12" y="-70.8" font-family="Helvetica,sans-Serif" font-size="10.00">pathway_item</text>
 </g>
 <!-- row6 -->
 <g id="node5" class="node">
@@ -136,83 +129,83 @@
 <!-- row6&#45;&gt;item6 -->
 <g id="edge4" class="edge">
 <title>row6&#45;&gt;item6</title>
-<path fill="none" stroke="black" d="M137.39,-126.53C146.46,-123.36 155.81,-120.3 164.75,-117.75 186.51,-111.53 210.93,-106.18 231.96,-102.06"/>
-<polygon fill="black" stroke="black" points="232.61,-105.5 241.78,-100.19 231.3,-98.63 232.61,-105.5"/>
-<text xml:space="preserve" text-anchor="middle" x="195.12" y="-119.5" font-family="Helvetica,sans-Serif" font-size="10.00">pathway_item</text>
+<path fill="none" stroke="black" d="M139.31,-126.53C168.62,-115.47 204.07,-102.1 232.53,-91.37"/>
+<polygon fill="black" stroke="black" points="233.53,-94.73 241.65,-87.93 231.06,-88.18 233.53,-94.73"/>
+<text xml:space="preserve" text-anchor="middle" x="195.12" y="-118.56" font-family="Helvetica,sans-Serif" font-size="10.00">pathway_item</text>
 </g>
 <!-- opt6_2 -->
-<g id="node8" class="node">
+<g id="node9" class="node">
 <title>opt6_2</title>
-<path fill="none" stroke="black" stroke-dasharray="5,2" d="M705.25,-111C705.25,-111 562.5,-111 562.5,-111 556.5,-111 550.5,-105 550.5,-99 550.5,-99 550.5,-87 550.5,-87 550.5,-81 556.5,-75 562.5,-75 562.5,-75 705.25,-75 705.25,-75 711.25,-75 717.25,-81 717.25,-87 717.25,-87 717.25,-99 717.25,-99 717.25,-105 711.25,-111 705.25,-111"/>
-<text xml:space="preserve" text-anchor="start" x="558.5" y="-94.55" font-family="Helvetica,sans-Serif" font-weight="bold" font-size="11.00">CourseRunFulfillmentOption</text>
-<text xml:space="preserve" text-anchor="start" x="591.12" y="-83.55" font-family="Helvetica,sans-Serif" font-size="11.00">course_run: run A</text>
+<path fill="none" stroke="black" stroke-dasharray="5,2" d="M705.25,-162C705.25,-162 562.5,-162 562.5,-162 556.5,-162 550.5,-156 550.5,-150 550.5,-150 550.5,-138 550.5,-138 550.5,-132 556.5,-126 562.5,-126 562.5,-126 705.25,-126 705.25,-126 711.25,-126 717.25,-132 717.25,-138 717.25,-138 717.25,-150 717.25,-150 717.25,-156 711.25,-162 705.25,-162"/>
+<text xml:space="preserve" text-anchor="start" x="558.5" y="-145.55" font-family="Helvetica,sans-Serif" font-weight="bold" font-size="11.00">CourseRunFulfillmentOption</text>
+<text xml:space="preserve" text-anchor="start" x="591.12" y="-134.55" font-family="Helvetica,sans-Serif" font-size="11.00">course_run: run A</text>
 </g>
 <!-- row6&#45;&gt;opt6_2 -->
-<g id="edge9" class="edge">
+<g id="edge8" class="edge">
 <title>row6&#45;&gt;opt6_2</title>
-<path fill="none" stroke="black" d="M143.68,-157.44C232.55,-168.55 400.9,-179.85 532.5,-131 541.29,-127.74 541.99,-123.93 550.5,-120 553.85,-118.45 557.31,-116.96 560.83,-115.51"/>
-<polygon fill="black" stroke="black" points="562.07,-118.79 570.12,-111.9 559.53,-112.26 562.07,-118.79"/>
-<text xml:space="preserve" text-anchor="middle" x="381" y="-167.41" font-family="Helvetica,sans-Serif" font-size="10.00">fulfillment_option</text>
+<path fill="none" stroke="black" d="M143.66,-147.55C239.57,-146.86 425.85,-145.5 538.83,-144.68"/>
+<polygon fill="black" stroke="black" points="538.72,-148.18 548.69,-144.61 538.67,-141.18 538.72,-148.18"/>
+<text xml:space="preserve" text-anchor="middle" x="381" y="-147.84" font-family="Helvetica,sans-Serif" font-size="10.00">fulfillment_option</text>
 </g>
 <!-- grade6 -->
 <g id="node6" class="node">
 <title>grade6</title>
-<polygon fill="#d9e8f7" stroke="black" points="999.5,-111 845.5,-111 845.5,-75 1005.5,-75 1005.5,-105 999.5,-111"/>
-<polyline fill="none" stroke="black" points="999.5,-111 999.5,-105"/>
-<polyline fill="none" stroke="black" points="1005.5,-105 999.5,-105"/>
-<text xml:space="preserve" text-anchor="middle" x="925.5" y="-94.55" font-family="Helvetica,sans-Serif" font-size="11.00">Platform grade record</text>
-<text xml:space="preserve" text-anchor="middle" x="925.5" y="-82.55" font-family="Helvetica,sans-Serif" font-size="11.00">learner in run A: 75%, passing</text>
-</g>
-<!-- ver6_2&#45;&gt;opt6_2 -->
-<g id="edge6" class="edge">
-<title>ver6_2&#45;&gt;opt6_2</title>
-<path fill="none" stroke="black" stroke-dasharray="5,2" d="M490.18,-93C503.65,-93 520.95,-93 538.82,-93"/>
-<polygon fill="black" stroke="black" points="538.78,-96.5 548.78,-93 538.78,-89.5 538.78,-96.5"/>
-<text xml:space="preserve" text-anchor="middle" x="520.12" y="-94.75" font-family="Helvetica,sans-Serif" font-size="10.00">offers</text>
+<polygon fill="#d9e8f7" stroke="black" points="999.5,-162 845.5,-162 845.5,-126 1005.5,-126 1005.5,-156 999.5,-162"/>
+<polyline fill="none" stroke="black" points="999.5,-162 999.5,-156"/>
+<polyline fill="none" stroke="black" points="1005.5,-156 999.5,-156"/>
+<text xml:space="preserve" text-anchor="middle" x="925.5" y="-145.55" font-family="Helvetica,sans-Serif" font-size="11.00">Platform grade record</text>
+<text xml:space="preserve" text-anchor="middle" x="925.5" y="-133.55" font-family="Helvetica,sans-Serif" font-size="11.00">learner in run A: 75%, passing</text>
 </g>
 <!-- opt6_2b -->
-<g id="node10" class="node">
+<g id="node8" class="node">
 <title>opt6_2b</title>
-<path fill="none" stroke="black" stroke-dasharray="5,2" d="M705.25,-165C705.25,-165 562.5,-165 562.5,-165 556.5,-165 550.5,-159 550.5,-153 550.5,-153 550.5,-141 550.5,-141 550.5,-135 556.5,-129 562.5,-129 562.5,-129 705.25,-129 705.25,-129 711.25,-129 717.25,-135 717.25,-141 717.25,-141 717.25,-153 717.25,-153 717.25,-159 711.25,-165 705.25,-165"/>
-<text xml:space="preserve" text-anchor="start" x="558.5" y="-148.55" font-family="Helvetica,sans-Serif" font-weight="bold" font-size="11.00">CourseRunFulfillmentOption</text>
-<text xml:space="preserve" text-anchor="start" x="590.75" y="-137.55" font-family="Helvetica,sans-Serif" font-size="11.00">course_run: run B</text>
+<path fill="none" stroke="black" stroke-dasharray="5,2" d="M705.25,-108C705.25,-108 562.5,-108 562.5,-108 556.5,-108 550.5,-102 550.5,-96 550.5,-96 550.5,-84 550.5,-84 550.5,-78 556.5,-72 562.5,-72 562.5,-72 705.25,-72 705.25,-72 711.25,-72 717.25,-78 717.25,-84 717.25,-84 717.25,-96 717.25,-96 717.25,-102 711.25,-108 705.25,-108"/>
+<text xml:space="preserve" text-anchor="start" x="558.5" y="-91.55" font-family="Helvetica,sans-Serif" font-weight="bold" font-size="11.00">CourseRunFulfillmentOption</text>
+<text xml:space="preserve" text-anchor="start" x="590.75" y="-80.55" font-family="Helvetica,sans-Serif" font-size="11.00">course_run: run B</text>
 </g>
 <!-- ver6_2&#45;&gt;opt6_2b -->
-<g id="edge7" class="edge">
+<g id="edge5" class="edge">
 <title>ver6_2&#45;&gt;opt6_2b</title>
-<path fill="none" stroke="black" stroke-dasharray="5,2" d="M490.24,-102.16C496,-104.11 502.07,-106.15 507.75,-108 525.22,-113.7 544.11,-119.68 561.8,-125.2"/>
-<polygon fill="black" stroke="black" points="560.6,-128.49 571.18,-128.13 562.68,-121.81 560.6,-128.49"/>
-<text xml:space="preserve" text-anchor="middle" x="520.12" y="-117.44" font-family="Helvetica,sans-Serif" font-size="10.00">offers</text>
+<path fill="none" stroke="black" stroke-dasharray="5,2" d="M490.18,-90C503.65,-90 520.95,-90 538.82,-90"/>
+<polygon fill="black" stroke="black" points="538.78,-93.5 548.78,-90 538.78,-86.5 538.78,-93.5"/>
+<text xml:space="preserve" text-anchor="middle" x="520.12" y="-91.75" font-family="Helvetica,sans-Serif" font-size="10.00">offers</text>
+</g>
+<!-- ver6_2&#45;&gt;opt6_2 -->
+<g id="edge7" class="edge">
+<title>ver6_2&#45;&gt;opt6_2</title>
+<path fill="none" stroke="black" stroke-dasharray="5,2" d="M490.18,-98.44C510.1,-104.8 538.37,-113.82 564.49,-122.17"/>
+<polygon fill="black" stroke="black" points="563.11,-125.4 573.7,-125.11 565.24,-118.73 563.11,-125.4"/>
+<text xml:space="preserve" text-anchor="middle" x="520.12" y="-112.33" font-family="Helvetica,sans-Serif" font-size="10.00">offers</text>
 </g>
 <!-- opt6_2&#45;&gt;grade6 -->
-<g id="edge10" class="edge">
+<g id="edge9" class="edge">
 <title>opt6_2&#45;&gt;grade6</title>
-<path fill="none" stroke="black" stroke-dasharray="1,5" d="M717.48,-93C754,-93 797.04,-93 834.39,-93"/>
-<polygon fill="black" stroke="black" points="844.06,-93 834.06,-97.5 840.27,-93 834.06,-93 834.06,-93 834.06,-93 840.27,-93 834.06,-88.5 844.06,-93"/>
-<text xml:space="preserve" text-anchor="middle" x="776.88" y="-106" font-family="Helvetica,sans-Serif" font-size="10.00">not read: run A</text>
-<text xml:space="preserve" text-anchor="middle" x="776.88" y="-94.75" font-family="Helvetica,sans-Serif" font-size="10.00">is no longer offered</text>
+<path fill="none" stroke="black" stroke-dasharray="1,5" d="M717.48,-144C754,-144 797.04,-144 834.39,-144"/>
+<polygon fill="black" stroke="black" points="844.06,-144 834.06,-148.5 840.27,-144 834.06,-144 834.06,-144 834.06,-144 840.27,-144 834.06,-139.5 844.06,-144"/>
+<text xml:space="preserve" text-anchor="middle" x="776.88" y="-157" font-family="Helvetica,sans-Serif" font-size="10.00">not read: run A</text>
+<text xml:space="preserve" text-anchor="middle" x="776.88" y="-145.75" font-family="Helvetica,sans-Serif" font-size="10.00">is no longer offered</text>
 </g>
 <!-- item5 -->
-<g id="node11" class="node">
+<g id="node10" class="node">
 <title>item5</title>
-<path fill="none" stroke="black" d="M314.25,-314C314.25,-314 255.5,-314 255.5,-314 249.5,-314 243.5,-308 243.5,-302 243.5,-302 243.5,-290 243.5,-290 243.5,-284 249.5,-278 255.5,-278 255.5,-278 314.25,-278 314.25,-278 320.25,-278 326.25,-284 326.25,-290 326.25,-290 326.25,-302 326.25,-302 326.25,-308 320.25,-314 314.25,-314"/>
-<text xml:space="preserve" text-anchor="start" x="251.5" y="-292.55" font-family="Helvetica,sans-Serif" font-weight="bold" font-size="11.00">PathwayItem</text>
+<path fill="none" stroke="black" d="M314.25,-280C314.25,-280 255.5,-280 255.5,-280 249.5,-280 243.5,-274 243.5,-268 243.5,-268 243.5,-256 243.5,-256 243.5,-250 249.5,-244 255.5,-244 255.5,-244 314.25,-244 314.25,-244 320.25,-244 326.25,-250 326.25,-256 326.25,-256 326.25,-268 326.25,-268 326.25,-274 320.25,-280 314.25,-280"/>
+<text xml:space="preserve" text-anchor="start" x="251.5" y="-258.55" font-family="Helvetica,sans-Serif" font-weight="bold" font-size="11.00">PathwayItem</text>
 </g>
 <!-- ver5_3 -->
-<g id="node12" class="node">
+<g id="node11" class="node">
 <title>ver5_3</title>
 <path fill="none" stroke="black" d="M477.75,-260C477.75,-260 447.75,-260 447.75,-260 441.75,-260 435.75,-254 435.75,-248 435.75,-248 435.75,-236 435.75,-236 435.75,-230 441.75,-224 447.75,-224 447.75,-224 477.75,-224 477.75,-224 483.75,-224 489.75,-230 489.75,-236 489.75,-236 489.75,-248 489.75,-248 489.75,-254 483.75,-260 477.75,-260"/>
 <text xml:space="preserve" text-anchor="start" x="456.75" y="-238.55" font-family="Helvetica,sans-Serif" font-weight="bold" font-size="11.00">v3</text>
 </g>
 <!-- item5&#45;&gt;ver5_3 -->
-<g id="edge11" class="edge">
+<g id="edge10" class="edge">
 <title>item5&#45;&gt;ver5_3</title>
-<path fill="none" stroke="black" d="M326.67,-283.48C356.23,-274.4 395.88,-262.22 424.58,-253.41"/>
-<polygon fill="black" stroke="black" points="425.39,-256.82 433.93,-250.54 423.34,-250.13 425.39,-256.82"/>
-<text xml:space="preserve" text-anchor="middle" x="381" y="-278.74" font-family="Helvetica,sans-Serif" font-size="10.00">published</text>
+<path fill="none" stroke="black" d="M326.67,-257.36C356.1,-254.01 395.53,-249.53 424.19,-246.27"/>
+<polygon fill="black" stroke="black" points="424.33,-249.78 433.87,-245.17 423.54,-242.82 424.33,-249.78"/>
+<text xml:space="preserve" text-anchor="middle" x="381" y="-256.71" font-family="Helvetica,sans-Serif" font-size="10.00">published</text>
 </g>
 <!-- ver5_2 -->
-<g id="node16" class="node">
+<g id="node15" class="node">
 <title>ver5_2</title>
 <path fill="none" stroke="black" stroke-dasharray="5,2" d="M477.75,-314C477.75,-314 447.75,-314 447.75,-314 441.75,-314 435.75,-308 435.75,-302 435.75,-302 435.75,-290 435.75,-290 435.75,-284 441.75,-278 447.75,-278 447.75,-278 477.75,-278 477.75,-278 483.75,-278 489.75,-284 489.75,-290 489.75,-290 489.75,-302 489.75,-302 489.75,-308 483.75,-314 477.75,-314"/>
 <text xml:space="preserve" text-anchor="start" x="456.75" y="-292.55" font-family="Helvetica,sans-Serif" font-weight="bold" font-size="11.00">v2</text>
@@ -220,427 +213,406 @@
 <!-- item5&#45;&gt;ver5_2 -->
 <g id="edge14" class="edge">
 <title>item5&#45;&gt;ver5_2</title>
-<path fill="none" stroke="black" stroke-dasharray="5,2" d="M326.67,-296C356.1,-296 395.53,-296 424.19,-296"/>
-<polygon fill="black" stroke="black" points="423.86,-299.5 433.86,-296 423.86,-292.5 423.86,-299.5"/>
-</g>
-<!-- ver5_1 -->
-<!-- item5&#45;&gt;ver5_1 -->
-<g id="edge17" class="edge">
-<title>item5&#45;&gt;ver5_1</title>
-<path fill="none" stroke="black" stroke-dasharray="5,2" d="M326.67,-304.35C367.02,-312.61 426.18,-324.72 450.59,-329.72"/>
-<polygon fill="black" stroke="black" points="449.71,-333.11 460.21,-331.68 451.11,-326.25 449.71,-333.11"/>
+<path fill="none" stroke="black" stroke-dasharray="5,2" d="M326.67,-269.89C356.1,-275.58 395.53,-283.2 424.19,-288.74"/>
+<polygon fill="black" stroke="black" points="423.4,-292.15 433.89,-290.61 424.73,-285.28 423.4,-292.15"/>
 </g>
 <!-- opt5_3 -->
-<g id="node13" class="node">
+<g id="node12" class="node">
 <title>opt5_3</title>
 <path fill="none" stroke="black" d="M705.25,-260C705.25,-260 562.5,-260 562.5,-260 556.5,-260 550.5,-254 550.5,-248 550.5,-248 550.5,-236 550.5,-236 550.5,-230 556.5,-224 562.5,-224 562.5,-224 705.25,-224 705.25,-224 711.25,-224 717.25,-230 717.25,-236 717.25,-236 717.25,-248 717.25,-248 717.25,-254 711.25,-260 705.25,-260"/>
 <text xml:space="preserve" text-anchor="start" x="558.5" y="-243.55" font-family="Helvetica,sans-Serif" font-weight="bold" font-size="11.00">CourseRunFulfillmentOption</text>
 <text xml:space="preserve" text-anchor="start" x="590.75" y="-232.55" font-family="Helvetica,sans-Serif" font-size="11.00">course_run: run B</text>
 </g>
 <!-- ver5_3&#45;&gt;opt5_3 -->
-<g id="edge12" class="edge">
+<g id="edge11" class="edge">
 <title>ver5_3&#45;&gt;opt5_3</title>
 <path fill="none" stroke="black" d="M490.18,-242C503.65,-242 520.95,-242 538.82,-242"/>
 <polygon fill="black" stroke="black" points="538.78,-245.5 548.78,-242 538.78,-238.5 538.78,-245.5"/>
 <text xml:space="preserve" text-anchor="middle" x="520.12" y="-243.75" font-family="Helvetica,sans-Serif" font-size="10.00">offers</text>
 </g>
 <!-- row5 -->
-<g id="node14" class="node">
+<g id="node13" class="node">
 <title>row5</title>
-<polygon fill="#f2d9d9" stroke="none" points="19,-274.5 19,-317.5 143.75,-317.5 143.75,-274.5 19,-274.5"/>
-<polygon fill="none" stroke="black" points="19,-274.5 19,-317.5 143.75,-317.5 143.75,-274.5 19,-274.5"/>
-<text xml:space="preserve" text-anchor="start" x="27" y="-303.05" font-family="Helvetica,sans-Serif" font-weight="bold" font-size="11.00">PathwayItemAttempt</text>
-<text xml:space="preserve" text-anchor="start" x="39" y="-292.05" font-family="Helvetica,sans-Serif" font-size="11.00">fulfills_item: False</text>
-<text xml:space="preserve" text-anchor="start" x="24" y="-281.05" font-family="Helvetica,sans-Serif" font-size="11.00">fulfillment_source: run A</text>
+<polygon fill="#f2d9d9" stroke="none" points="19,-240.5 19,-283.5 143.75,-283.5 143.75,-240.5 19,-240.5"/>
+<polygon fill="none" stroke="black" points="19,-240.5 19,-283.5 143.75,-283.5 143.75,-240.5 19,-240.5"/>
+<text xml:space="preserve" text-anchor="start" x="27" y="-269.05" font-family="Helvetica,sans-Serif" font-weight="bold" font-size="11.00">PathwayItemAttempt</text>
+<text xml:space="preserve" text-anchor="start" x="39" y="-258.05" font-family="Helvetica,sans-Serif" font-size="11.00">fulfills_item: False</text>
+<text xml:space="preserve" text-anchor="start" x="24" y="-247.05" font-family="Helvetica,sans-Serif" font-size="11.00">fulfillment_source: run A</text>
 </g>
 <!-- row5&#45;&gt;item5 -->
-<g id="edge13" class="edge">
+<g id="edge12" class="edge">
 <title>row5&#45;&gt;item5</title>
-<path fill="none" stroke="black" d="M143.65,-296C171.92,-296 205.11,-296 232.1,-296"/>
-<polygon fill="black" stroke="black" points="231.74,-299.5 241.74,-296 231.74,-292.5 231.74,-299.5"/>
-<text xml:space="preserve" text-anchor="middle" x="195.12" y="-297.75" font-family="Helvetica,sans-Serif" font-size="10.00">pathway_item</text>
+<path fill="none" stroke="black" d="M143.65,-262C171.92,-262 205.11,-262 232.1,-262"/>
+<polygon fill="black" stroke="black" points="231.74,-265.5 241.74,-262 231.74,-258.5 231.74,-265.5"/>
+<text xml:space="preserve" text-anchor="middle" x="195.12" y="-263.75" font-family="Helvetica,sans-Serif" font-size="10.00">pathway_item</text>
 </g>
 <!-- opt5_2 -->
 <g id="node17" class="node">
 <title>opt5_2</title>
-<path fill="none" stroke="black" stroke-dasharray="5,2" d="M705.25,-314C705.25,-314 562.5,-314 562.5,-314 556.5,-314 550.5,-308 550.5,-302 550.5,-302 550.5,-290 550.5,-290 550.5,-284 556.5,-278 562.5,-278 562.5,-278 705.25,-278 705.25,-278 711.25,-278 717.25,-284 717.25,-290 717.25,-290 717.25,-302 717.25,-302 717.25,-308 711.25,-314 705.25,-314"/>
-<text xml:space="preserve" text-anchor="start" x="558.5" y="-297.55" font-family="Helvetica,sans-Serif" font-weight="bold" font-size="11.00">CourseRunFulfillmentOption</text>
-<text xml:space="preserve" text-anchor="start" x="591.12" y="-286.55" font-family="Helvetica,sans-Serif" font-size="11.00">course_run: run A</text>
+<path fill="none" stroke="black" stroke-dasharray="5,2" d="M705.25,-368C705.25,-368 562.5,-368 562.5,-368 556.5,-368 550.5,-362 550.5,-356 550.5,-356 550.5,-344 550.5,-344 550.5,-338 556.5,-332 562.5,-332 562.5,-332 705.25,-332 705.25,-332 711.25,-332 717.25,-338 717.25,-344 717.25,-344 717.25,-356 717.25,-356 717.25,-362 711.25,-368 705.25,-368"/>
+<text xml:space="preserve" text-anchor="start" x="558.5" y="-351.55" font-family="Helvetica,sans-Serif" font-weight="bold" font-size="11.00">CourseRunFulfillmentOption</text>
+<text xml:space="preserve" text-anchor="start" x="591.12" y="-340.55" font-family="Helvetica,sans-Serif" font-size="11.00">course_run: run A</text>
 </g>
 <!-- row5&#45;&gt;opt5_2 -->
-<g id="edge18" class="edge">
+<g id="edge16" class="edge">
 <title>row5&#45;&gt;opt5_2</title>
-<path fill="none" stroke="black" d="M143.69,-310.13C223.32,-326.78 366.7,-351.01 489.75,-341 508.94,-339.44 514.45,-340.7 532.5,-334 541.29,-330.74 541.99,-326.93 550.5,-323 553.85,-321.45 557.31,-319.96 560.83,-318.51"/>
-<polygon fill="black" stroke="black" points="562.07,-321.79 570.12,-314.9 559.53,-315.26 562.07,-321.79"/>
-<text xml:space="preserve" text-anchor="middle" x="381" y="-345.02" font-family="Helvetica,sans-Serif" font-size="10.00">fulfillment_option</text>
+<path fill="none" stroke="black" d="M143.54,-273.22C150.69,-274.51 157.88,-275.79 164.75,-277 285.07,-298.17 314.99,-304.49 435.75,-323 469.35,-328.15 506.24,-333.33 538.93,-337.76"/>
+<polygon fill="black" stroke="black" points="538.43,-341.22 548.81,-339.09 539.36,-334.28 538.43,-341.22"/>
+<text xml:space="preserve" text-anchor="middle" x="381" y="-321.86" font-family="Helvetica,sans-Serif" font-size="10.00">fulfillment_option</text>
 </g>
 <!-- grade5 -->
-<g id="node15" class="node">
+<g id="node14" class="node">
 <title>grade5</title>
-<polygon fill="#d9e8f7" stroke="black" points="999.5,-314 845.5,-314 845.5,-278 1005.5,-278 1005.5,-308 999.5,-314"/>
-<polyline fill="none" stroke="black" points="999.5,-314 999.5,-308"/>
-<polyline fill="none" stroke="black" points="1005.5,-308 999.5,-308"/>
-<text xml:space="preserve" text-anchor="middle" x="925.5" y="-297.55" font-family="Helvetica,sans-Serif" font-size="11.00">Platform grade record</text>
-<text xml:space="preserve" text-anchor="middle" x="925.5" y="-285.55" font-family="Helvetica,sans-Serif" font-size="11.00">learner in run A: 75%, passing</text>
+<polygon fill="#d9e8f7" stroke="black" points="999.5,-363 845.5,-363 845.5,-327 1005.5,-327 1005.5,-357 999.5,-363"/>
+<polyline fill="none" stroke="black" points="999.5,-363 999.5,-357"/>
+<polyline fill="none" stroke="black" points="1005.5,-357 999.5,-357"/>
+<text xml:space="preserve" text-anchor="middle" x="925.5" y="-346.55" font-family="Helvetica,sans-Serif" font-size="11.00">Platform grade record</text>
+<text xml:space="preserve" text-anchor="middle" x="925.5" y="-334.55" font-family="Helvetica,sans-Serif" font-size="11.00">learner in run A: 75%, passing</text>
 </g>
-<!-- ver5_2&#45;&gt;opt5_2 -->
-<g id="edge15" class="edge">
-<title>ver5_2&#45;&gt;opt5_2</title>
+<!-- opt5_2b -->
+<g id="node16" class="node">
+<title>opt5_2b</title>
+<path fill="none" stroke="black" stroke-dasharray="5,2" d="M705.25,-314C705.25,-314 562.5,-314 562.5,-314 556.5,-314 550.5,-308 550.5,-302 550.5,-302 550.5,-290 550.5,-290 550.5,-284 556.5,-278 562.5,-278 562.5,-278 705.25,-278 705.25,-278 711.25,-278 717.25,-284 717.25,-290 717.25,-290 717.25,-302 717.25,-302 717.25,-308 711.25,-314 705.25,-314"/>
+<text xml:space="preserve" text-anchor="start" x="558.5" y="-297.55" font-family="Helvetica,sans-Serif" font-weight="bold" font-size="11.00">CourseRunFulfillmentOption</text>
+<text xml:space="preserve" text-anchor="start" x="590.75" y="-286.55" font-family="Helvetica,sans-Serif" font-size="11.00">course_run: run B</text>
+</g>
+<!-- ver5_2&#45;&gt;opt5_2b -->
+<g id="edge13" class="edge">
+<title>ver5_2&#45;&gt;opt5_2b</title>
 <path fill="none" stroke="black" stroke-dasharray="5,2" d="M490.18,-296C503.65,-296 520.95,-296 538.82,-296"/>
 <polygon fill="black" stroke="black" points="538.78,-299.5 548.78,-296 538.78,-292.5 538.78,-299.5"/>
 <text xml:space="preserve" text-anchor="middle" x="520.12" y="-297.75" font-family="Helvetica,sans-Serif" font-size="10.00">offers</text>
 </g>
-<!-- opt5_2b -->
-<g id="node19" class="node">
-<title>opt5_2b</title>
-<path fill="none" stroke="black" stroke-dasharray="5,2" d="M705.25,-368C705.25,-368 562.5,-368 562.5,-368 556.5,-368 550.5,-362 550.5,-356 550.5,-356 550.5,-344 550.5,-344 550.5,-338 556.5,-332 562.5,-332 562.5,-332 705.25,-332 705.25,-332 711.25,-332 717.25,-338 717.25,-344 717.25,-344 717.25,-356 717.25,-356 717.25,-362 711.25,-368 705.25,-368"/>
-<text xml:space="preserve" text-anchor="start" x="558.5" y="-351.55" font-family="Helvetica,sans-Serif" font-weight="bold" font-size="11.00">CourseRunFulfillmentOption</text>
-<text xml:space="preserve" text-anchor="start" x="590.75" y="-340.55" font-family="Helvetica,sans-Serif" font-size="11.00">course_run: run B</text>
-</g>
-<!-- ver5_2&#45;&gt;opt5_2b -->
-<g id="edge16" class="edge">
-<title>ver5_2&#45;&gt;opt5_2b</title>
-<path fill="none" stroke="black" stroke-dasharray="5,2" d="M490.24,-305.16C496,-307.11 502.07,-309.15 507.75,-311 525.22,-316.7 544.11,-322.68 561.8,-328.2"/>
-<polygon fill="black" stroke="black" points="560.6,-331.49 571.18,-331.13 562.68,-324.81 560.6,-331.49"/>
-<text xml:space="preserve" text-anchor="middle" x="520.12" y="-320.44" font-family="Helvetica,sans-Serif" font-size="10.00">offers</text>
+<!-- ver5_2&#45;&gt;opt5_2 -->
+<g id="edge15" class="edge">
+<title>ver5_2&#45;&gt;opt5_2</title>
+<path fill="none" stroke="black" stroke-dasharray="5,2" d="M490.18,-304.44C510.1,-310.8 538.37,-319.82 564.49,-328.17"/>
+<polygon fill="black" stroke="black" points="563.11,-331.4 573.7,-331.11 565.24,-324.73 563.11,-331.4"/>
+<text xml:space="preserve" text-anchor="middle" x="520.12" y="-318.33" font-family="Helvetica,sans-Serif" font-size="10.00">offers</text>
 </g>
 <!-- opt5_2&#45;&gt;grade5 -->
-<g id="edge19" class="edge">
+<g id="edge17" class="edge">
 <title>opt5_2&#45;&gt;grade5</title>
-<path fill="none" stroke="black" stroke-dasharray="1,5" d="M717.48,-296C754,-296 797.04,-296 834.39,-296"/>
-<polygon fill="black" stroke="black" points="844.06,-296 834.06,-300.5 840.27,-296 834.06,-296 834.06,-296 834.06,-296 840.27,-296 834.06,-291.5 844.06,-296"/>
-<text xml:space="preserve" text-anchor="middle" x="776.88" y="-309" font-family="Helvetica,sans-Serif" font-size="10.00">not read: run A</text>
-<text xml:space="preserve" text-anchor="middle" x="776.88" y="-297.75" font-family="Helvetica,sans-Serif" font-size="10.00">is no longer offered</text>
+<path fill="none" stroke="black" stroke-dasharray="1,5" d="M717.48,-348.57C754,-347.94 797.04,-347.2 834.39,-346.56"/>
+<polygon fill="black" stroke="black" points="844.06,-346.39 834.14,-351.06 840.28,-346.45 834.06,-346.56 834.06,-346.56 834.06,-346.56 840.28,-346.45 833.98,-342.06 844.06,-346.39"/>
+<text xml:space="preserve" text-anchor="middle" x="776.88" y="-361.24" font-family="Helvetica,sans-Serif" font-size="10.00">not read: run A</text>
+<text xml:space="preserve" text-anchor="middle" x="776.88" y="-349.99" font-family="Helvetica,sans-Serif" font-size="10.00">is no longer offered</text>
 </g>
 <!-- item4 -->
-<g id="node20" class="node">
+<g id="node18" class="node">
 <title>item4</title>
-<path fill="none" stroke="black" d="M314.25,-512C314.25,-512 255.5,-512 255.5,-512 249.5,-512 243.5,-506 243.5,-500 243.5,-500 243.5,-488 243.5,-488 243.5,-482 249.5,-476 255.5,-476 255.5,-476 314.25,-476 314.25,-476 320.25,-476 326.25,-482 326.25,-488 326.25,-488 326.25,-500 326.25,-500 326.25,-506 320.25,-512 314.25,-512"/>
-<text xml:space="preserve" text-anchor="start" x="251.5" y="-490.55" font-family="Helvetica,sans-Serif" font-weight="bold" font-size="11.00">PathwayItem</text>
+<path fill="none" stroke="black" d="M314.25,-478C314.25,-478 255.5,-478 255.5,-478 249.5,-478 243.5,-472 243.5,-466 243.5,-466 243.5,-454 243.5,-454 243.5,-448 249.5,-442 255.5,-442 255.5,-442 314.25,-442 314.25,-442 320.25,-442 326.25,-448 326.25,-454 326.25,-454 326.25,-466 326.25,-466 326.25,-472 320.25,-478 314.25,-478"/>
+<text xml:space="preserve" text-anchor="start" x="251.5" y="-456.55" font-family="Helvetica,sans-Serif" font-weight="bold" font-size="11.00">PathwayItem</text>
 </g>
 <!-- ver4_3 -->
-<g id="node21" class="node">
+<g id="node19" class="node">
 <title>ver4_3</title>
 <path fill="none" stroke="black" d="M477.75,-458C477.75,-458 447.75,-458 447.75,-458 441.75,-458 435.75,-452 435.75,-446 435.75,-446 435.75,-434 435.75,-434 435.75,-428 441.75,-422 447.75,-422 447.75,-422 477.75,-422 477.75,-422 483.75,-422 489.75,-428 489.75,-434 489.75,-434 489.75,-446 489.75,-446 489.75,-452 483.75,-458 477.75,-458"/>
 <text xml:space="preserve" text-anchor="start" x="456.75" y="-436.55" font-family="Helvetica,sans-Serif" font-weight="bold" font-size="11.00">v3</text>
 </g>
 <!-- item4&#45;&gt;ver4_3 -->
-<g id="edge20" class="edge">
+<g id="edge18" class="edge">
 <title>item4&#45;&gt;ver4_3</title>
-<path fill="none" stroke="black" d="M326.67,-481.48C356.23,-472.4 395.88,-460.22 424.58,-451.41"/>
-<polygon fill="black" stroke="black" points="425.39,-454.82 433.93,-448.54 423.34,-448.13 425.39,-454.82"/>
-<text xml:space="preserve" text-anchor="middle" x="381" y="-476.74" font-family="Helvetica,sans-Serif" font-size="10.00">published</text>
+<path fill="none" stroke="black" d="M326.67,-455.36C356.1,-452.01 395.53,-447.53 424.19,-444.27"/>
+<polygon fill="black" stroke="black" points="424.33,-447.78 433.87,-443.17 423.54,-440.82 424.33,-447.78"/>
+<text xml:space="preserve" text-anchor="middle" x="381" y="-454.71" font-family="Helvetica,sans-Serif" font-size="10.00">published</text>
 </g>
 <!-- ver4_2 -->
-<g id="node25" class="node">
+<g id="node23" class="node">
 <title>ver4_2</title>
 <path fill="none" stroke="black" stroke-dasharray="5,2" d="M477.75,-512C477.75,-512 447.75,-512 447.75,-512 441.75,-512 435.75,-506 435.75,-500 435.75,-500 435.75,-488 435.75,-488 435.75,-482 441.75,-476 447.75,-476 447.75,-476 477.75,-476 477.75,-476 483.75,-476 489.75,-482 489.75,-488 489.75,-488 489.75,-500 489.75,-500 489.75,-506 483.75,-512 477.75,-512"/>
 <text xml:space="preserve" text-anchor="start" x="456.75" y="-490.55" font-family="Helvetica,sans-Serif" font-weight="bold" font-size="11.00">v2</text>
 </g>
 <!-- item4&#45;&gt;ver4_2 -->
-<g id="edge23" class="edge">
+<g id="edge22" class="edge">
 <title>item4&#45;&gt;ver4_2</title>
-<path fill="none" stroke="black" stroke-dasharray="5,2" d="M326.67,-494C356.1,-494 395.53,-494 424.19,-494"/>
-<polygon fill="black" stroke="black" points="423.86,-497.5 433.86,-494 423.86,-490.5 423.86,-497.5"/>
-</g>
-<!-- ver4_1 -->
-<!-- item4&#45;&gt;ver4_1 -->
-<g id="edge26" class="edge">
-<title>item4&#45;&gt;ver4_1</title>
-<path fill="none" stroke="black" stroke-dasharray="5,2" d="M326.67,-502.35C367.02,-510.61 426.18,-522.72 450.59,-527.72"/>
-<polygon fill="black" stroke="black" points="449.71,-531.11 460.21,-529.68 451.11,-524.25 449.71,-531.11"/>
+<path fill="none" stroke="black" stroke-dasharray="5,2" d="M326.67,-467.89C356.1,-473.58 395.53,-481.2 424.19,-486.74"/>
+<polygon fill="black" stroke="black" points="423.4,-490.15 433.89,-488.61 424.73,-483.28 423.4,-490.15"/>
 </g>
 <!-- opt4_3 -->
-<g id="node22" class="node">
+<g id="node20" class="node">
 <title>opt4_3</title>
 <path fill="none" stroke="black" d="M705.25,-458C705.25,-458 562.5,-458 562.5,-458 556.5,-458 550.5,-452 550.5,-446 550.5,-446 550.5,-434 550.5,-434 550.5,-428 556.5,-422 562.5,-422 562.5,-422 705.25,-422 705.25,-422 711.25,-422 717.25,-428 717.25,-434 717.25,-434 717.25,-446 717.25,-446 717.25,-452 711.25,-458 705.25,-458"/>
 <text xml:space="preserve" text-anchor="start" x="558.5" y="-441.55" font-family="Helvetica,sans-Serif" font-weight="bold" font-size="11.00">CourseRunFulfillmentOption</text>
 <text xml:space="preserve" text-anchor="start" x="590.75" y="-430.55" font-family="Helvetica,sans-Serif" font-size="11.00">course_run: run B</text>
 </g>
 <!-- ver4_3&#45;&gt;opt4_3 -->
-<g id="edge21" class="edge">
+<g id="edge19" class="edge">
 <title>ver4_3&#45;&gt;opt4_3</title>
 <path fill="none" stroke="black" d="M490.18,-440C503.65,-440 520.95,-440 538.82,-440"/>
 <polygon fill="black" stroke="black" points="538.78,-443.5 548.78,-440 538.78,-436.5 538.78,-443.5"/>
 <text xml:space="preserve" text-anchor="middle" x="520.12" y="-441.75" font-family="Helvetica,sans-Serif" font-size="10.00">offers</text>
 </g>
 <!-- row4 -->
-<g id="node23" class="node">
+<g id="node21" class="node">
 <title>row4</title>
-<polygon fill="#f2d9d9" stroke="none" points="19,-472.5 19,-515.5 143.75,-515.5 143.75,-472.5 19,-472.5"/>
-<polygon fill="none" stroke="black" points="19,-472.5 19,-515.5 143.75,-515.5 143.75,-472.5 19,-472.5"/>
-<text xml:space="preserve" text-anchor="start" x="27" y="-501.05" font-family="Helvetica,sans-Serif" font-weight="bold" font-size="11.00">PathwayItemAttempt</text>
-<text xml:space="preserve" text-anchor="start" x="39" y="-490.05" font-family="Helvetica,sans-Serif" font-size="11.00">fulfills_item: False</text>
-<text xml:space="preserve" text-anchor="start" x="24" y="-479.05" font-family="Helvetica,sans-Serif" font-size="11.00">fulfillment_source: run A</text>
+<polygon fill="#f2d9d9" stroke="none" points="19,-438.5 19,-481.5 143.75,-481.5 143.75,-438.5 19,-438.5"/>
+<polygon fill="none" stroke="black" points="19,-438.5 19,-481.5 143.75,-481.5 143.75,-438.5 19,-438.5"/>
+<text xml:space="preserve" text-anchor="start" x="27" y="-467.05" font-family="Helvetica,sans-Serif" font-weight="bold" font-size="11.00">PathwayItemAttempt</text>
+<text xml:space="preserve" text-anchor="start" x="39" y="-456.05" font-family="Helvetica,sans-Serif" font-size="11.00">fulfills_item: False</text>
+<text xml:space="preserve" text-anchor="start" x="24" y="-445.05" font-family="Helvetica,sans-Serif" font-size="11.00">fulfillment_source: run A</text>
 </g>
 <!-- row4&#45;&gt;item4 -->
-<g id="edge22" class="edge">
+<g id="edge20" class="edge">
 <title>row4&#45;&gt;item4</title>
-<path fill="none" stroke="black" d="M143.65,-494C171.92,-494 205.11,-494 232.1,-494"/>
-<polygon fill="black" stroke="black" points="231.74,-497.5 241.74,-494 231.74,-490.5 231.74,-497.5"/>
-<text xml:space="preserve" text-anchor="middle" x="195.12" y="-495.75" font-family="Helvetica,sans-Serif" font-size="10.00">pathway_item</text>
+<path fill="none" stroke="black" d="M143.65,-460C171.92,-460 205.11,-460 232.1,-460"/>
+<polygon fill="black" stroke="black" points="231.74,-463.5 241.74,-460 231.74,-456.5 231.74,-463.5"/>
+<text xml:space="preserve" text-anchor="middle" x="195.12" y="-461.75" font-family="Helvetica,sans-Serif" font-size="10.00">pathway_item</text>
 </g>
 <!-- opt4_2 -->
-<g id="node26" class="node">
+<g id="node25" class="node">
 <title>opt4_2</title>
-<path fill="none" stroke="black" stroke-dasharray="5,2" d="M705.25,-512C705.25,-512 562.5,-512 562.5,-512 556.5,-512 550.5,-506 550.5,-500 550.5,-500 550.5,-488 550.5,-488 550.5,-482 556.5,-476 562.5,-476 562.5,-476 705.25,-476 705.25,-476 711.25,-476 717.25,-482 717.25,-488 717.25,-488 717.25,-500 717.25,-500 717.25,-506 711.25,-512 705.25,-512"/>
-<text xml:space="preserve" text-anchor="start" x="558.5" y="-495.55" font-family="Helvetica,sans-Serif" font-weight="bold" font-size="11.00">CourseRunFulfillmentOption</text>
-<text xml:space="preserve" text-anchor="start" x="591.12" y="-484.55" font-family="Helvetica,sans-Serif" font-size="11.00">course_run: run A</text>
+<path fill="none" stroke="black" stroke-dasharray="5,2" d="M705.25,-566C705.25,-566 562.5,-566 562.5,-566 556.5,-566 550.5,-560 550.5,-554 550.5,-554 550.5,-542 550.5,-542 550.5,-536 556.5,-530 562.5,-530 562.5,-530 705.25,-530 705.25,-530 711.25,-530 717.25,-536 717.25,-542 717.25,-542 717.25,-554 717.25,-554 717.25,-560 711.25,-566 705.25,-566"/>
+<text xml:space="preserve" text-anchor="start" x="558.5" y="-549.55" font-family="Helvetica,sans-Serif" font-weight="bold" font-size="11.00">CourseRunFulfillmentOption</text>
+<text xml:space="preserve" text-anchor="start" x="591.12" y="-538.55" font-family="Helvetica,sans-Serif" font-size="11.00">course_run: run A</text>
 </g>
 <!-- row4&#45;&gt;opt4_2 -->
-<g id="edge27" class="edge">
+<g id="edge24" class="edge">
 <title>row4&#45;&gt;opt4_2</title>
-<path fill="none" stroke="black" d="M143.69,-508.13C223.32,-524.78 366.7,-549.01 489.75,-539 508.94,-537.44 514.45,-538.7 532.5,-532 541.29,-528.74 541.99,-524.93 550.5,-521 553.85,-519.45 557.31,-517.96 560.83,-516.51"/>
-<polygon fill="black" stroke="black" points="562.07,-519.79 570.12,-512.9 559.53,-513.26 562.07,-519.79"/>
-<text xml:space="preserve" text-anchor="middle" x="381" y="-543.02" font-family="Helvetica,sans-Serif" font-size="10.00">fulfillment_option</text>
+<path fill="none" stroke="black" d="M143.54,-471.22C150.69,-472.51 157.88,-473.79 164.75,-475 285.07,-496.17 314.99,-502.49 435.75,-521 469.35,-526.15 506.24,-531.33 538.93,-535.76"/>
+<polygon fill="black" stroke="black" points="538.43,-539.22 548.81,-537.09 539.36,-532.28 538.43,-539.22"/>
+<text xml:space="preserve" text-anchor="middle" x="381" y="-519.86" font-family="Helvetica,sans-Serif" font-size="10.00">fulfillment_option</text>
 </g>
 <!-- grade4 -->
-<g id="node24" class="node">
+<g id="node22" class="node">
 <title>grade4</title>
-<polygon fill="#f2f2f2" stroke="black" points="1008.5,-512 836.5,-512 836.5,-476 1014.5,-476 1014.5,-506 1008.5,-512"/>
-<polyline fill="none" stroke="black" points="1008.5,-512 1008.5,-506"/>
-<polyline fill="none" stroke="black" points="1014.5,-506 1008.5,-506"/>
-<text xml:space="preserve" text-anchor="middle" x="925.5" y="-495.55" font-family="Helvetica,sans-Serif" font-size="11.00">Platform grade record</text>
-<text xml:space="preserve" text-anchor="middle" x="925.5" y="-483.55" font-family="Helvetica,sans-Serif" font-size="11.00">learner in run A: 55%, not passing</text>
+<polygon fill="#f2f2f2" stroke="black" points="1008.5,-566 836.5,-566 836.5,-530 1014.5,-530 1014.5,-560 1008.5,-566"/>
+<polyline fill="none" stroke="black" points="1008.5,-566 1008.5,-560"/>
+<polyline fill="none" stroke="black" points="1014.5,-560 1008.5,-560"/>
+<text xml:space="preserve" text-anchor="middle" x="925.5" y="-549.55" font-family="Helvetica,sans-Serif" font-size="11.00">Platform grade record</text>
+<text xml:space="preserve" text-anchor="middle" x="925.5" y="-537.55" font-family="Helvetica,sans-Serif" font-size="11.00">learner in run A: 55%, not passing</text>
 </g>
-<!-- ver4_2&#45;&gt;opt4_2 -->
-<g id="edge24" class="edge">
-<title>ver4_2&#45;&gt;opt4_2</title>
+<!-- opt4_2b -->
+<g id="node24" class="node">
+<title>opt4_2b</title>
+<path fill="none" stroke="black" stroke-dasharray="5,2" d="M705.25,-512C705.25,-512 562.5,-512 562.5,-512 556.5,-512 550.5,-506 550.5,-500 550.5,-500 550.5,-488 550.5,-488 550.5,-482 556.5,-476 562.5,-476 562.5,-476 705.25,-476 705.25,-476 711.25,-476 717.25,-482 717.25,-488 717.25,-488 717.25,-500 717.25,-500 717.25,-506 711.25,-512 705.25,-512"/>
+<text xml:space="preserve" text-anchor="start" x="558.5" y="-495.55" font-family="Helvetica,sans-Serif" font-weight="bold" font-size="11.00">CourseRunFulfillmentOption</text>
+<text xml:space="preserve" text-anchor="start" x="590.75" y="-484.55" font-family="Helvetica,sans-Serif" font-size="11.00">course_run: run B</text>
+</g>
+<!-- ver4_2&#45;&gt;opt4_2b -->
+<g id="edge21" class="edge">
+<title>ver4_2&#45;&gt;opt4_2b</title>
 <path fill="none" stroke="black" stroke-dasharray="5,2" d="M490.18,-494C503.65,-494 520.95,-494 538.82,-494"/>
 <polygon fill="black" stroke="black" points="538.78,-497.5 548.78,-494 538.78,-490.5 538.78,-497.5"/>
 <text xml:space="preserve" text-anchor="middle" x="520.12" y="-495.75" font-family="Helvetica,sans-Serif" font-size="10.00">offers</text>
 </g>
-<!-- opt4_2b -->
-<g id="node28" class="node">
-<title>opt4_2b</title>
-<path fill="none" stroke="black" stroke-dasharray="5,2" d="M705.25,-566C705.25,-566 562.5,-566 562.5,-566 556.5,-566 550.5,-560 550.5,-554 550.5,-554 550.5,-542 550.5,-542 550.5,-536 556.5,-530 562.5,-530 562.5,-530 705.25,-530 705.25,-530 711.25,-530 717.25,-536 717.25,-542 717.25,-542 717.25,-554 717.25,-554 717.25,-560 711.25,-566 705.25,-566"/>
-<text xml:space="preserve" text-anchor="start" x="558.5" y="-549.55" font-family="Helvetica,sans-Serif" font-weight="bold" font-size="11.00">CourseRunFulfillmentOption</text>
-<text xml:space="preserve" text-anchor="start" x="590.75" y="-538.55" font-family="Helvetica,sans-Serif" font-size="11.00">course_run: run B</text>
-</g>
-<!-- ver4_2&#45;&gt;opt4_2b -->
-<g id="edge25" class="edge">
-<title>ver4_2&#45;&gt;opt4_2b</title>
-<path fill="none" stroke="black" stroke-dasharray="5,2" d="M490.24,-503.16C496,-505.11 502.07,-507.15 507.75,-509 525.22,-514.7 544.11,-520.68 561.8,-526.2"/>
-<polygon fill="black" stroke="black" points="560.6,-529.49 571.18,-529.13 562.68,-522.81 560.6,-529.49"/>
-<text xml:space="preserve" text-anchor="middle" x="520.12" y="-518.44" font-family="Helvetica,sans-Serif" font-size="10.00">offers</text>
+<!-- ver4_2&#45;&gt;opt4_2 -->
+<g id="edge23" class="edge">
+<title>ver4_2&#45;&gt;opt4_2</title>
+<path fill="none" stroke="black" stroke-dasharray="5,2" d="M490.18,-502.44C510.1,-508.8 538.37,-517.82 564.49,-526.17"/>
+<polygon fill="black" stroke="black" points="563.11,-529.4 573.7,-529.11 565.24,-522.73 563.11,-529.4"/>
+<text xml:space="preserve" text-anchor="middle" x="520.12" y="-516.33" font-family="Helvetica,sans-Serif" font-size="10.00">offers</text>
 </g>
 <!-- opt4_2&#45;&gt;grade4 -->
-<g id="edge28" class="edge">
+<g id="edge25" class="edge">
 <title>opt4_2&#45;&gt;grade4</title>
-<path fill="none" stroke="black" stroke-dasharray="1,5" d="M717.48,-494C751.12,-494 790.29,-494 825.44,-494"/>
-<polygon fill="black" stroke="black" points="835,-494 825,-498.5 831.22,-494 825,-494 825,-494 825,-494 831.22,-494 825,-489.5 835,-494"/>
-<text xml:space="preserve" text-anchor="middle" x="776.88" y="-495.75" font-family="Helvetica,sans-Serif" font-size="10.00">evaluate() reads</text>
+<path fill="none" stroke="black" stroke-dasharray="1,5" d="M717.48,-548C751.12,-548 790.29,-548 825.44,-548"/>
+<polygon fill="black" stroke="black" points="835,-548 825,-552.5 831.22,-548 825,-548 825,-548 825,-548 831.22,-548 825,-543.5 835,-548"/>
+<text xml:space="preserve" text-anchor="middle" x="776.88" y="-549.75" font-family="Helvetica,sans-Serif" font-size="10.00">evaluate() reads</text>
 </g>
 <!-- item3 -->
-<g id="node29" class="node">
+<g id="node26" class="node">
 <title>item3</title>
-<path fill="none" stroke="black" d="M314.25,-710C314.25,-710 255.5,-710 255.5,-710 249.5,-710 243.5,-704 243.5,-698 243.5,-698 243.5,-686 243.5,-686 243.5,-680 249.5,-674 255.5,-674 255.5,-674 314.25,-674 314.25,-674 320.25,-674 326.25,-680 326.25,-686 326.25,-686 326.25,-698 326.25,-698 326.25,-704 320.25,-710 314.25,-710"/>
-<text xml:space="preserve" text-anchor="start" x="251.5" y="-688.55" font-family="Helvetica,sans-Serif" font-weight="bold" font-size="11.00">PathwayItem</text>
+<path fill="none" stroke="black" d="M314.25,-676C314.25,-676 255.5,-676 255.5,-676 249.5,-676 243.5,-670 243.5,-664 243.5,-664 243.5,-652 243.5,-652 243.5,-646 249.5,-640 255.5,-640 255.5,-640 314.25,-640 314.25,-640 320.25,-640 326.25,-646 326.25,-652 326.25,-652 326.25,-664 326.25,-664 326.25,-670 320.25,-676 314.25,-676"/>
+<text xml:space="preserve" text-anchor="start" x="251.5" y="-654.55" font-family="Helvetica,sans-Serif" font-weight="bold" font-size="11.00">PathwayItem</text>
 </g>
 <!-- ver3_3 -->
-<g id="node30" class="node">
+<g id="node27" class="node">
 <title>ver3_3</title>
 <path fill="none" stroke="black" d="M477.75,-656C477.75,-656 447.75,-656 447.75,-656 441.75,-656 435.75,-650 435.75,-644 435.75,-644 435.75,-632 435.75,-632 435.75,-626 441.75,-620 447.75,-620 447.75,-620 477.75,-620 477.75,-620 483.75,-620 489.75,-626 489.75,-632 489.75,-632 489.75,-644 489.75,-644 489.75,-650 483.75,-656 477.75,-656"/>
 <text xml:space="preserve" text-anchor="start" x="456.75" y="-634.55" font-family="Helvetica,sans-Serif" font-weight="bold" font-size="11.00">v3</text>
 </g>
 <!-- item3&#45;&gt;ver3_3 -->
-<g id="edge29" class="edge">
+<g id="edge26" class="edge">
 <title>item3&#45;&gt;ver3_3</title>
-<path fill="none" stroke="black" d="M326.67,-679.48C356.23,-670.4 395.88,-658.22 424.58,-649.41"/>
-<polygon fill="black" stroke="black" points="425.39,-652.82 433.93,-646.54 423.34,-646.13 425.39,-652.82"/>
-<text xml:space="preserve" text-anchor="middle" x="381" y="-674.74" font-family="Helvetica,sans-Serif" font-size="10.00">published</text>
+<path fill="none" stroke="black" d="M326.67,-653.36C356.1,-650.01 395.53,-645.53 424.19,-642.27"/>
+<polygon fill="black" stroke="black" points="424.33,-645.78 433.87,-641.17 423.54,-638.82 424.33,-645.78"/>
+<text xml:space="preserve" text-anchor="middle" x="381" y="-652.71" font-family="Helvetica,sans-Serif" font-size="10.00">published</text>
 </g>
 <!-- ver3_2 -->
-<g id="node34" class="node">
+<g id="node31" class="node">
 <title>ver3_2</title>
 <path fill="none" stroke="black" stroke-dasharray="5,2" d="M477.75,-710C477.75,-710 447.75,-710 447.75,-710 441.75,-710 435.75,-704 435.75,-698 435.75,-698 435.75,-686 435.75,-686 435.75,-680 441.75,-674 447.75,-674 447.75,-674 477.75,-674 477.75,-674 483.75,-674 489.75,-680 489.75,-686 489.75,-686 489.75,-698 489.75,-698 489.75,-704 483.75,-710 477.75,-710"/>
 <text xml:space="preserve" text-anchor="start" x="456.75" y="-688.55" font-family="Helvetica,sans-Serif" font-weight="bold" font-size="11.00">v2</text>
 </g>
 <!-- item3&#45;&gt;ver3_2 -->
-<g id="edge32" class="edge">
+<g id="edge30" class="edge">
 <title>item3&#45;&gt;ver3_2</title>
-<path fill="none" stroke="black" stroke-dasharray="5,2" d="M326.67,-692C356.1,-692 395.53,-692 424.19,-692"/>
-<polygon fill="black" stroke="black" points="423.86,-695.5 433.86,-692 423.86,-688.5 423.86,-695.5"/>
-</g>
-<!-- ver3_1 -->
-<!-- item3&#45;&gt;ver3_1 -->
-<g id="edge35" class="edge">
-<title>item3&#45;&gt;ver3_1</title>
-<path fill="none" stroke="black" stroke-dasharray="5,2" d="M326.67,-700.35C367.02,-708.61 426.18,-720.72 450.59,-725.72"/>
-<polygon fill="black" stroke="black" points="449.71,-729.11 460.21,-727.68 451.11,-722.25 449.71,-729.11"/>
+<path fill="none" stroke="black" stroke-dasharray="5,2" d="M326.67,-665.89C356.1,-671.58 395.53,-679.2 424.19,-684.74"/>
+<polygon fill="black" stroke="black" points="423.4,-688.15 433.89,-686.61 424.73,-681.28 423.4,-688.15"/>
 </g>
 <!-- opt3_3 -->
-<g id="node31" class="node">
+<g id="node28" class="node">
 <title>opt3_3</title>
 <path fill="none" stroke="black" d="M705.25,-656C705.25,-656 562.5,-656 562.5,-656 556.5,-656 550.5,-650 550.5,-644 550.5,-644 550.5,-632 550.5,-632 550.5,-626 556.5,-620 562.5,-620 562.5,-620 705.25,-620 705.25,-620 711.25,-620 717.25,-626 717.25,-632 717.25,-632 717.25,-644 717.25,-644 717.25,-650 711.25,-656 705.25,-656"/>
 <text xml:space="preserve" text-anchor="start" x="558.5" y="-639.55" font-family="Helvetica,sans-Serif" font-weight="bold" font-size="11.00">CourseRunFulfillmentOption</text>
 <text xml:space="preserve" text-anchor="start" x="590.75" y="-628.55" font-family="Helvetica,sans-Serif" font-size="11.00">course_run: run B</text>
 </g>
 <!-- ver3_3&#45;&gt;opt3_3 -->
-<g id="edge30" class="edge">
+<g id="edge27" class="edge">
 <title>ver3_3&#45;&gt;opt3_3</title>
 <path fill="none" stroke="black" d="M490.18,-638C503.65,-638 520.95,-638 538.82,-638"/>
 <polygon fill="black" stroke="black" points="538.78,-641.5 548.78,-638 538.78,-634.5 538.78,-641.5"/>
 <text xml:space="preserve" text-anchor="middle" x="520.12" y="-639.75" font-family="Helvetica,sans-Serif" font-size="10.00">offers</text>
 </g>
 <!-- row3 -->
-<g id="node32" class="node">
+<g id="node29" class="node">
 <title>row3</title>
-<polygon fill="#d9f2d9" stroke="none" points="19,-670.5 19,-713.5 143.75,-713.5 143.75,-670.5 19,-670.5"/>
-<polygon fill="none" stroke="black" points="19,-670.5 19,-713.5 143.75,-713.5 143.75,-670.5 19,-670.5"/>
-<text xml:space="preserve" text-anchor="start" x="27" y="-699.05" font-family="Helvetica,sans-Serif" font-weight="bold" font-size="11.00">PathwayItemAttempt</text>
-<text xml:space="preserve" text-anchor="start" x="40.88" y="-688.05" font-family="Helvetica,sans-Serif" font-size="11.00">fulfills_item: True</text>
-<text xml:space="preserve" text-anchor="start" x="24" y="-677.05" font-family="Helvetica,sans-Serif" font-size="11.00">fulfillment_source: run A</text>
+<polygon fill="#d9f2d9" stroke="none" points="19,-636.5 19,-679.5 143.75,-679.5 143.75,-636.5 19,-636.5"/>
+<polygon fill="none" stroke="black" points="19,-636.5 19,-679.5 143.75,-679.5 143.75,-636.5 19,-636.5"/>
+<text xml:space="preserve" text-anchor="start" x="27" y="-665.05" font-family="Helvetica,sans-Serif" font-weight="bold" font-size="11.00">PathwayItemAttempt</text>
+<text xml:space="preserve" text-anchor="start" x="40.88" y="-654.05" font-family="Helvetica,sans-Serif" font-size="11.00">fulfills_item: True</text>
+<text xml:space="preserve" text-anchor="start" x="24" y="-643.05" font-family="Helvetica,sans-Serif" font-size="11.00">fulfillment_source: run A</text>
 </g>
 <!-- row3&#45;&gt;item3 -->
-<g id="edge31" class="edge">
+<g id="edge28" class="edge">
 <title>row3&#45;&gt;item3</title>
-<path fill="none" stroke="black" d="M143.65,-692C171.92,-692 205.11,-692 232.1,-692"/>
-<polygon fill="black" stroke="black" points="231.74,-695.5 241.74,-692 231.74,-688.5 231.74,-695.5"/>
-<text xml:space="preserve" text-anchor="middle" x="195.12" y="-693.75" font-family="Helvetica,sans-Serif" font-size="10.00">pathway_item</text>
+<path fill="none" stroke="black" d="M143.65,-658C171.92,-658 205.11,-658 232.1,-658"/>
+<polygon fill="black" stroke="black" points="231.74,-661.5 241.74,-658 231.74,-654.5 231.74,-661.5"/>
+<text xml:space="preserve" text-anchor="middle" x="195.12" y="-659.75" font-family="Helvetica,sans-Serif" font-size="10.00">pathway_item</text>
 </g>
 <!-- opt3_2 -->
-<g id="node35" class="node">
+<g id="node33" class="node">
 <title>opt3_2</title>
-<path fill="none" stroke="black" stroke-dasharray="5,2" d="M705.25,-710C705.25,-710 562.5,-710 562.5,-710 556.5,-710 550.5,-704 550.5,-698 550.5,-698 550.5,-686 550.5,-686 550.5,-680 556.5,-674 562.5,-674 562.5,-674 705.25,-674 705.25,-674 711.25,-674 717.25,-680 717.25,-686 717.25,-686 717.25,-698 717.25,-698 717.25,-704 711.25,-710 705.25,-710"/>
-<text xml:space="preserve" text-anchor="start" x="558.5" y="-693.55" font-family="Helvetica,sans-Serif" font-weight="bold" font-size="11.00">CourseRunFulfillmentOption</text>
-<text xml:space="preserve" text-anchor="start" x="591.12" y="-682.55" font-family="Helvetica,sans-Serif" font-size="11.00">course_run: run A</text>
+<path fill="none" stroke="black" stroke-dasharray="5,2" d="M705.25,-764C705.25,-764 562.5,-764 562.5,-764 556.5,-764 550.5,-758 550.5,-752 550.5,-752 550.5,-740 550.5,-740 550.5,-734 556.5,-728 562.5,-728 562.5,-728 705.25,-728 705.25,-728 711.25,-728 717.25,-734 717.25,-740 717.25,-740 717.25,-752 717.25,-752 717.25,-758 711.25,-764 705.25,-764"/>
+<text xml:space="preserve" text-anchor="start" x="558.5" y="-747.55" font-family="Helvetica,sans-Serif" font-weight="bold" font-size="11.00">CourseRunFulfillmentOption</text>
+<text xml:space="preserve" text-anchor="start" x="591.12" y="-736.55" font-family="Helvetica,sans-Serif" font-size="11.00">course_run: run A</text>
 </g>
 <!-- row3&#45;&gt;opt3_2 -->
-<g id="edge36" class="edge">
+<g id="edge32" class="edge">
 <title>row3&#45;&gt;opt3_2</title>
-<path fill="none" stroke="black" d="M143.69,-706.13C223.32,-722.78 366.7,-747.01 489.75,-737 508.94,-735.44 514.45,-736.7 532.5,-730 541.29,-726.74 541.99,-722.93 550.5,-719 553.85,-717.45 557.31,-715.96 560.83,-714.51"/>
-<polygon fill="black" stroke="black" points="562.07,-717.79 570.12,-710.9 559.53,-711.26 562.07,-717.79"/>
-<text xml:space="preserve" text-anchor="middle" x="381" y="-741.02" font-family="Helvetica,sans-Serif" font-size="10.00">fulfillment_option</text>
+<path fill="none" stroke="black" d="M143.54,-669.22C150.69,-670.51 157.88,-671.79 164.75,-673 285.07,-694.17 314.99,-700.49 435.75,-719 469.35,-724.15 506.24,-729.33 538.93,-733.76"/>
+<polygon fill="black" stroke="black" points="538.43,-737.22 548.81,-735.09 539.36,-730.28 538.43,-737.22"/>
+<text xml:space="preserve" text-anchor="middle" x="381" y="-717.86" font-family="Helvetica,sans-Serif" font-size="10.00">fulfillment_option</text>
 </g>
 <!-- grade3 -->
-<g id="node33" class="node">
+<g id="node30" class="node">
 <title>grade3</title>
-<polygon fill="#d9e8f7" stroke="black" points="999.5,-710 845.5,-710 845.5,-674 1005.5,-674 1005.5,-704 999.5,-710"/>
-<polyline fill="none" stroke="black" points="999.5,-710 999.5,-704"/>
-<polyline fill="none" stroke="black" points="1005.5,-704 999.5,-704"/>
-<text xml:space="preserve" text-anchor="middle" x="925.5" y="-693.55" font-family="Helvetica,sans-Serif" font-size="11.00">Platform grade record</text>
-<text xml:space="preserve" text-anchor="middle" x="925.5" y="-681.55" font-family="Helvetica,sans-Serif" font-size="11.00">learner in run A: 82%, passing</text>
+<polygon fill="#d9e8f7" stroke="black" points="999.5,-764 845.5,-764 845.5,-728 1005.5,-728 1005.5,-758 999.5,-764"/>
+<polyline fill="none" stroke="black" points="999.5,-764 999.5,-758"/>
+<polyline fill="none" stroke="black" points="1005.5,-758 999.5,-758"/>
+<text xml:space="preserve" text-anchor="middle" x="925.5" y="-747.55" font-family="Helvetica,sans-Serif" font-size="11.00">Platform grade record</text>
+<text xml:space="preserve" text-anchor="middle" x="925.5" y="-735.55" font-family="Helvetica,sans-Serif" font-size="11.00">learner in run A: 82%, passing</text>
 </g>
-<!-- ver3_2&#45;&gt;opt3_2 -->
-<g id="edge33" class="edge">
-<title>ver3_2&#45;&gt;opt3_2</title>
+<!-- opt3_2b -->
+<g id="node32" class="node">
+<title>opt3_2b</title>
+<path fill="none" stroke="black" stroke-dasharray="5,2" d="M705.25,-710C705.25,-710 562.5,-710 562.5,-710 556.5,-710 550.5,-704 550.5,-698 550.5,-698 550.5,-686 550.5,-686 550.5,-680 556.5,-674 562.5,-674 562.5,-674 705.25,-674 705.25,-674 711.25,-674 717.25,-680 717.25,-686 717.25,-686 717.25,-698 717.25,-698 717.25,-704 711.25,-710 705.25,-710"/>
+<text xml:space="preserve" text-anchor="start" x="558.5" y="-693.55" font-family="Helvetica,sans-Serif" font-weight="bold" font-size="11.00">CourseRunFulfillmentOption</text>
+<text xml:space="preserve" text-anchor="start" x="590.75" y="-682.55" font-family="Helvetica,sans-Serif" font-size="11.00">course_run: run B</text>
+</g>
+<!-- ver3_2&#45;&gt;opt3_2b -->
+<g id="edge29" class="edge">
+<title>ver3_2&#45;&gt;opt3_2b</title>
 <path fill="none" stroke="black" stroke-dasharray="5,2" d="M490.18,-692C503.65,-692 520.95,-692 538.82,-692"/>
 <polygon fill="black" stroke="black" points="538.78,-695.5 548.78,-692 538.78,-688.5 538.78,-695.5"/>
 <text xml:space="preserve" text-anchor="middle" x="520.12" y="-693.75" font-family="Helvetica,sans-Serif" font-size="10.00">offers</text>
 </g>
-<!-- opt3_2b -->
-<g id="node37" class="node">
-<title>opt3_2b</title>
-<path fill="none" stroke="black" stroke-dasharray="5,2" d="M705.25,-764C705.25,-764 562.5,-764 562.5,-764 556.5,-764 550.5,-758 550.5,-752 550.5,-752 550.5,-740 550.5,-740 550.5,-734 556.5,-728 562.5,-728 562.5,-728 705.25,-728 705.25,-728 711.25,-728 717.25,-734 717.25,-740 717.25,-740 717.25,-752 717.25,-752 717.25,-758 711.25,-764 705.25,-764"/>
-<text xml:space="preserve" text-anchor="start" x="558.5" y="-747.55" font-family="Helvetica,sans-Serif" font-weight="bold" font-size="11.00">CourseRunFulfillmentOption</text>
-<text xml:space="preserve" text-anchor="start" x="590.75" y="-736.55" font-family="Helvetica,sans-Serif" font-size="11.00">course_run: run B</text>
-</g>
-<!-- ver3_2&#45;&gt;opt3_2b -->
-<g id="edge34" class="edge">
-<title>ver3_2&#45;&gt;opt3_2b</title>
-<path fill="none" stroke="black" stroke-dasharray="5,2" d="M490.24,-701.16C496,-703.11 502.07,-705.15 507.75,-707 525.22,-712.7 544.11,-718.68 561.8,-724.2"/>
-<polygon fill="black" stroke="black" points="560.6,-727.49 571.18,-727.13 562.68,-720.81 560.6,-727.49"/>
-<text xml:space="preserve" text-anchor="middle" x="520.12" y="-716.44" font-family="Helvetica,sans-Serif" font-size="10.00">offers</text>
+<!-- ver3_2&#45;&gt;opt3_2 -->
+<g id="edge31" class="edge">
+<title>ver3_2&#45;&gt;opt3_2</title>
+<path fill="none" stroke="black" stroke-dasharray="5,2" d="M490.18,-700.44C510.1,-706.8 538.37,-715.82 564.49,-724.17"/>
+<polygon fill="black" stroke="black" points="563.11,-727.4 573.7,-727.11 565.24,-720.73 563.11,-727.4"/>
+<text xml:space="preserve" text-anchor="middle" x="520.12" y="-714.33" font-family="Helvetica,sans-Serif" font-size="10.00">offers</text>
 </g>
 <!-- opt3_2&#45;&gt;grade3 -->
-<g id="edge37" class="edge">
+<g id="edge33" class="edge">
 <title>opt3_2&#45;&gt;grade3</title>
-<path fill="none" stroke="black" stroke-dasharray="1,5" d="M717.48,-692C754,-692 797.04,-692 834.39,-692"/>
-<polygon fill="black" stroke="black" points="844.06,-692 834.06,-696.5 840.27,-692 834.06,-692 834.06,-692 834.06,-692 840.27,-692 834.06,-687.5 844.06,-692"/>
-<text xml:space="preserve" text-anchor="middle" x="776.88" y="-693.75" font-family="Helvetica,sans-Serif" font-size="10.00">evaluate() reads</text>
+<path fill="none" stroke="black" stroke-dasharray="1,5" d="M717.48,-746C754,-746 797.04,-746 834.39,-746"/>
+<polygon fill="black" stroke="black" points="844.06,-746 834.06,-750.5 840.27,-746 834.06,-746 834.06,-746 834.06,-746 840.27,-746 834.06,-741.5 844.06,-746"/>
+<text xml:space="preserve" text-anchor="middle" x="776.88" y="-747.75" font-family="Helvetica,sans-Serif" font-size="10.00">evaluate() reads</text>
 </g>
 <!-- item2 -->
-<g id="node38" class="node">
+<g id="node34" class="node">
 <title>item2</title>
 <path fill="none" stroke="black" d="M314.25,-908C314.25,-908 255.5,-908 255.5,-908 249.5,-908 243.5,-902 243.5,-896 243.5,-896 243.5,-884 243.5,-884 243.5,-878 249.5,-872 255.5,-872 255.5,-872 314.25,-872 314.25,-872 320.25,-872 326.25,-878 326.25,-884 326.25,-884 326.25,-896 326.25,-896 326.25,-902 320.25,-908 314.25,-908"/>
 <text xml:space="preserve" text-anchor="start" x="251.5" y="-886.55" font-family="Helvetica,sans-Serif" font-weight="bold" font-size="11.00">PathwayItem</text>
 </g>
 <!-- ver2_2 -->
-<g id="node39" class="node">
+<g id="node35" class="node">
 <title>ver2_2</title>
 <path fill="none" stroke="black" d="M477.75,-888C477.75,-888 447.75,-888 447.75,-888 441.75,-888 435.75,-882 435.75,-876 435.75,-876 435.75,-864 435.75,-864 435.75,-858 441.75,-852 447.75,-852 447.75,-852 477.75,-852 477.75,-852 483.75,-852 489.75,-858 489.75,-864 489.75,-864 489.75,-876 489.75,-876 489.75,-882 483.75,-888 477.75,-888"/>
 <text xml:space="preserve" text-anchor="start" x="456.75" y="-866.55" font-family="Helvetica,sans-Serif" font-weight="bold" font-size="11.00">v2</text>
 </g>
 <!-- item2&#45;&gt;ver2_2 -->
-<g id="edge39" class="edge">
+<g id="edge36" class="edge">
 <title>item2&#45;&gt;ver2_2</title>
 <path fill="none" stroke="black" d="M326.67,-885.36C356.1,-882.01 395.53,-877.53 424.19,-874.27"/>
 <polygon fill="black" stroke="black" points="424.33,-877.78 433.87,-873.17 423.54,-870.82 424.33,-877.78"/>
 <text xml:space="preserve" text-anchor="middle" x="381" y="-884.71" font-family="Helvetica,sans-Serif" font-size="10.00">published</text>
 </g>
 <!-- ver2_1 -->
-<g id="node41" class="node">
+<g id="node38" class="node">
 <title>ver2_1</title>
 <path fill="none" stroke="black" stroke-dasharray="5,2" d="M477.75,-942C477.75,-942 447.75,-942 447.75,-942 441.75,-942 435.75,-936 435.75,-930 435.75,-930 435.75,-918 435.75,-918 435.75,-912 441.75,-906 447.75,-906 447.75,-906 477.75,-906 477.75,-906 483.75,-906 489.75,-912 489.75,-918 489.75,-918 489.75,-930 489.75,-930 489.75,-936 483.75,-942 477.75,-942"/>
 <text xml:space="preserve" text-anchor="start" x="456.75" y="-920.55" font-family="Helvetica,sans-Serif" font-weight="bold" font-size="11.00">v1</text>
 </g>
 <!-- item2&#45;&gt;ver2_1 -->
-<g id="edge42" class="edge">
+<g id="edge38" class="edge">
 <title>item2&#45;&gt;ver2_1</title>
 <path fill="none" stroke="black" stroke-dasharray="5,2" d="M326.67,-897.89C356.1,-903.58 395.53,-911.2 424.19,-916.74"/>
 <polygon fill="black" stroke="black" points="423.4,-920.15 433.89,-918.61 424.73,-913.28 423.4,-920.15"/>
 </g>
-<!-- opt2_2 -->
-<g id="node40" class="node">
-<title>opt2_2</title>
+<!-- opt2_2b -->
+<g id="node36" class="node">
+<title>opt2_2b</title>
 <path fill="none" stroke="black" d="M705.25,-854C705.25,-854 562.5,-854 562.5,-854 556.5,-854 550.5,-848 550.5,-842 550.5,-842 550.5,-830 550.5,-830 550.5,-824 556.5,-818 562.5,-818 562.5,-818 705.25,-818 705.25,-818 711.25,-818 717.25,-824 717.25,-830 717.25,-830 717.25,-842 717.25,-842 717.25,-848 711.25,-854 705.25,-854"/>
 <text xml:space="preserve" text-anchor="start" x="558.5" y="-837.55" font-family="Helvetica,sans-Serif" font-weight="bold" font-size="11.00">CourseRunFulfillmentOption</text>
-<text xml:space="preserve" text-anchor="start" x="591.12" y="-826.55" font-family="Helvetica,sans-Serif" font-size="11.00">course_run: run A</text>
+<text xml:space="preserve" text-anchor="start" x="590.75" y="-826.55" font-family="Helvetica,sans-Serif" font-size="11.00">course_run: run B</text>
 </g>
-<!-- ver2_2&#45;&gt;opt2_2 -->
-<g id="edge40" class="edge">
-<title>ver2_2&#45;&gt;opt2_2</title>
+<!-- ver2_2&#45;&gt;opt2_2b -->
+<g id="edge34" class="edge">
+<title>ver2_2&#45;&gt;opt2_2b</title>
 <path fill="none" stroke="black" d="M490.24,-863.64C496,-862.31 502.07,-860.95 507.75,-859.75 517.95,-857.6 528.63,-855.43 539.27,-853.33"/>
 <polygon fill="black" stroke="black" points="539.7,-856.81 548.84,-851.46 538.36,-849.94 539.7,-856.81"/>
 <text xml:space="preserve" text-anchor="middle" x="520.12" y="-861.5" font-family="Helvetica,sans-Serif" font-size="10.00">offers</text>
 </g>
-<!-- opt2_2b -->
-<g id="node45" class="node">
-<title>opt2_2b</title>
+<!-- opt2_2 -->
+<g id="node37" class="node">
+<title>opt2_2</title>
 <path fill="none" stroke="black" d="M705.25,-908C705.25,-908 562.5,-908 562.5,-908 556.5,-908 550.5,-902 550.5,-896 550.5,-896 550.5,-884 550.5,-884 550.5,-878 556.5,-872 562.5,-872 562.5,-872 705.25,-872 705.25,-872 711.25,-872 717.25,-878 717.25,-884 717.25,-884 717.25,-896 717.25,-896 717.25,-902 711.25,-908 705.25,-908"/>
 <text xml:space="preserve" text-anchor="start" x="558.5" y="-891.55" font-family="Helvetica,sans-Serif" font-weight="bold" font-size="11.00">CourseRunFulfillmentOption</text>
-<text xml:space="preserve" text-anchor="start" x="590.75" y="-880.55" font-family="Helvetica,sans-Serif" font-size="11.00">course_run: run B</text>
+<text xml:space="preserve" text-anchor="start" x="591.12" y="-880.55" font-family="Helvetica,sans-Serif" font-size="11.00">course_run: run A</text>
 </g>
-<!-- ver2_2&#45;&gt;opt2_2b -->
-<g id="edge41" class="edge">
-<title>ver2_2&#45;&gt;opt2_2b</title>
+<!-- ver2_2&#45;&gt;opt2_2 -->
+<g id="edge37" class="edge">
+<title>ver2_2&#45;&gt;opt2_2</title>
 <path fill="none" stroke="black" d="M490.18,-873.12C503.72,-874.73 521.11,-876.78 539.07,-878.91"/>
 <polygon fill="black" stroke="black" points="538.45,-882.36 548.79,-880.06 539.27,-875.41 538.45,-882.36"/>
 <text xml:space="preserve" text-anchor="middle" x="520.12" y="-879.37" font-family="Helvetica,sans-Serif" font-size="10.00">offers</text>
 </g>
 <!-- grade2 -->
-<g id="node44" class="node">
+<g id="node41" class="node">
 <title>grade2</title>
-<polygon fill="#d9e8f7" stroke="black" points="999.5,-854 845.5,-854 845.5,-818 1005.5,-818 1005.5,-848 999.5,-854"/>
-<polyline fill="none" stroke="black" points="999.5,-854 999.5,-848"/>
-<polyline fill="none" stroke="black" points="1005.5,-848 999.5,-848"/>
-<text xml:space="preserve" text-anchor="middle" x="925.5" y="-837.55" font-family="Helvetica,sans-Serif" font-size="11.00">Platform grade record</text>
-<text xml:space="preserve" text-anchor="middle" x="925.5" y="-825.55" font-family="Helvetica,sans-Serif" font-size="11.00">learner in run A: 82%, passing</text>
+<polygon fill="#d9e8f7" stroke="black" points="999.5,-908 845.5,-908 845.5,-872 1005.5,-872 1005.5,-902 999.5,-908"/>
+<polyline fill="none" stroke="black" points="999.5,-908 999.5,-902"/>
+<polyline fill="none" stroke="black" points="1005.5,-902 999.5,-902"/>
+<text xml:space="preserve" text-anchor="middle" x="925.5" y="-891.55" font-family="Helvetica,sans-Serif" font-size="11.00">Platform grade record</text>
+<text xml:space="preserve" text-anchor="middle" x="925.5" y="-879.55" font-family="Helvetica,sans-Serif" font-size="11.00">learner in run A: 82%, passing</text>
 </g>
 <!-- opt2_2&#45;&gt;grade2 -->
-<g id="edge45" class="edge">
+<g id="edge41" class="edge">
 <title>opt2_2&#45;&gt;grade2</title>
-<path fill="none" stroke="black" stroke-dasharray="1,5" d="M717.48,-836C754,-836 797.04,-836 834.39,-836"/>
-<polygon fill="black" stroke="black" points="844.06,-836 834.06,-840.5 840.27,-836 834.06,-836 834.06,-836 834.06,-836 840.27,-836 834.06,-831.5 844.06,-836"/>
-<text xml:space="preserve" text-anchor="middle" x="776.88" y="-837.75" font-family="Helvetica,sans-Serif" font-size="10.00">evaluate() reads</text>
+<path fill="none" stroke="black" stroke-dasharray="1,5" d="M717.48,-890C754,-890 797.04,-890 834.39,-890"/>
+<polygon fill="black" stroke="black" points="844.06,-890 834.06,-894.5 840.27,-890 834.06,-890 834.06,-890 834.06,-890 840.27,-890 834.06,-885.5 844.06,-890"/>
+<text xml:space="preserve" text-anchor="middle" x="776.88" y="-891.75" font-family="Helvetica,sans-Serif" font-size="10.00">evaluate() reads</text>
 </g>
 <!-- opt2_1 -->
-<g id="node42" class="node">
+<g id="node39" class="node">
 <title>opt2_1</title>
 <path fill="none" stroke="black" stroke-dasharray="5,2" d="M705.25,-962C705.25,-962 562.5,-962 562.5,-962 556.5,-962 550.5,-956 550.5,-950 550.5,-950 550.5,-938 550.5,-938 550.5,-932 556.5,-926 562.5,-926 562.5,-926 705.25,-926 705.25,-926 711.25,-926 717.25,-932 717.25,-938 717.25,-938 717.25,-950 717.25,-950 717.25,-956 711.25,-962 705.25,-962"/>
 <text xml:space="preserve" text-anchor="start" x="558.5" y="-945.55" font-family="Helvetica,sans-Serif" font-weight="bold" font-size="11.00">CourseRunFulfillmentOption</text>
 <text xml:space="preserve" text-anchor="start" x="591.12" y="-934.55" font-family="Helvetica,sans-Serif" font-size="11.00">course_run: run A</text>
 </g>
 <!-- ver2_1&#45;&gt;opt2_1 -->
-<g id="edge43" class="edge">
+<g id="edge39" class="edge">
 <title>ver2_1&#45;&gt;opt2_1</title>
 <path fill="none" stroke="black" stroke-dasharray="5,2" d="M490.18,-927.12C503.72,-928.73 521.11,-930.78 539.07,-932.91"/>
 <polygon fill="black" stroke="black" points="538.45,-936.36 548.79,-934.06 539.27,-929.41 538.45,-936.36"/>
 <text xml:space="preserve" text-anchor="middle" x="520.12" y="-933.37" font-family="Helvetica,sans-Serif" font-size="10.00">offers</text>
 </g>
 <!-- row2 -->
-<g id="node43" class="node">
+<g id="node40" class="node">
 <title>row2</title>
 <polygon fill="#d9f2d9" stroke="none" points="19,-868.5 19,-911.5 143.75,-911.5 143.75,-868.5 19,-868.5"/>
 <polygon fill="none" stroke="black" points="19,-868.5 19,-911.5 143.75,-911.5 143.75,-868.5 19,-868.5"/>
@@ -649,54 +621,54 @@
 <text xml:space="preserve" text-anchor="start" x="24" y="-875.05" font-family="Helvetica,sans-Serif" font-size="11.00">fulfillment_source: run A</text>
 </g>
 <!-- row2&#45;&gt;item2 -->
-<g id="edge38" class="edge">
+<g id="edge35" class="edge">
 <title>row2&#45;&gt;item2</title>
 <path fill="none" stroke="black" d="M143.65,-890C171.92,-890 205.11,-890 232.1,-890"/>
 <polygon fill="black" stroke="black" points="231.74,-893.5 241.74,-890 231.74,-886.5 231.74,-893.5"/>
 <text xml:space="preserve" text-anchor="middle" x="195.12" y="-891.75" font-family="Helvetica,sans-Serif" font-size="10.00">pathway_item</text>
 </g>
 <!-- row2&#45;&gt;opt2_2 -->
-<g id="edge44" class="edge">
+<g id="edge40" class="edge">
 <title>row2&#45;&gt;opt2_2</title>
-<path fill="none" stroke="black" d="M143.39,-908.7C252.8,-940.5 476.19,-997.03 532.5,-947 561.04,-921.64 524.97,-891.39 550.5,-863 550.86,-862.59 551.24,-862.19 551.61,-861.8"/>
-<polygon fill="black" stroke="black" points="553.82,-864.52 559.16,-855.37 549.28,-859.19 553.82,-864.52"/>
-<text xml:space="preserve" text-anchor="middle" x="381" y="-967.15" font-family="Helvetica,sans-Serif" font-size="10.00">fulfillment_option</text>
+<path fill="none" stroke="black" d="M143.41,-906.72C222.75,-926.71 365.81,-956.79 489.75,-951 508.81,-950.11 516.35,-957.17 532.5,-947 545.66,-938.72 538.35,-926.7 550.5,-917 551.62,-916.1 552.78,-915.23 553.96,-914.39"/>
+<polygon fill="black" stroke="black" points="555.55,-917.53 562.21,-909.29 551.86,-911.58 555.55,-917.53"/>
+<text xml:space="preserve" text-anchor="middle" x="381" y="-952.42" font-family="Helvetica,sans-Serif" font-size="10.00">fulfillment_option</text>
 </g>
 <!-- item1 -->
-<g id="node46" class="node">
+<g id="node42" class="node">
 <title>item1</title>
 <path fill="none" stroke="black" d="M314.25,-1054C314.25,-1054 255.5,-1054 255.5,-1054 249.5,-1054 243.5,-1048 243.5,-1042 243.5,-1042 243.5,-1030 243.5,-1030 243.5,-1024 249.5,-1018 255.5,-1018 255.5,-1018 314.25,-1018 314.25,-1018 320.25,-1018 326.25,-1024 326.25,-1030 326.25,-1030 326.25,-1042 326.25,-1042 326.25,-1048 320.25,-1054 314.25,-1054"/>
 <text xml:space="preserve" text-anchor="start" x="251.5" y="-1032.55" font-family="Helvetica,sans-Serif" font-weight="bold" font-size="11.00">PathwayItem</text>
 </g>
 <!-- ver1_1 -->
-<g id="node47" class="node">
+<g id="node43" class="node">
 <title>ver1_1</title>
 <path fill="none" stroke="black" d="M477.75,-1052C477.75,-1052 447.75,-1052 447.75,-1052 441.75,-1052 435.75,-1046 435.75,-1040 435.75,-1040 435.75,-1028 435.75,-1028 435.75,-1022 441.75,-1016 447.75,-1016 447.75,-1016 477.75,-1016 477.75,-1016 483.75,-1016 489.75,-1022 489.75,-1028 489.75,-1028 489.75,-1040 489.75,-1040 489.75,-1046 483.75,-1052 477.75,-1052"/>
 <text xml:space="preserve" text-anchor="start" x="456.75" y="-1030.55" font-family="Helvetica,sans-Serif" font-weight="bold" font-size="11.00">v1</text>
 </g>
 <!-- item1&#45;&gt;ver1_1 -->
-<g id="edge47" class="edge">
+<g id="edge43" class="edge">
 <title>item1&#45;&gt;ver1_1</title>
 <path fill="none" stroke="black" d="M326.7,-1035.05C332.59,-1034.93 338.57,-1034.83 344.25,-1034.75 371,-1034.38 401.18,-1034.19 424.25,-1034.1"/>
 <polygon fill="black" stroke="black" points="424.11,-1037.6 434.1,-1034.06 424.09,-1030.6 424.11,-1037.6"/>
 <text xml:space="preserve" text-anchor="middle" x="381" y="-1036.5" font-family="Helvetica,sans-Serif" font-size="10.00">published</text>
 </g>
 <!-- opt1_1 -->
-<g id="node48" class="node">
+<g id="node44" class="node">
 <title>opt1_1</title>
 <path fill="none" stroke="black" d="M705.25,-1052C705.25,-1052 562.5,-1052 562.5,-1052 556.5,-1052 550.5,-1046 550.5,-1040 550.5,-1040 550.5,-1028 550.5,-1028 550.5,-1022 556.5,-1016 562.5,-1016 562.5,-1016 705.25,-1016 705.25,-1016 711.25,-1016 717.25,-1022 717.25,-1028 717.25,-1028 717.25,-1040 717.25,-1040 717.25,-1046 711.25,-1052 705.25,-1052"/>
 <text xml:space="preserve" text-anchor="start" x="558.5" y="-1035.55" font-family="Helvetica,sans-Serif" font-weight="bold" font-size="11.00">CourseRunFulfillmentOption</text>
 <text xml:space="preserve" text-anchor="start" x="591.12" y="-1024.55" font-family="Helvetica,sans-Serif" font-size="11.00">course_run: run A</text>
 </g>
 <!-- ver1_1&#45;&gt;opt1_1 -->
-<g id="edge48" class="edge">
+<g id="edge44" class="edge">
 <title>ver1_1&#45;&gt;opt1_1</title>
 <path fill="none" stroke="black" d="M490.18,-1034C503.65,-1034 520.95,-1034 538.82,-1034"/>
 <polygon fill="black" stroke="black" points="538.78,-1037.5 548.78,-1034 538.78,-1030.5 538.78,-1037.5"/>
 <text xml:space="preserve" text-anchor="middle" x="520.12" y="-1035.75" font-family="Helvetica,sans-Serif" font-size="10.00">offers</text>
 </g>
 <!-- grade1 -->
-<g id="node50" class="node">
+<g id="node46" class="node">
 <title>grade1</title>
 <polygon fill="#d9e8f7" stroke="black" points="999.5,-1052 845.5,-1052 845.5,-1016 1005.5,-1016 1005.5,-1046 999.5,-1052"/>
 <polyline fill="none" stroke="black" points="999.5,-1052 999.5,-1046"/>
@@ -705,14 +677,14 @@
 <text xml:space="preserve" text-anchor="middle" x="925.5" y="-1023.55" font-family="Helvetica,sans-Serif" font-size="11.00">learner in run A: 82%, passing</text>
 </g>
 <!-- opt1_1&#45;&gt;grade1 -->
-<g id="edge50" class="edge">
+<g id="edge46" class="edge">
 <title>opt1_1&#45;&gt;grade1</title>
 <path fill="none" stroke="black" stroke-dasharray="1,5" d="M717.48,-1034C754,-1034 797.04,-1034 834.39,-1034"/>
 <polygon fill="black" stroke="black" points="844.06,-1034 834.06,-1038.5 840.27,-1034 834.06,-1034 834.06,-1034 834.06,-1034 840.27,-1034 834.06,-1029.5 844.06,-1034"/>
 <text xml:space="preserve" text-anchor="middle" x="776.88" y="-1035.75" font-family="Helvetica,sans-Serif" font-size="10.00">evaluate() reads</text>
 </g>
 <!-- row1 -->
-<g id="node49" class="node">
+<g id="node45" class="node">
 <title>row1</title>
 <polygon fill="#d9f2d9" stroke="none" points="19,-1016.5 19,-1059.5 143.75,-1059.5 143.75,-1016.5 19,-1016.5"/>
 <polygon fill="none" stroke="black" points="19,-1016.5 19,-1059.5 143.75,-1059.5 143.75,-1016.5 19,-1016.5"/>
@@ -721,54 +693,54 @@
 <text xml:space="preserve" text-anchor="start" x="24" y="-1023.05" font-family="Helvetica,sans-Serif" font-size="11.00">fulfillment_source: run A</text>
 </g>
 <!-- row1&#45;&gt;item1 -->
-<g id="edge46" class="edge">
+<g id="edge42" class="edge">
 <title>row1&#45;&gt;item1</title>
 <path fill="none" stroke="black" d="M143.65,-1037.39C171.92,-1037.11 205.11,-1036.78 232.1,-1036.51"/>
 <polygon fill="black" stroke="black" points="231.78,-1040.02 241.74,-1036.42 231.71,-1033.02 231.78,-1040.02"/>
 <text xml:space="preserve" text-anchor="middle" x="195.12" y="-1038.93" font-family="Helvetica,sans-Serif" font-size="10.00">pathway_item</text>
 </g>
 <!-- row1&#45;&gt;opt1_1 -->
-<g id="edge49" class="edge">
+<g id="edge45" class="edge">
 <title>row1&#45;&gt;opt1_1</title>
 <path fill="none" stroke="black" d="M143.52,-1048.6C150.67,-1049.78 157.87,-1050.93 164.75,-1052 307.55,-1074.1 345.96,-1075.33 489.75,-1061 505.8,-1059.4 522.73,-1056.92 539.12,-1054.1"/>
 <polygon fill="black" stroke="black" points="539.64,-1057.57 548.87,-1052.37 538.41,-1050.67 539.64,-1057.57"/>
 <text xml:space="preserve" text-anchor="middle" x="381" y="-1072.18" font-family="Helvetica,sans-Serif" font-size="10.00">fulfillment_option</text>
 </g>
 <!-- item0 -->
-<g id="node51" class="node">
+<g id="node47" class="node">
 <title>item0</title>
 <path fill="none" stroke="black" d="M314.25,-1171C314.25,-1171 255.5,-1171 255.5,-1171 249.5,-1171 243.5,-1165 243.5,-1159 243.5,-1159 243.5,-1147 243.5,-1147 243.5,-1141 249.5,-1135 255.5,-1135 255.5,-1135 314.25,-1135 314.25,-1135 320.25,-1135 326.25,-1141 326.25,-1147 326.25,-1147 326.25,-1159 326.25,-1159 326.25,-1165 320.25,-1171 314.25,-1171"/>
 <text xml:space="preserve" text-anchor="start" x="251.5" y="-1149.55" font-family="Helvetica,sans-Serif" font-weight="bold" font-size="11.00">PathwayItem</text>
 </g>
 <!-- ver0_1 -->
-<g id="node52" class="node">
+<g id="node48" class="node">
 <title>ver0_1</title>
 <path fill="none" stroke="black" d="M477.75,-1169C477.75,-1169 447.75,-1169 447.75,-1169 441.75,-1169 435.75,-1163 435.75,-1157 435.75,-1157 435.75,-1145 435.75,-1145 435.75,-1139 441.75,-1133 447.75,-1133 447.75,-1133 477.75,-1133 477.75,-1133 483.75,-1133 489.75,-1139 489.75,-1145 489.75,-1145 489.75,-1157 489.75,-1157 489.75,-1163 483.75,-1169 477.75,-1169"/>
 <text xml:space="preserve" text-anchor="start" x="456.75" y="-1147.55" font-family="Helvetica,sans-Serif" font-weight="bold" font-size="11.00">v1</text>
 </g>
 <!-- item0&#45;&gt;ver0_1 -->
-<g id="edge52" class="edge">
+<g id="edge48" class="edge">
 <title>item0&#45;&gt;ver0_1</title>
 <path fill="none" stroke="black" d="M326.7,-1152.05C332.59,-1151.93 338.57,-1151.83 344.25,-1151.75 371,-1151.38 401.18,-1151.19 424.25,-1151.1"/>
 <polygon fill="black" stroke="black" points="424.11,-1154.6 434.1,-1151.06 424.09,-1147.6 424.11,-1154.6"/>
 <text xml:space="preserve" text-anchor="middle" x="381" y="-1153.5" font-family="Helvetica,sans-Serif" font-size="10.00">published</text>
 </g>
 <!-- opt0_1 -->
-<g id="node53" class="node">
+<g id="node49" class="node">
 <title>opt0_1</title>
 <path fill="none" stroke="black" d="M705.25,-1169C705.25,-1169 562.5,-1169 562.5,-1169 556.5,-1169 550.5,-1163 550.5,-1157 550.5,-1157 550.5,-1145 550.5,-1145 550.5,-1139 556.5,-1133 562.5,-1133 562.5,-1133 705.25,-1133 705.25,-1133 711.25,-1133 717.25,-1139 717.25,-1145 717.25,-1145 717.25,-1157 717.25,-1157 717.25,-1163 711.25,-1169 705.25,-1169"/>
 <text xml:space="preserve" text-anchor="start" x="558.5" y="-1152.55" font-family="Helvetica,sans-Serif" font-weight="bold" font-size="11.00">CourseRunFulfillmentOption</text>
 <text xml:space="preserve" text-anchor="start" x="591.12" y="-1141.55" font-family="Helvetica,sans-Serif" font-size="11.00">course_run: run A</text>
 </g>
 <!-- ver0_1&#45;&gt;opt0_1 -->
-<g id="edge53" class="edge">
+<g id="edge49" class="edge">
 <title>ver0_1&#45;&gt;opt0_1</title>
 <path fill="none" stroke="black" d="M490.18,-1151C503.65,-1151 520.95,-1151 538.82,-1151"/>
 <polygon fill="black" stroke="black" points="538.78,-1154.5 548.78,-1151 538.78,-1147.5 538.78,-1154.5"/>
 <text xml:space="preserve" text-anchor="middle" x="520.12" y="-1152.75" font-family="Helvetica,sans-Serif" font-size="10.00">offers</text>
 </g>
 <!-- grade0 -->
-<g id="node55" class="node">
+<g id="node51" class="node">
 <title>grade0</title>
 <polygon fill="#f2f2f2" stroke="black" points="1005.5,-1169 839.5,-1169 839.5,-1133 1011.5,-1133 1011.5,-1163 1005.5,-1169"/>
 <polyline fill="none" stroke="black" points="1005.5,-1169 1005.5,-1163"/>
@@ -777,14 +749,14 @@
 <text xml:space="preserve" text-anchor="middle" x="925.5" y="-1140.55" font-family="Helvetica,sans-Serif" font-size="11.00">learner in run A: 0%, not passing</text>
 </g>
 <!-- opt0_1&#45;&gt;grade0 -->
-<g id="edge55" class="edge">
+<g id="edge51" class="edge">
 <title>opt0_1&#45;&gt;grade0</title>
 <path fill="none" stroke="black" stroke-dasharray="1,5" d="M717.48,-1151C751.95,-1151 792.23,-1151 828.05,-1151"/>
 <polygon fill="black" stroke="black" points="837.79,-1151 827.79,-1155.5 834.01,-1151 827.79,-1151 827.79,-1151 827.79,-1151 834.01,-1151 827.79,-1146.5 837.79,-1151"/>
 <text xml:space="preserve" text-anchor="middle" x="776.88" y="-1152.75" font-family="Helvetica,sans-Serif" font-size="10.00">evaluate() reads</text>
 </g>
 <!-- row0 -->
-<g id="node54" class="node">
+<g id="node50" class="node">
 <title>row0</title>
 <polygon fill="#f2d9d9" stroke="none" points="19,-1133.5 19,-1176.5 143.75,-1176.5 143.75,-1133.5 19,-1133.5"/>
 <polygon fill="none" stroke="black" points="19,-1133.5 19,-1176.5 143.75,-1176.5 143.75,-1133.5 19,-1133.5"/>
@@ -793,14 +765,14 @@
 <text xml:space="preserve" text-anchor="start" x="24" y="-1140.05" font-family="Helvetica,sans-Serif" font-size="11.00">fulfillment_source: run A</text>
 </g>
 <!-- row0&#45;&gt;item0 -->
-<g id="edge51" class="edge">
+<g id="edge47" class="edge">
 <title>row0&#45;&gt;item0</title>
 <path fill="none" stroke="black" d="M143.65,-1154.39C171.92,-1154.11 205.11,-1153.78 232.1,-1153.51"/>
 <polygon fill="black" stroke="black" points="231.78,-1157.02 241.74,-1153.42 231.71,-1150.02 231.78,-1157.02"/>
 <text xml:space="preserve" text-anchor="middle" x="195.12" y="-1155.93" font-family="Helvetica,sans-Serif" font-size="10.00">pathway_item</text>
 </g>
 <!-- row0&#45;&gt;opt0_1 -->
-<g id="edge54" class="edge">
+<g id="edge50" class="edge">
 <title>row0&#45;&gt;opt0_1</title>
 <path fill="none" stroke="black" d="M143.52,-1165.6C150.67,-1166.78 157.87,-1167.93 164.75,-1169 307.55,-1191.1 345.96,-1192.33 489.75,-1178 505.8,-1176.4 522.73,-1173.92 539.12,-1171.1"/>
 <polygon fill="black" stroke="black" points="539.64,-1174.57 548.87,-1169.37 538.41,-1167.67 539.64,-1174.57"/>
