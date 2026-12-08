@@ -12,10 +12,10 @@ Context
 -------
 
 **Pathway structure.** A Pathway and each of its Pathway Items are separately versioned and published. A published
-Pathway version lists Items without pinning their versions, so the requirements in force for learners are: the
-Items listed by the published Pathway version, each as defined by its own published version. An Item version holds
-zero or more fulfillment options. Meeting any one option fulfills the Item. The only option type today is passing
-one specific course run. Further types are expected, defined in this repository, in ``openedx-platform``, or in
+Pathway version lists Items without pinning their versions, so the requirements in force for learners are: the Items
+listed by the published Pathway version, each as defined by its own published version. An Item version holds zero or
+more fulfillment options. Meeting any one option fulfills the Item. The only ``FulfillmentOption`` sub-type today is
+passing one specific course run. Further types are expected, defined in this repository, in ``openedx-platform``, or in
 third-party plugins.
 
 **Enrollment.** A ``PathwayEnrollment`` in ``openedx_catalog`` ties a learner to a Catalog Pathway.
@@ -40,13 +40,13 @@ the block to recompute and report again.
 - Work done before enrolling in the Pathway counts.
 - Published changes to a Pathway or its Items reach learners who are already enrolled.
 - If a learner stops passing a course, the Items it fulfilled return to unfulfilled.
-- Pathway completion is permanent. Once recorded, it is not undone by later changes to grades or to the Pathway,
-  only by deliberate staff intervention.
+- Pathway completion is permanent. Once recorded, it is not undone by later changes to grades or to the Pathway, only by
+  deliberate staff intervention.
 - Staff can waive an Item for a learner, with a recorded reason. This is not something authors configure per Item.
-- Uninstalling a plugin that defines a fulfillment option type must not lose the record of what learners fulfilled
-  through it.
-- Learner-facing pages must not run plugin code to work out fulfillment. A faulty plugin must not be able to break
-  or slow the learner dashboard or the Pathway outline.
+- Uninstalling a plugin that defines a ``FulfillmentOption`` sub-type must not lose the record of what learners
+  fulfilled through it.
+- Learner-facing pages must not run plugin code to work out fulfillment. A faulty plugin must not be able to break or
+  slow the learner dashboard or the Pathway outline.
 
 Decision and Consequences
 -------------------------
@@ -66,9 +66,9 @@ in the platform: sources report in, the result is stored, and everything downstr
    :alt: How fulfillment is synced, stored and read
    :width: 100%
 
-Two properties follow from this shape, and they are the reason for choosing it. Learner-facing pages run no plugin
-code, because all of it sits behind one function that only runs in event handlers, background tasks and staff
-actions. And an option type has exactly one piece of logic to write, because every situation that could change
+Two properties follow from this shape, and they are the reason for choosing it. Learner-facing pages run no plugin code,
+because all of it sits behind one function that only runs in event handlers, background tasks and staff actions. And a
+``FulfillmentOption`` sub-type has exactly one piece of logic to write, because every situation that could change
 fulfillment asks it the same question.
 
 The rest of this section walks through the pieces: what a fulfillment row holds, how rows are kept current, how
@@ -90,16 +90,16 @@ for a learner when they have at least one row for it that is marked ``valid``.
 The row belongs to the Item, not to a version of the Item or of the Pathway. Authors can publish new versions of
 either and a learner's fulfillment carries across.
 
-Each row also records how the Item was fulfilled. ``type_code`` names the option type, and
+Each row also records how the Item was fulfilled. ``type_code`` names the ``FulfillmentOption`` sub-type, and
 ``fulfilled_by_key_string`` is a short string chosen by that type to identify the specific thing, such as a course
 key. A learner has at most one row per Item, type and key string. The row links to the fulfillment option it was
 last checked against, but that link is not its identity: options are copied into new rows each time an Item gets a
 new version, so "passing course run A" is a different option row from one version to the next. The key string is
 what stays the same.
 
-Two timestamps are kept. ``fulfilled_at`` is when the fulfillment took effect, as reported by the option type, and
-``created`` is when the row was written. They differ whenever earlier work is recorded later, which is common: a
-learner who passed a course last year and enrolls in a Pathway today gets a row created today with last year's
+Two timestamps are kept. ``fulfilled_at`` is when the fulfillment took effect, as reported by the ``FulfillmentOption``
+sub-type, and ``created`` is when the row was written. They differ whenever earlier work is recorded later, which is
+common: a learner who passed a course last year and enrolls in a Pathway today gets a row created today with last year's
 ``fulfilled_at``.
 
 A type that wants to keep more detail defines a model extending the base row. The course run type keeps the
@@ -110,9 +110,9 @@ still counting. They simply cannot be re-checked until the plugin returns.
 How rows are kept current
 ~~~~~~~~~~~~~~~~~~~~~~~~~
 
-Each option type supplies one **evaluator**. Given an option and some learners, it reports which of them meet the
-option right now, with the effective time and any detail the type wants to keep. Evaluators are registered by type
-code, separately from the option model. That separation lets the platform supply the evaluator for course run
+Each ``FulfillmentOption`` sub-type supplies one **evaluator**. Given an option and some learners, it reports which of
+them meet the option right now, with the effective time and any detail the type wants to keep. Evaluators are registered
+by type code, separately from the option model. That separation lets the platform supply the evaluator for course run
 options, whose model lives in this repository but whose answer depends on grades.
 
 One function, ``sync_fulfillments(options, users)``, calls the evaluators and writes the results. If a learner
@@ -124,7 +124,7 @@ learner who stops passing has the Item return to unfulfilled, and passing again 
 
 ``sync_fulfillments`` is called whenever fulfillment may have changed:
 
-- **An event from the option type's source.** For course runs, the platform handles
+- **An event from the FulfillmentOption sub-type's source.** For course runs, the platform handles
   ``COURSE_PASSING_STATUS_UPDATED`` and syncs that learner against that course run. The handler does not interpret
   the event. It treats it only as a prompt to ask the evaluator. Passing, lapsing and repeated events therefore all
   take the same path, and a missed event is corrected by the next one.
@@ -154,7 +154,7 @@ throughout. Only its validity, and the option it was last checked against, chang
 
 .. image:: images/pathway-fulfillment-example.svg
    :alt: One learner's fulfillment row across three versions of an Item
-   :width: 70%
+   :width: 100%
 
 Between syncs, stored rows are trusted. Nothing re-checks a row before using it. Staff cannot mark an evaluated
 row invalid by hand either. If a learner meets an option the author published, the Item is fulfilled, and the way
@@ -183,10 +183,10 @@ Pathway completion
 
 Completion is built from the rows in two steps.
 
-``requirements_satisfied(pathway, user)`` is a query. It is true when the Pathway has a published version that
-lists at least one Item, and the learner has a valid fulfillment for every listed Item. It knows nothing about
-option types. A listed Item that has lost its published version has no options left to meet, so it gains no new
-fulfillments, but learners who already fulfilled it still have.
+``requirements_satisfied(pathway, user)`` is a query. It is true when the Pathway has a published version that lists at
+least one Item, and the learner has a valid fulfillment for every listed Item. It knows nothing about
+``FulfillmentOption`` sub-types. A listed Item that has lost its published version has no options left to meet, so it
+gains no new fulfillments, but learners who already fulfilled it still have.
 
 ``evaluate_completion(pathway, user)`` turns that into a permanent record. If the learner is enrolled, has no
 completion record for the Pathway, and their requirements are satisfied, it writes one. There is at most one per
@@ -201,8 +201,8 @@ later show an unfulfilled Item in it. The outline should take an Item's passed s
 that what a learner sees agrees with what completion was computed from. The other statuses shown for a course,
 such as "not started", describe enrollment and dates and are not part of this decision.
 
-Adding an option type
-~~~~~~~~~~~~~~~~~~~~~
+Adding a FulfillmentOption sub-type
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
 A new type, whether in this repository, the platform or a plugin, provides three things: an option model, an
 evaluator, and a handler that calls ``sync_fulfillments`` when its source changes. It may also provide an
@@ -212,11 +212,11 @@ waivers.
 Alternatives Considered
 -----------------------
 
-**Compute fulfillment on demand from the learner's grades.** Item fulfillment would not be stored. Each page load
-or completion check would read passing state from the platform through a provider configured in Django settings.
-This avoids duplicating grade state. It was not chosen because every read would call code outside this repository,
-and with plugin-defined option types that would put plugin code in the path of learner-facing requests. It also
-gives waivers and uninstalled option types nowhere to live.
+**Compute fulfillment on demand from the learner's grades.** Item fulfillment would not be stored. Each page load or
+completion check would read passing state from the platform through a provider configured in Django settings. This
+avoids duplicating grade state. It was not chosen because every read would call code outside this repository, and with
+plugin-defined ``FulfillmentOption`` sub-types that would put plugin code in the path of learner-facing requests. It
+also gives waivers and uninstalled ``FulfillmentOption`` sub-types nowhere to live.
 
-**Model the waiver as a fulfillment option type.** An override option would sit alongside the course run options
+**Model the waiver as a FulfillmentOption sub-type.** An override option would sit alongside the course run options
 on an Item. It was not chosen for the reasons given under Waivers above.
