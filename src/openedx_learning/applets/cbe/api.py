@@ -1385,7 +1385,7 @@ def delete_or_archive_competency_criterion(criterion_id: int, user: UserType) ->
     leaves the criterion in place, and the REST view maps both to a retryable 409, since a second delete
     archives the criterion. If the delete comes first instead, the grade fails inside the learner's grade
     transaction. When the delete also removes the criterion's ObjectTag, which it does unless another
-    criterion references it, the grade's lock call waits for the delete to commit, finds the association
+    criterion references it, the grade's lock call waits for the delete to commit, finds the ObjectTag
     gone, and raises ``ObjectTag.DoesNotExist`` before any status is written. Otherwise the grade's status
     insert waits for the delete to commit and fails the foreign-key check with ``IntegrityError``.
     """

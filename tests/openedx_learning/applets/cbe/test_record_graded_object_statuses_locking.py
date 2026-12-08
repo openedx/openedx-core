@@ -102,7 +102,7 @@ def test_unappliable_rule_leaves_association_unlocked(
     assert bad_object_tag.deletion_locked is False
 
 
-def test_lock_is_one_bulk_call_regardless_of_criteria_count(
+def test_lock_is_one_bulk_call_for_several_criteria(
     user, competency_taxonomy: CompetencyTaxonomy, default_rule_profile: CompetencyRuleProfile
 ) -> None:
     criteria_count = 3
@@ -122,7 +122,7 @@ def test_lock_is_one_bulk_call_regardless_of_criteria_count(
         )
 
     assert changed == criteria_count
-    # #782 asks for one bulk lock per call. This guards against a regression to one UPDATE per criterion.
+    # This guards against a regression to one UPDATE per criterion.
     lock_update_queries = [
         query["sql"] for query in query_capture.captured_queries
         if "oel_tagging_objecttag" in query["sql"] and "UPDATE" in query["sql"].upper()
