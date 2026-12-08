@@ -12,6 +12,7 @@ are stored in this app.
 """
 from __future__ import annotations
 
+import operator
 from collections import Counter, defaultdict
 from collections.abc import Iterable
 from enum import Enum
@@ -216,7 +217,9 @@ def resync_object_tags(object_tags: QuerySet | None = None) -> int:
     for object_tag in object_tags:
         changed = object_tag.resync()
         if changed:
-            object_tag.save()
+            # These rows were read before this save, so a `deletion_locked` committed in between must not be
+            # overwritten with the stale value. Only the columns that `resync()` can change are written.
+            object_tag.save(update_fields=["_export_id", "taxonomy", "tag", "_value"])
             num_changed += 1
 
     return num_changed
@@ -323,6 +326,8 @@ def get_object_tag_counts(object_id_pattern: str, count_implicit=False) -> dict[
 def delete_object_tags(object_id: str):
     """
     Delete all ObjectTag entries for a given object.
+
+    Deletion-locked object tags are archived instead of deleted.
     """
     tags = ObjectTag.objects.filter(object_id=object_id)
 
@@ -337,12 +342,16 @@ def _check_new_tag_count(
 ) -> None:
     """
     Checks if the new count of tags for the object is equal or less than OBJECT_MAX_TAGS
+
+    Object tags that `.unarchived()` hides don't count toward the limit: archived ones, and ones whose tag or
+    taxonomy is archived.
     """
     # Exclude to avoid counting the tags that are going to be updated
+    active_tags = ObjectTag.objects.unarchived().filter(object_id=object_id)
     if taxonomy:
-        current_count = ObjectTag.objects.filter(object_id=object_id).exclude(taxonomy_id=taxonomy.id).count()
+        current_count = active_tags.exclude(taxonomy_id=taxonomy.id).count()
     else:
-        current_count = ObjectTag.objects.filter(object_id=object_id).exclude(_export_id=taxonomy_export_id).count()
+        current_count = active_tags.exclude(_export_id=taxonomy_export_id).count()
 
     _check_object_tag_limit(current_count, new_tag_count, object_id)
 
@@ -386,6 +395,171 @@ def _get_current_tags(
     return current_tags
 
 
+def _find_existing_object_tag(
+    existing_object_tags: list[ObjectTag],
+    value: str,
+    tag: Tag | None = None,
+) -> ObjectTag | None:
+    """
+    Find the existing object tag that :func:`tag_object` keeps for one applied value, as its docstring describes.
+
+    :param existing_object_tags: The object tags that the object already has for this taxonomy, archived ones
+        included, as loaded by `tag_object()`.
+    :param value: The value being applied.
+    :param tag: The Tag being applied, or ``None`` for a free-text or unresolved value.
+    :return: The existing object tag to keep, or ``None`` if the caller needs to create a new one.
+    """
+    if tag is not None:
+        for object_tag in existing_object_tags:
+            if object_tag.tag_id == tag.id:
+                return object_tag
+        return None
+
+    object_tags_without_tag = []
+    for object_tag in existing_object_tags:
+        if object_tag.tag_id is None:
+            object_tags_without_tag.append(object_tag)
+
+    object_tags_with_equal_value = _object_tags_with_equal_value(object_tags_without_tag, value)
+    if not object_tags_with_equal_value:
+        return None
+    return _choose_object_tag_to_keep_from_duplicates(object_tags_with_equal_value)
+
+
+def _object_tags_with_equal_value(object_tags_without_tag: list[ObjectTag], value: str) -> list[ObjectTag]:
+    """
+    Return the given object tags whose stored value equals ``value``.
+
+    Equal means equal as the database sees it, because that is what the unique constraint on the value uses:
+    "café" and "cafe" are equal on MySQL but different on SQLite.
+
+    :param object_tags_without_tag: Object tags whose ``tag_id`` is ``None``, so their ``value`` is the stored value.
+    :param value: The value to look for.
+    """
+    object_tags_spelled_identically = []
+    for object_tag in object_tags_without_tag:
+        if object_tag.value == value:
+            object_tags_spelled_identically.append(object_tag)
+    if object_tags_spelled_identically:
+        # Identical strings are equal under any collation, so there is no need to ask the database.
+        return object_tags_spelled_identically
+
+    if not object_tags_without_tag:
+        return []
+
+    # Python can't tell which different spellings the database treats as equal, so ask the database.
+    primary_keys_with_equal_value = set(
+        ObjectTag.objects.filter(
+            pk__in=[object_tag.pk for object_tag in object_tags_without_tag], _value=value
+        ).values_list("pk", flat=True)
+    )
+    object_tags_with_equal_value = []
+    for object_tag in object_tags_without_tag:
+        if object_tag.pk in primary_keys_with_equal_value:
+            object_tags_with_equal_value.append(object_tag)
+    return object_tags_with_equal_value
+
+
+def _choose_object_tag_to_keep_from_duplicates(object_tags_with_equal_value: list[ObjectTag]) -> ObjectTag:
+    """
+    Choose which of several object tags with equal values to keep.
+
+    Several can only exist when there is no taxonomy, because no unique constraint applies then. A deletion-locked
+    object tag is preferred, because something outside the tagging app depends on it. If several qualify, the lowest
+    primary key (the oldest) wins.
+    """
+    deletion_locked_object_tags = []
+    for object_tag in object_tags_with_equal_value:
+        if object_tag.deletion_locked:
+            deletion_locked_object_tags.append(object_tag)
+
+    if deletion_locked_object_tags:
+        object_tags_to_choose_from = deletion_locked_object_tags
+    else:
+        object_tags_to_choose_from = object_tags_with_equal_value
+    return min(object_tags_to_choose_from, key=operator.attrgetter("pk"))
+
+
+def _restore_existing_object_tag(object_tag: ObjectTag, value: str) -> list[str]:
+    """
+    Un-archive a kept object tag if it is archived, and set its stored value to the applied value, in memory only.
+
+    An un-archived object tag also stops being marked as copied, because whoever applied the tag again now owns it.
+    Left marked as copied, it would still count as belonging to the copy's source, and the next ``copy_tags()`` call
+    would archive it again.
+
+    :param object_tag: The existing object tag found by :func:`_find_existing_object_tag`.
+    :param value: The value being applied.
+    :return: The names of the model fields that were changed, to pass to ``save(update_fields=...)``. Empty if
+        nothing needed to change.
+    """
+    changed_fields: list[str] = []
+    if object_tag.archived:
+        object_tag.archived = False
+        object_tag.is_copied = False
+        changed_fields.extend(["archived", "is_copied"])
+    if object_tag._value != value:  # pylint: disable=protected-access
+        object_tag._value = value  # pylint: disable=protected-access
+        changed_fields.append("_value")
+    return changed_fields
+
+
+def _keep_or_restore_existing_object_tag(
+    existing_object_tags: list[ObjectTag],
+    object_tags_to_update: list[tuple[ObjectTag, list[str]]],
+    value: str,
+    tag: Tag | None = None,
+) -> bool:
+    """
+    Keep the existing object tag for a value being applied, if there is one, un-archiving it if it is archived.
+
+    ``existing_object_tags`` starts as every object tag the object has for the taxonomy. A kept object tag is taken
+    out of that list, so the ones still in it after :func:`tag_object` has gone through every value are the ones no
+    value asked to keep, and :func:`tag_object` deletes or archives them. A kept object tag is added to
+    ``object_tags_to_update`` if any of its fields changed.
+
+    :return: ``True`` if an existing object tag was kept, ``False`` if the caller needs to create a new one.
+    """
+    object_tag = _find_existing_object_tag(existing_object_tags, value, tag)
+    if object_tag is None:
+        return False
+    existing_object_tags.remove(object_tag)
+    changed_fields = _restore_existing_object_tag(object_tag, value)
+    if changed_fields:
+        object_tags_to_update.append((object_tag, changed_fields))
+    return True
+
+
+def _save_object_tags(
+    object_tags_to_remove: list[ObjectTag],
+    object_tags_to_update: list[tuple[ObjectTag, list[str]]],
+    object_tags_to_create: list[ObjectTag],
+) -> None:
+    """
+    Apply the changes that :func:`tag_object` worked out, all in one transaction to avoid partial updates.
+
+    :param object_tags_to_remove: Existing object tags to delete, or to archive if they are deletion-locked.
+    :param object_tags_to_update: Existing object tags that were changed in memory, each with the names of the
+        fields that changed.
+    :param object_tags_to_create: New, unsaved object tags.
+    """
+    with transaction.atomic():
+        # Remove the omitted object tags first, so the values of the deleted ones are free for the saves below.
+        # Archived ones keep theirs.
+        if object_tags_to_remove:
+            ObjectTag.objects.filter(pk__in=[object_tag.pk for object_tag in object_tags_to_remove]).delete()
+
+        for object_tag, changed_fields in object_tags_to_update:
+            object_tag.full_clean()  # Run validation
+            # `tag_object()` read these rows before this transaction started. Saving only the changed columns keeps
+            # a `deletion_locked` that was committed in between from being overwritten with the stale value.
+            object_tag.save(update_fields=changed_fields)
+
+        for object_tag in object_tags_to_create:
+            object_tag.full_clean()  # Run validation
+            object_tag.save()
+
+
 def tag_object(
     object_id: str,
     taxonomy: Taxonomy | None,
@@ -407,6 +581,16 @@ def tag_object(
     taxonomy_export_id: You can create object tags without taxonomy using this param
     and `taxonomy` as None. You need to use the taxonomy.export_id, so you can resync
     this object tag if the taxonomy is created in the future.
+
+    How each value in ``tags`` is matched to the object tags that the object already has for this taxonomy:
+
+    - For a value that is a tag of the taxonomy, the existing object tag with that tag is kept.
+    - For any other value, the existing object tag that has no tag and an equal stored value, as the database
+      compares text, is kept.
+    - A kept object tag's stored value is set to the tag's value, or to the applied value if it has no tag. If it
+      is archived, it is un-archived and no longer marked as copied. Its ``deletion_locked`` is never changed.
+    - For a value with no existing object tag, a new object tag is created.
+    - Every existing object tag that was not kept is archived if it is deletion-locked, and deleted otherwise.
     """
     if not isinstance(tags, list):
         raise ValueError(_("Tags must be a list, not {type}.").format(type=type(tags).__name__))
@@ -417,23 +601,21 @@ def tag_object(
         raise ValueError("`taxonomy_export_id` can't be None if `taxonomy` is None")
 
     _check_new_tag_count(len(tags), taxonomy, object_id, taxonomy_export_id)
-    current_tags = _get_current_tags(
+    existing_object_tags = _get_current_tags(
         taxonomy,
         tags,
         object_id,
         taxonomy_export_id
     )
 
-    updated_tags = []
+    object_tags_to_create: list[ObjectTag] = []
+    # Only _keep_or_restore_existing_object_tag() adds to object_tags_to_update; nothing in this function does.
+    object_tags_to_update: list[tuple[ObjectTag, list[str]]] = []
     if taxonomy and taxonomy.allow_free_text:
         for tag_value in tags:
-            object_tag_index = next((i for (i, t) in enumerate(current_tags) if t.value == tag_value), -1)
-            if object_tag_index >= 0:
-                # This tag is already applied.
-                object_tag = current_tags.pop(object_tag_index)
-            else:
+            if not _keep_or_restore_existing_object_tag(existing_object_tags, object_tags_to_update, tag_value):
                 object_tag = ObjectTag(taxonomy=taxonomy, object_id=object_id, _value=tag_value)
-                updated_tags.append(object_tag)
+                object_tags_to_create.append(object_tag)
     else:
         # Handle closed taxonomies:
         for tag_value in tags:
@@ -448,45 +630,37 @@ def tag_object(
                         raise e
 
             if tag:
-                # Tag exists in the taxonomy
-                object_tag_index = next((i for (i, t) in enumerate(current_tags) if t.tag_id == tag.id), -1)
-                if object_tag_index >= 0:
-                    # This tag is already applied.
-                    object_tag = current_tags.pop(object_tag_index)
-                    if object_tag._value != tag.value:  # pylint: disable=protected-access
-                        # The ObjectTag's cached '_value' is out of sync with the Tag, so update it:
-                        object_tag._value = tag.value  # pylint: disable=protected-access
-                        updated_tags.append(object_tag)
-                else:
+                # Tag exists in the taxonomy.
+                # If this tag is already applied, its object tag is also brought in line with the tag's current value.
+                if not _keep_or_restore_existing_object_tag(
+                    existing_object_tags, object_tags_to_update, tag.value, tag
+                ):
                     # We are newly applying this tag:
                     object_tag = ObjectTag(taxonomy=taxonomy, object_id=object_id, tag=tag)
-                    updated_tags.append(object_tag)
+                    object_tags_to_create.append(object_tag)
             elif taxonomy:
                 # Tag doesn't exist in the taxonomy and `create_invalid` is True
-                object_tag = ObjectTag(taxonomy=taxonomy, object_id=object_id, _value=tag_value)
-                updated_tags.append(object_tag)
+                if not _keep_or_restore_existing_object_tag(existing_object_tags, object_tags_to_update, tag_value):
+                    object_tag = ObjectTag(taxonomy=taxonomy, object_id=object_id, _value=tag_value)
+                    object_tags_to_create.append(object_tag)
             else:
                 # Taxonomy is None (also tag doesn't exist)
-                if taxonomy_export_id:
-                    # This will always be true, since it is verified at the beginning of the function.
-                    # This condition is placed by the type checks.
+                kept_or_restored_existing_object_tag = _keep_or_restore_existing_object_tag(
+                    existing_object_tags, object_tags_to_update, tag_value
+                )
+                # `taxonomy_export_id` is always set here, since it is verified at the beginning of the function.
+                # The check below only tells the type checker that.
+                if not kept_or_restored_existing_object_tag and taxonomy_export_id:
                     object_tag = ObjectTag(
                         taxonomy=None,
                         object_id=object_id,
                         _value=tag_value,
                         _export_id=taxonomy_export_id
                     )
-                    updated_tags.append(object_tag)
+                    object_tags_to_create.append(object_tag)
 
-    # Save all updated tags at once to avoid partial updates
-    with transaction.atomic():
-        # delete any omitted existing tags. We do this first to reduce chances of UNIQUE constraint edge cases
-        for old_tag in current_tags:
-            old_tag.delete()
-        # add the new tags:
-        for object_tag in updated_tags:
-            object_tag.full_clean()  # Run validation
-            object_tag.save()
+    # Whatever is left in `existing_object_tags` was not asked for, so it is removed from the object.
+    _save_object_tags(existing_object_tags, object_tags_to_update, object_tags_to_create)
 
 
 def add_tag_to_object(object_id: str, tag: Tag) -> ObjectTag:
@@ -596,6 +770,9 @@ def copy_tags(source_object_id: str, dest_object_id: str):
     previous copied tags of the dest object.
     If there are not-copied tags that also are in 'source_object_id',
     then they become copied.
+
+    Locked copied tags (``deletion_locked=True``) are archived instead of deleted. An archived destination
+    tag that the source still has is un-archived, and takes the source's spelling of the value.
     """
     source_object_tags = get_object_tags(
         source_object_id,
@@ -610,13 +787,22 @@ def copy_tags(source_object_id: str, dest_object_id: str):
         copied_tags.delete()
 
         # Copy an create object_tags in destination
-        for object_tag in source_object_tags:
+        for source_object_tag in source_object_tags:
+            destination_lookup: dict[str, Any] = {
+                "object_id": dest_object_id,
+                "taxonomy_id": cast(int, source_object_tag.taxonomy_id),
+            }
+            if source_object_tag.tag_id:
+                # Match closed tags by id, since the destination's cached _value can be stale.
+                destination_lookup["tag_id"] = source_object_tag.tag_id
+            else:
+                # Free-text object tags all have a null tag_id, so match on the value, as the unique constraint does.
+                destination_lookup["_value"] = source_object_tag.value
             ObjectTag.objects.update_or_create(
-                object_id=dest_object_id,
-                taxonomy_id=cast(int, object_tag.taxonomy_id),
-                tag_id=cast(int, object_tag.tag_id),
-                defaults={"is_copied": True},
-                # Note: _value and _export_id are set automatically
+                **destination_lookup,
+                defaults={"is_copied": True, "archived": False, "_value": source_object_tag.value},
+                # `_export_id` is only set automatically when the object tag is created, and `_value` is only set
+                # from the tag then too. That is why `_value` is also in the defaults, to update an existing one.
             )
 
 
@@ -650,6 +836,10 @@ def lock_object_tags_for_deletion(object_tag_ids: Iterable[int]) -> None:
     UNSTABLE: this function is new, so its shape may change without a deprecation cycle.
 
     Locks are permanent; there is no unlock.
+
+    Call this before writing rows that depend on the object tag existing, in the same transaction. A delete that
+    goes through the tagging app locks the object tag's row before it deletes anything else, so a caller that locks
+    the object tag first, as this function does, cannot deadlock with such a delete.
 
     :param object_tag_ids: An iterable of ObjectTag primary keys.
     :raises TypeError: If ``object_tag_ids`` is not an iterable of ints. ``str``, ``bytes``, and ``bool`` are rejected.

@@ -1319,3 +1319,80 @@ class TestTagExternalIdGeneration(TestTagTaxonomyMixin, TestCase):
             read_only_taxonomy.update_tag("RO Tag", "Renamed")
         with pytest.raises(ValueError):
             read_only_taxonomy.delete_tags(["RO Tag"])
+
+
+class TestObjectTagDelete(TestTagTaxonomyMixin, TestCase):
+    """
+    Test that deleting ObjectTags archives deletion-locked ones instead of removing them.
+    """
+
+    def _create_object_tag(self, object_id: str, value: str, locked: bool = False) -> ObjectTag:
+        return ObjectTag.objects.create(
+            object_id=object_id,
+            taxonomy=self.free_text_taxonomy,
+            _value=value,
+            deletion_locked=locked,
+        )
+
+    def test_direct_deletes_archive_locked_rows(self) -> None:
+        """
+        Instance and bulk deletes archive locked rows, remove unlocked ones, and return the same shape for both.
+        """
+        label = ObjectTag._meta.label
+        locked = self._create_object_tag("obj1", "locked", locked=True)
+
+        assert locked.delete() == (1, {label: 1})
+
+        assert locked.archived is True
+        assert locked.pk is not None
+        assert ObjectTag.objects.get(pk=locked.pk).archived is True
+
+        unlocked = self._create_object_tag("obj2", "unlocked")
+        pk = unlocked.pk
+
+        assert unlocked.delete() == (1, {label: 1})
+
+        assert unlocked.pk is None
+        assert not ObjectTag.objects.filter(pk=pk).exists()
+
+        bulk_locked = self._create_object_tag("obj3", "locked", locked=True)
+        bulk_unlocked = self._create_object_tag("obj3", "unlocked")
+
+        object_tags_on_obj3 = ObjectTag.objects.filter(object_id="obj3")
+        assert len(list(object_tags_on_obj3)) == 2  # Evaluate it, so the delete has a result cache to clear
+
+        assert object_tags_on_obj3.delete() == (2, {label: 2})
+
+        # Reading the same queryset again runs a new query, because delete() cleared its cached rows.
+        object_tags_left_on_obj3 = list(object_tags_on_obj3)
+        assert len(object_tags_left_on_obj3) == 1
+        assert object_tags_left_on_obj3[0].pk == bulk_locked.pk
+        assert object_tags_left_on_obj3[0].archived is True
+        assert not ObjectTag.objects.filter(pk=bulk_unlocked.pk).exists()
+
+    def test_deleting_an_unsaved_object_tag_raises(self) -> None:
+        """
+        Deleting an object tag that was never saved raises the same error as Django's own `Model.delete()`.
+        """
+        unsaved = ObjectTag(object_id="obj1", taxonomy=self.free_text_taxonomy, _value="value")
+        with pytest.raises(ValueError, match="can't be deleted because its id attribute is set to None"):
+            unsaved.delete()
+
+    def test_managers_have_no_delete_method(self) -> None:
+        """
+        As with Django's own `delete()`, only a queryset can be deleted: a manager has no `delete()` of its own.
+        """
+        assert not hasattr(ObjectTag.objects, "delete")
+        assert not hasattr(self.free_text_taxonomy.objecttag_set, "delete")
+
+    def test_bulk_delete_of_only_locked_or_only_unlocked_object_tags(self) -> None:
+        label = ObjectTag._meta.label
+        self._create_object_tag("obj1", "locked one", locked=True)
+        self._create_object_tag("obj1", "locked two", locked=True)
+        self._create_object_tag("obj2", "unlocked")
+
+        assert ObjectTag.objects.filter(object_id="obj1").delete() == (2, {label: 2})
+        assert ObjectTag.objects.filter(object_id="obj2").delete() == (1, {label: 1})
+        assert ObjectTag.objects.filter(object_id="nothing here").delete() == (0, {})
+        assert ObjectTag.objects.filter(object_id="obj1", archived=True).count() == 2
+        assert not ObjectTag.objects.filter(object_id="obj2").exists()
