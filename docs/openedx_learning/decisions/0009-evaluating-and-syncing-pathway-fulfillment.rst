@@ -1,7 +1,7 @@
 .. _openedx-learning-adr-0009:
 
-9. Evaluating and Tracking Pathway Fulfillment
-##############################################
+9. Evaluating and Syncing Pathway Fulfillment
+#############################################
 
 Status
 ******
