@@ -10,15 +10,15 @@ digraph pathway_fulfillment_example {
     // The grade record is blue when the learner is passing.
 
     subgraph cluster_6 {
-        label=<6. Staff waive the Item for the learner. A second attempt is added.<BR ALIGN="LEFT"/><B>The Item is fulfilled.</B><BR ALIGN="LEFT"/>>;
+        label=<7. Staff waive the Item for the learner. A second attempt is added.<BR ALIGN="LEFT"/><B>The Item is fulfilled.</B><BR ALIGN="LEFT"/>>;
         labeljust=l; fontsize=11; style=dashed; color="#b3b3b3";
         item6 [label=<<B>PathwayItem</B>>];
         ver6_5 [label=<<B>v5</B>>];
         opt6_5 [label=<<B>CourseRunFulfillmentOption</B><BR/>course_run: run B>];
         item6 -> ver6_5 [label="published"];
         ver6_5 -> opt6_5 [label="offers"];
-        waiver6 [shape=plain, label=<<TABLE BORDER="1" CELLBORDER="0" CELLSPACING="0" CELLPADDING="4" BGCOLOR="#d9f2d9"><TR><TD><B>PathwayItemAttempt</B><BR/><B>fulfills_item: True</B><BR/>fulfillment_source: waiver</TD></TR><TR><TD><TABLE BORDER="1" CELLBORDER="0" CELLSPACING="0" CELLPADDING="3" BGCOLOR="white"><TR><TD><B>PathwayItemWaiver</B><BR/>reason: &quot;transfer credit&quot;<BR/>created_by: admin0</TD></TR></TABLE></TD></TR></TABLE>>];
-        row6 [shape=plain, label=<<TABLE BORDER="1" CELLBORDER="0" CELLSPACING="0" CELLPADDING="4" BGCOLOR="#f2d9d9"><TR><TD><B>PathwayItemAttempt</B><BR/><B>fulfills_item: False</B><BR/>fulfillment_source: run A</TD></TR></TABLE>>];
+        waiver6 [shape=plain, label=<<TABLE BORDER="1" CELLBORDER="0" CELLSPACING="0" CELLPADDING="4" BGCOLOR="#d9f2d9"><TR><TD><B>PathwayItemAttempt</B><BR/>fulfills_item: True<BR/>fulfillment_source: waiver</TD></TR><TR><TD><TABLE BORDER="1" CELLBORDER="0" CELLSPACING="0" CELLPADDING="3" BGCOLOR="white"><TR><TD><B>PathwayItemWaiver</B><BR/>reason: &quot;transfer credit&quot;<BR/>created_by: admin0</TD></TR></TABLE></TD></TR></TABLE>>];
+        row6 [shape=plain, label=<<TABLE BORDER="1" CELLBORDER="0" CELLSPACING="0" CELLPADDING="4" BGCOLOR="#f2d9d9"><TR><TD><B>PathwayItemAttempt</B><BR/>fulfills_item: False<BR/>fulfillment_source: run A</TD></TR></TABLE>>];
         grade6 [shape=note, style="filled", fillcolor="#d9e8f7", label="Platform grade record\nlearner in run A: 75%, passing"];
         waiver6 -> item6 [label="pathway_item"];
         row6 -> item6 [label="pathway_item"];
@@ -35,14 +35,14 @@ digraph pathway_fulfillment_example {
     }
 
     subgraph cluster_5 {
-        label=<5. The learner passes run A again. No published option offers run A, so the attempt is not re-checked.<BR ALIGN="LEFT"/><B>The Item is not fulfilled.</B><BR ALIGN="LEFT"/>>;
+        label=<6. The learner passes run A again. No published option offers run A, so the attempt is not re-checked.<BR ALIGN="LEFT"/><B>The Item is not fulfilled.</B><BR ALIGN="LEFT"/>>;
         labeljust=l; fontsize=11; style=dashed; color="#b3b3b3";
         item5 [label=<<B>PathwayItem</B>>];
         ver5_5 [label=<<B>v5</B>>];
         opt5_5 [label=<<B>CourseRunFulfillmentOption</B><BR/>course_run: run B>];
         item5 -> ver5_5 [label="published"];
         ver5_5 -> opt5_5 [label="offers"];
-        row5 [shape=plain, label=<<TABLE BORDER="1" CELLBORDER="0" CELLSPACING="0" CELLPADDING="4" BGCOLOR="#f2d9d9"><TR><TD><B>PathwayItemAttempt</B><BR/><B>fulfills_item: False</B><BR/>fulfillment_source: run A</TD></TR></TABLE>>];
+        row5 [shape=plain, label=<<TABLE BORDER="1" CELLBORDER="0" CELLSPACING="0" CELLPADDING="4" BGCOLOR="#f2d9d9"><TR><TD><B>PathwayItemAttempt</B><BR/>fulfills_item: False<BR/>fulfillment_source: run A</TD></TR></TABLE>>];
         grade5 [shape=note, style="filled", fillcolor="#d9e8f7", label="Platform grade record\nlearner in run A: 75%, passing"];
         row5 -> item5 [label="pathway_item"];
         ver5_4 [label=<<B>v4</B>>, style="rounded,dashed"];
@@ -58,14 +58,14 @@ digraph pathway_fulfillment_example {
     }
 
     subgraph cluster_4 {
-        label=<4. The learner's grade in run A falls below passing.<BR ALIGN="LEFT"/><B>The Item is not fulfilled.</B><BR ALIGN="LEFT"/>>;
+        label=<5. The learner's grade in run A falls below passing.<BR ALIGN="LEFT"/><B>The Item is not fulfilled.</B><BR ALIGN="LEFT"/>>;
         labeljust=l; fontsize=11; style=dashed; color="#b3b3b3";
         item4 [label=<<B>PathwayItem</B>>];
         ver4_5 [label=<<B>v5</B>>];
         opt4_5 [label=<<B>CourseRunFulfillmentOption</B><BR/>course_run: run B>];
         item4 -> ver4_5 [label="published"];
         ver4_5 -> opt4_5 [label="offers"];
-        row4 [shape=plain, label=<<TABLE BORDER="1" CELLBORDER="0" CELLSPACING="0" CELLPADDING="4" BGCOLOR="#f2d9d9"><TR><TD><B>PathwayItemAttempt</B><BR/><B>fulfills_item: False</B><BR/>fulfillment_source: run A</TD></TR></TABLE>>];
+        row4 [shape=plain, label=<<TABLE BORDER="1" CELLBORDER="0" CELLSPACING="0" CELLPADDING="4" BGCOLOR="#f2d9d9"><TR><TD><B>PathwayItemAttempt</B><BR/>fulfills_item: False<BR/>fulfillment_source: run A</TD></TR></TABLE>>];
         grade4 [shape=note, style="filled", fillcolor="#f2f2f2", label="Platform grade record\nlearner in run A: 55%, not passing"];
         row4 -> item4 [label="pathway_item"];
         ver4_4 [label=<<B>v4</B>>, style="rounded,dashed"];
@@ -81,14 +81,14 @@ digraph pathway_fulfillment_example {
     }
 
     subgraph cluster_3 {
-        label=<3. Item version 5 is published, offering only run B. The attempt is kept.<BR ALIGN="LEFT"/><B>The Item is fulfilled.</B><BR ALIGN="LEFT"/>>;
+        label=<4. Item version 5 is published, offering only run B. The attempt is kept.<BR ALIGN="LEFT"/><B>The Item is fulfilled.</B><BR ALIGN="LEFT"/>>;
         labeljust=l; fontsize=11; style=dashed; color="#b3b3b3";
         item3 [label=<<B>PathwayItem</B>>];
         ver3_5 [label=<<B>v5</B>>];
         opt3_5 [label=<<B>CourseRunFulfillmentOption</B><BR/>course_run: run B>];
         item3 -> ver3_5 [label="published"];
         ver3_5 -> opt3_5 [label="offers"];
-        row3 [shape=plain, label=<<TABLE BORDER="1" CELLBORDER="0" CELLSPACING="0" CELLPADDING="4" BGCOLOR="#d9f2d9"><TR><TD><B>PathwayItemAttempt</B><BR/><B>fulfills_item: True</B><BR/>fulfillment_source: run A</TD></TR></TABLE>>];
+        row3 [shape=plain, label=<<TABLE BORDER="1" CELLBORDER="0" CELLSPACING="0" CELLPADDING="4" BGCOLOR="#d9f2d9"><TR><TD><B>PathwayItemAttempt</B><BR/>fulfills_item: True<BR/>fulfillment_source: run A</TD></TR></TABLE>>];
         grade3 [shape=note, style="filled", fillcolor="#d9e8f7", label="Platform grade record\nlearner in run A: 82%, passing"];
         row3 -> item3 [label="pathway_item"];
         ver3_4 [label=<<B>v4</B>>, style="rounded,dashed"];
@@ -104,14 +104,14 @@ digraph pathway_fulfillment_example {
     }
 
     subgraph cluster_2 {
-        label=<2. Item version 4 is published, still offering run A. The same attempt now points at its option.<BR ALIGN="LEFT"/><B>The Item is fulfilled.</B><BR ALIGN="LEFT"/>>;
+        label=<3. Item version 4 is published, still offering run A. The same attempt now points at its option.<BR ALIGN="LEFT"/><B>The Item is fulfilled.</B><BR ALIGN="LEFT"/>>;
         labeljust=l; fontsize=11; style=dashed; color="#b3b3b3";
         item2 [label=<<B>PathwayItem</B>>];
         ver2_4 [label=<<B>v4</B>>];
         opt2_4 [label=<<B>CourseRunFulfillmentOption</B><BR/>course_run: run A>];
         ver2_3 [label=<<B>v3</B>>, style="rounded,dashed"];
         opt2_3 [label=<<B>CourseRunFulfillmentOption</B><BR/>course_run: run A>, style="rounded,dashed"];
-        row2 [shape=plain, label=<<TABLE BORDER="1" CELLBORDER="0" CELLSPACING="0" CELLPADDING="4" BGCOLOR="#d9f2d9"><TR><TD><B>PathwayItemAttempt</B><BR/><B>fulfills_item: True</B><BR/>fulfillment_source: run A</TD></TR></TABLE>>];
+        row2 [shape=plain, label=<<TABLE BORDER="1" CELLBORDER="0" CELLSPACING="0" CELLPADDING="4" BGCOLOR="#d9f2d9"><TR><TD><B>PathwayItemAttempt</B><BR/>fulfills_item: True<BR/>fulfillment_source: run A</TD></TR></TABLE>>];
         grade2 [shape=note, style="filled", fillcolor="#d9e8f7", label="Platform grade record\nlearner in run A: 82%, passing"];
         row2 -> item2 [label="pathway_item"];
         item2 -> ver2_4 [label="published"];
@@ -123,17 +123,32 @@ digraph pathway_fulfillment_example {
     }
 
     subgraph cluster_1 {
-        label=<1. The learner passes run A, which the published Item version offers.<BR ALIGN="LEFT"/><B>The Item is fulfilled.</B><BR ALIGN="LEFT"/>>;
+        label=<2. The learner passes run A, which the published Item version offers.<BR ALIGN="LEFT"/><B>The Item is fulfilled.</B><BR ALIGN="LEFT"/>>;
         labeljust=l; fontsize=11; style=dashed; color="#b3b3b3";
         item1 [label=<<B>PathwayItem</B>>];
         ver1_3 [label=<<B>v3</B>>];
         opt1_3 [label=<<B>CourseRunFulfillmentOption</B><BR/>course_run: run A>];
-        row1 [shape=plain, label=<<TABLE BORDER="1" CELLBORDER="0" CELLSPACING="0" CELLPADDING="4" BGCOLOR="#d9f2d9"><TR><TD><B>PathwayItemAttempt</B><BR/><B>fulfills_item: True</B><BR/>fulfillment_source: run A</TD></TR></TABLE>>];
+        row1 [shape=plain, label=<<TABLE BORDER="1" CELLBORDER="0" CELLSPACING="0" CELLPADDING="4" BGCOLOR="#d9f2d9"><TR><TD><B>PathwayItemAttempt</B><BR/>fulfills_item: True<BR/>fulfillment_source: run A</TD></TR></TABLE>>];
         grade1 [shape=note, style="filled", fillcolor="#d9e8f7", label="Platform grade record\nlearner in run A: 82%, passing"];
         row1 -> item1 [label="pathway_item"];
         item1 -> ver1_3 [label="published"];
         ver1_3 -> opt1_3 [label="offers"];
         row1 -> opt1_3 [label="fulfillment_option", constraint=false];
         opt1_3 -> grade1 [label="evaluate() reads", style=dotted, arrowhead=open];
+    }
+
+    subgraph cluster_0 {
+        label=<1. The learner enrolls in run A, which the published Item version offers. An attempt is created.<BR ALIGN="LEFT"/><B>The Item is not fulfilled.</B><BR ALIGN="LEFT"/>>;
+        labeljust=l; fontsize=11; style=dashed; color="#b3b3b3";
+        item0 [label=<<B>PathwayItem</B>>];
+        ver0_3 [label=<<B>v3</B>>];
+        opt0_3 [label=<<B>CourseRunFulfillmentOption</B><BR/>course_run: run A>];
+        row0 [shape=plain, label=<<TABLE BORDER="1" CELLBORDER="0" CELLSPACING="0" CELLPADDING="4" BGCOLOR="#f2d9d9"><TR><TD><B>PathwayItemAttempt</B><BR/>fulfills_item: False<BR/>fulfillment_source: run A</TD></TR></TABLE>>];
+        grade0 [shape=note, style="filled", fillcolor="#f2f2f2", label="Platform grade record\nlearner in run A: 0%, not passing"];
+        row0 -> item0 [label="pathway_item"];
+        item0 -> ver0_3 [label="published"];
+        ver0_3 -> opt0_3 [label="offers"];
+        row0 -> opt0_3 [label="fulfillment_option", constraint=false];
+        opt0_3 -> grade0 [label="evaluate() reads", style=dotted, arrowhead=open];
     }
 }
