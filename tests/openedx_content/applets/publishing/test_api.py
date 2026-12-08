@@ -1226,15 +1226,13 @@ class PublishLogTestCase(TestCase):
         """
         Test how many queries publish_entities() makes.
 
-        Currently, each additional entity costs 2 queries, both from
-        _create_side_effects_for_change_log() (loading the record's entity,
-        and finding what depends on it), which all publishing APIs share.
+        Currently, each additional entity does not cost any additional queries.
         """
         entities = [self._create_entity_with_version(self.learning_package_1, f"entity_{i}") for i in range(4)]
 
-        with self.assertNumQueries(17):
+        with self.assertNumQueries(16):
             publishing_api.publish_entities(self.learning_package_1.id, [entities[0].id])
-        with self.assertNumQueries(17 + 2 * 2):
+        with self.assertNumQueries(16):
             publishing_api.publish_entities(self.learning_package_1.id, [entity.id for entity in entities[1:]])
         assert all(publishing_api.get_published_version(entity.id) for entity in entities)
 
