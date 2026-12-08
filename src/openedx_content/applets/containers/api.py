@@ -696,7 +696,11 @@ def get_entities_in_container(
     ).order_by("order_num"):
         entity_version = row.entity_version  # This will be set if pinned
         if not entity_version:  # If this entity is "unpinned", use the latest published/draft version:
-            entity_version = row.entity.published.version if published else row.entity.draft.version
+            # An unpinned child may have no Published row at all, e.g. if it was soft-deleted before it was ever
+            # published. That's equivalent to a Published row with a None version, so treat it the same way.
+            # (RelatedObjectDoesNotExist is a subclass of AttributeError, so getattr() can provide a default.)
+            pointer = getattr(row.entity, "published" if published else "draft", None)
+            entity_version = pointer.version if pointer else None
         if entity_version is not None:  # As long as this hasn't been soft-deleted:
             entity_list.append(
                 ContainerEntityListEntry(
