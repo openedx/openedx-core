@@ -140,7 +140,7 @@ faulty evaluator cannot fail an enrollment or a publish.
 that no longer offers course run A, learners whose attempt through run A fulfills the Item keep it, and the Item
 stays fulfilled for them. The attempt keeps its link to the last option it was checked against, and continues to
 be synced against that option when its source reports a change. A learner who later stops passing run A still has
-the attempt stop fulfilling the Item. After that it cannot be restored, since the option is no longer offered.
+the attempt stop fulfilling the Item.
 
 The example below follows one learner's attempt through run A across three versions of an Item. It is the same
 row throughout. Only ``fulfills_item``, and the option it was last checked against, change. The last step shows a
@@ -230,6 +230,13 @@ names are indicative, not a specification.
 
     @receiver(COMPETENCY_STATUS_CHANGED)  # or whatever reports the change
     def on_competency_status_changed(user, tag, **kwargs):
+        """
+        Runs on any change, for better or worse. It does not decide anything itself.
+
+        ``sync_fulfillments`` asks ``evaluate`` for the current answer and pushes it into core either
+        way, setting ``fulfills_item`` if the learner now meets the option and clearing it if they no
+        longer do. Core only learns of a change, in either direction, when this runs.
+        """
         options = ...  # published CompetencyFulfillmentOptions for this tag
         sync_fulfillments(options, [user])
 
