@@ -177,10 +177,13 @@ class Asset(PublishableEntityMixin):
     responsibility of the caller (the contentstore shim in openedx-platform),
     not of this app.
 
-    Often ``legacy_flat_path`` and ``path`` are equal: files uploaded to the
-    legacy "Files" page only kept their flat name, so ``path`` is the flat name
-    too. They differ for files that were imported from a course export with a
-    real folder structure, where ``path`` is e.g. ``images/photo 1.jpg``.
+    Often ``legacy_flat_path`` and ``path`` are equal, e.g. ``photo.jpg``. They
+    differ for files that were in a folder when they were imported from a course
+    export (e.g. ``images/photo.jpg`` and ``images_photo.jpg``), and for
+    filenames with spaces or other characters that aren't allowed in an
+    ``AssetKey`` (e.g. ``photo 1.jpg`` and ``photo_1.jpg``). If the file's real
+    path isn't known, or isn't a valid ``path`` (e.g. because it's not Unicode
+    normalized), then ``path`` is the flat name too.
 
     Content created with the legacy contentstore can reference such an asset in
     several ways, including:
