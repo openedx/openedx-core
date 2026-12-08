@@ -27,7 +27,7 @@ digraph pathway_fulfillment_flow {
     }
 
     waiver [label="staff waiver", shape=ellipse];
-    rows [label="stored fulfillment rows", shape=cylinder, style=""];
+    rows [label="stored attempts", shape=cylinder, style=""];
     pages [label="learner pages\n(outline, dashboard)"];
     completion [label="evaluate_completion\n(records completion once)"];
 
