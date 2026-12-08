@@ -10,7 +10,7 @@ digraph pathway_fulfillment_example {
     // The grade record is green when the learner is passing, red when not, and grey when not enrolled.
 
     subgraph cluster_6 {
-        label=<7. Staff waive the Item for the learner. A second attempt is added.<BR ALIGN="LEFT"/><B>The Item is Passed ✅</B><BR ALIGN="LEFT"/>>;
+        label=<8. Staff waive the Item for the learner. A second attempt is added.<BR ALIGN="LEFT"/><B>The Item is Passed ✅</B><BR ALIGN="LEFT"/>>;
         labeljust=l; fontsize=11; style=dashed; color="#b3b3b3";
         item6 [label=<<B>PathwayItem</B>>];
         ver6_3 [label=<<B>v3</B>>];
@@ -35,7 +35,7 @@ digraph pathway_fulfillment_example {
     }
 
     subgraph cluster_5 {
-        label=<6. The learner passes run A again. No published option offers run A, so the attempt is not re-checked.<BR ALIGN="LEFT"/><B>The Item is In Progress ⏳</B><BR ALIGN="LEFT"/>>;
+        label=<7. The learner passes run A again. No published option offers run A, so the attempt is not re-checked.<BR ALIGN="LEFT"/><B>The Item is Not Started 🔴</B><BR ALIGN="LEFT"/>>;
         labeljust=l; fontsize=11; style=dashed; color="#b3b3b3";
         item5 [label=<<B>PathwayItem</B>>];
         ver5_3 [label=<<B>v3</B>>];
@@ -58,7 +58,7 @@ digraph pathway_fulfillment_example {
     }
 
     subgraph cluster_4 {
-        label=<5. The learner's grade in run A falls below passing.<BR ALIGN="LEFT"/><B>The Item is In Progress ⏳</B><BR ALIGN="LEFT"/>>;
+        label=<6. The learner's grade in run A falls below passing.<BR ALIGN="LEFT"/><B>The Item is Not Started 🔴</B><BR ALIGN="LEFT"/>>;
         labeljust=l; fontsize=11; style=dashed; color="#b3b3b3";
         item4 [label=<<B>PathwayItem</B>>];
         ver4_3 [label=<<B>v3</B>>];
@@ -81,7 +81,7 @@ digraph pathway_fulfillment_example {
     }
 
     subgraph cluster_3 {
-        label=<4. Item version 3 is published, offering only run B. The attempt is kept.<BR ALIGN="LEFT"/><B>The Item is Passed ✅</B><BR ALIGN="LEFT"/>>;
+        label=<5. Item version 3 is published, offering only run B. The attempt is kept.<BR ALIGN="LEFT"/><B>The Item is Passed ✅</B><BR ALIGN="LEFT"/>>;
         labeljust=l; fontsize=11; style=dashed; color="#b3b3b3";
         item3 [label=<<B>PathwayItem</B>>];
         ver3_3 [label=<<B>v3</B>>];
@@ -104,7 +104,7 @@ digraph pathway_fulfillment_example {
     }
 
     subgraph cluster_2 {
-        label=<3. Item version 2 is published, offering run A and run B. The same attempt now points at its run A option.<BR ALIGN="LEFT"/><B>The Item is Passed ✅</B><BR ALIGN="LEFT"/>>;
+        label=<4. Item version 2 is published, offering run A and run B. The same attempt now points at its run A option.<BR ALIGN="LEFT"/><B>The Item is Passed ✅</B><BR ALIGN="LEFT"/>>;
         labeljust=l; fontsize=11; style=dashed; color="#b3b3b3";
         item2 [label=<<B>PathwayItem</B>>];
         ver2_2 [label=<<B>v2</B>>];
@@ -127,7 +127,7 @@ digraph pathway_fulfillment_example {
     }
 
     subgraph cluster_1 {
-        label=<2. The learner passes run A, which the published Item version offers.<BR ALIGN="LEFT"/><B>The Item is Passed ✅</B><BR ALIGN="LEFT"/>>;
+        label=<3. The learner passes run A, which the published Item version offers.<BR ALIGN="LEFT"/><B>The Item is Passed ✅</B><BR ALIGN="LEFT"/>>;
         labeljust=l; fontsize=11; style=dashed; color="#b3b3b3";
         item1 [label=<<B>PathwayItem</B>>];
         ver1_1 [label=<<B>v1</B>>];
@@ -142,7 +142,7 @@ digraph pathway_fulfillment_example {
     }
 
     subgraph cluster_0 {
-        label=<1. The learner enrolls in run A, which the published Item version offers. An attempt is created.<BR ALIGN="LEFT"/><B>The Item is In Progress ⏳</B><BR ALIGN="LEFT"/>>;
+        label=<2. The learner enrolls in run A, which the published Item version offers. An attempt is created.<BR ALIGN="LEFT"/><B>The Item is In Progress ⏳</B><BR ALIGN="LEFT"/>>;
         labeljust=l; fontsize=11; style=dashed; color="#b3b3b3";
         item0 [label=<<B>PathwayItem</B>>];
         ver0_1 [label=<<B>v1</B>>];
@@ -154,5 +154,19 @@ digraph pathway_fulfillment_example {
         ver0_1 -> opt0_1 [label="offers"];
         row0 -> opt0_1 [label="fulfillment_option", constraint=false];
         opt0_1 -> grade0 [label="evaluate() reads", style=dotted, arrowhead=open];
+    }
+
+    subgraph cluster_start {
+        label=<1. The learner enrolls in the Pathway. They are not enrolled in run A, so there is no attempt.<BR ALIGN="LEFT"/><B>The Item is Not Started 🔴</B><BR ALIGN="LEFT"/>>;
+        labeljust=l; fontsize=11; style=dashed; color="#b3b3b3";
+        itemS [label=<<B>PathwayItem</B>>];
+        verS_1 [label=<<B>v1</B>>];
+        optS_1 [label=<<B>CourseRunFulfillmentOption</B><BR/>course_run: run A>];
+        rowS [shape=box, style="dashed", color="#b3b3b3", fontcolor="#4d4d4d", label="no PathwayItemAttempt"];
+        gradeS [shape=note, style="filled", fillcolor="#f2f2f2", label="Platform grade record\nlearner in run A: not enrolled"];
+        rowS -> itemS [style=invis];
+        itemS -> verS_1 [label="published"];
+        verS_1 -> optS_1 [label="offers"];
+        optS_1 -> gradeS [label="evaluate() reads", style=dotted, arrowhead=open];
     }
 }

@@ -118,6 +118,10 @@ derive the status they show a learner from these fields as they read them, takin
 | is anything else, or does not exist                                  | Not Started |
 +----------------------------------------------------------------------+-------------+
 
+An attempt that fulfills the Item counts whichever option it came through. Any other attempt counts only while the
+published Item version still offers its option, so a learner partway through a course run that has since been
+removed is shown as Not Started.
+
 The dates only ever inform display, and ``fulfills_item`` wins wherever they seem to disagree with it. The
 deadline is stored and the status derived, where the status could have been stored directly, because nothing
 happens at the moment a deadline passes: there is no event to react to.
