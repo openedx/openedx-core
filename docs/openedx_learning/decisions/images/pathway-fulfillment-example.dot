@@ -7,7 +7,6 @@ digraph pathway_fulfillment_example {
 
     // Each panel is one moment in time. Panels are declared last-first so that they render top to bottom.
     // Green attempts fulfill the Item, red ones do not. Dashed boxes belong to a superseded Item version.
-    // From step 4 on, version 1 is left out, and a dashed arrow to nothing stands in for it.
     // The grade record is blue when the learner is passing.
 
     subgraph cluster_6 {
@@ -24,13 +23,11 @@ digraph pathway_fulfillment_example {
         waiver6 -> item6 [label="pathway_item"];
         row6 -> item6 [label="pathway_item"];
         ver6_2 [label=<<B>v2</B>>, style="rounded,dashed"];
-        opt6_2 [label=<<B>CourseRunFulfillmentOption</B><BR/>course_run: run A>, style="rounded,dashed"];
-        ver6_1 [label="", shape=point, style=invis, width=0];
-        item6 -> ver6_2 [style=dashed];
-        ver6_2 -> opt6_2 [label="offers", style=dashed];
         opt6_2b [label=<<B>CourseRunFulfillmentOption</B><BR/>course_run: run B>, style="rounded,dashed"];
         ver6_2 -> opt6_2b [label="offers", style=dashed];
-        item6 -> ver6_1 [style=dashed];
+        opt6_2 [label=<<B>CourseRunFulfillmentOption</B><BR/>course_run: run A>, style="rounded,dashed"];
+        item6 -> ver6_2 [style=dashed];
+        ver6_2 -> opt6_2 [label="offers", style=dashed];
         row6 -> opt6_2 [label="fulfillment_option", constraint=false];
         opt6_2 -> grade6 [label="not read: run A\nis no longer offered", style=dotted, arrowhead=open];
     }
@@ -47,13 +44,11 @@ digraph pathway_fulfillment_example {
         grade5 [shape=note, style="filled", fillcolor="#d9e8f7", label="Platform grade record\nlearner in run A: 75%, passing"];
         row5 -> item5 [label="pathway_item"];
         ver5_2 [label=<<B>v2</B>>, style="rounded,dashed"];
-        opt5_2 [label=<<B>CourseRunFulfillmentOption</B><BR/>course_run: run A>, style="rounded,dashed"];
-        ver5_1 [label="", shape=point, style=invis, width=0];
-        item5 -> ver5_2 [style=dashed];
-        ver5_2 -> opt5_2 [label="offers", style=dashed];
         opt5_2b [label=<<B>CourseRunFulfillmentOption</B><BR/>course_run: run B>, style="rounded,dashed"];
         ver5_2 -> opt5_2b [label="offers", style=dashed];
-        item5 -> ver5_1 [style=dashed];
+        opt5_2 [label=<<B>CourseRunFulfillmentOption</B><BR/>course_run: run A>, style="rounded,dashed"];
+        item5 -> ver5_2 [style=dashed];
+        ver5_2 -> opt5_2 [label="offers", style=dashed];
         row5 -> opt5_2 [label="fulfillment_option", constraint=false];
         opt5_2 -> grade5 [label="not read: run A\nis no longer offered", style=dotted, arrowhead=open];
     }
@@ -70,13 +65,11 @@ digraph pathway_fulfillment_example {
         grade4 [shape=note, style="filled", fillcolor="#f2f2f2", label="Platform grade record\nlearner in run A: 55%, not passing"];
         row4 -> item4 [label="pathway_item"];
         ver4_2 [label=<<B>v2</B>>, style="rounded,dashed"];
-        opt4_2 [label=<<B>CourseRunFulfillmentOption</B><BR/>course_run: run A>, style="rounded,dashed"];
-        ver4_1 [label="", shape=point, style=invis, width=0];
-        item4 -> ver4_2 [style=dashed];
-        ver4_2 -> opt4_2 [label="offers", style=dashed];
         opt4_2b [label=<<B>CourseRunFulfillmentOption</B><BR/>course_run: run B>, style="rounded,dashed"];
         ver4_2 -> opt4_2b [label="offers", style=dashed];
-        item4 -> ver4_1 [style=dashed];
+        opt4_2 [label=<<B>CourseRunFulfillmentOption</B><BR/>course_run: run A>, style="rounded,dashed"];
+        item4 -> ver4_2 [style=dashed];
+        ver4_2 -> opt4_2 [label="offers", style=dashed];
         row4 -> opt4_2 [label="fulfillment_option", constraint=false];
         opt4_2 -> grade4 [label="evaluate() reads", style=dotted, arrowhead=open];
     }
@@ -93,13 +86,11 @@ digraph pathway_fulfillment_example {
         grade3 [shape=note, style="filled", fillcolor="#d9e8f7", label="Platform grade record\nlearner in run A: 82%, passing"];
         row3 -> item3 [label="pathway_item"];
         ver3_2 [label=<<B>v2</B>>, style="rounded,dashed"];
-        opt3_2 [label=<<B>CourseRunFulfillmentOption</B><BR/>course_run: run A>, style="rounded,dashed"];
-        ver3_1 [label="", shape=point, style=invis, width=0];
-        item3 -> ver3_2 [style=dashed];
-        ver3_2 -> opt3_2 [label="offers", style=dashed];
         opt3_2b [label=<<B>CourseRunFulfillmentOption</B><BR/>course_run: run B>, style="rounded,dashed"];
         ver3_2 -> opt3_2b [label="offers", style=dashed];
-        item3 -> ver3_1 [style=dashed];
+        opt3_2 [label=<<B>CourseRunFulfillmentOption</B><BR/>course_run: run A>, style="rounded,dashed"];
+        item3 -> ver3_2 [style=dashed];
+        ver3_2 -> opt3_2 [label="offers", style=dashed];
         row3 -> opt3_2 [label="fulfillment_option", constraint=false];
         opt3_2 -> grade3 [label="evaluate() reads", style=dotted, arrowhead=open];
     }
@@ -109,6 +100,8 @@ digraph pathway_fulfillment_example {
         labeljust=l; fontsize=11; style=dashed; color="#b3b3b3";
         item2 [label=<<B>PathwayItem</B>>];
         ver2_2 [label=<<B>v2</B>>];
+        opt2_2b [label=<<B>CourseRunFulfillmentOption</B><BR/>course_run: run B>];
+        ver2_2 -> opt2_2b [label="offers"];
         opt2_2 [label=<<B>CourseRunFulfillmentOption</B><BR/>course_run: run A>];
         ver2_1 [label=<<B>v1</B>>, style="rounded,dashed"];
         opt2_1 [label=<<B>CourseRunFulfillmentOption</B><BR/>course_run: run A>, style="rounded,dashed"];
@@ -117,8 +110,6 @@ digraph pathway_fulfillment_example {
         row2 -> item2 [label="pathway_item"];
         item2 -> ver2_2 [label="published"];
         ver2_2 -> opt2_2 [label="offers"];
-        opt2_2b [label=<<B>CourseRunFulfillmentOption</B><BR/>course_run: run B>];
-        ver2_2 -> opt2_2b [label="offers"];
         item2 -> ver2_1 [style=dashed];
         ver2_1 -> opt2_1 [label="offers", style=dashed];
         row2 -> opt2_2 [label="fulfillment_option", constraint=false];
