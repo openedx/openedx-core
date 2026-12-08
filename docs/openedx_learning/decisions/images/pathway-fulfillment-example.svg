@@ -13,43 +13,43 @@
 <title>cluster_6</title>
 <polygon fill="none" stroke="#b3b3b3" stroke-dasharray="5,2" points="8,-8 8,-208 1013.5,-208 1013.5,-8 8,-8"/>
 <text xml:space="preserve" text-anchor="start" x="16" y="-194.55" font-family="Helvetica,sans-Serif" font-size="11.00">7. Staff waive the Item for the learner. A second attempt is added.</text>
-<text xml:space="preserve" text-anchor="start" x="16" y="-183.55" font-family="Helvetica,sans-Serif" font-weight="bold" font-size="11.00">The Item is fulfilled.</text>
+<text xml:space="preserve" text-anchor="start" x="16" y="-183.55" font-family="Helvetica,sans-Serif" font-weight="bold" font-size="11.00">The Item is Passed ✅</text>
 </g>
 <g id="clust2" class="cluster">
 <title>cluster_5</title>
 <polygon fill="none" stroke="#b3b3b3" stroke-dasharray="5,2" points="11,-216 11,-406 1013.5,-406 1013.5,-216 11,-216"/>
 <text xml:space="preserve" text-anchor="start" x="19" y="-392.55" font-family="Helvetica,sans-Serif" font-size="11.00">6. The learner passes run A again. No published option offers run A, so the attempt is not re&#45;checked.</text>
-<text xml:space="preserve" text-anchor="start" x="19" y="-381.55" font-family="Helvetica,sans-Serif" font-weight="bold" font-size="11.00">The Item is not fulfilled.</text>
+<text xml:space="preserve" text-anchor="start" x="19" y="-381.55" font-family="Helvetica,sans-Serif" font-weight="bold" font-size="11.00">The Item is In Progress ⏳</text>
 </g>
 <g id="clust3" class="cluster">
 <title>cluster_4</title>
 <polygon fill="none" stroke="#b3b3b3" stroke-dasharray="5,2" points="11,-414 11,-604 1022.5,-604 1022.5,-414 11,-414"/>
 <text xml:space="preserve" text-anchor="start" x="19" y="-590.55" font-family="Helvetica,sans-Serif" font-size="11.00">5. The learner&#39;s grade in run A falls below passing.</text>
-<text xml:space="preserve" text-anchor="start" x="19" y="-579.55" font-family="Helvetica,sans-Serif" font-weight="bold" font-size="11.00">The Item is not fulfilled.</text>
+<text xml:space="preserve" text-anchor="start" x="19" y="-579.55" font-family="Helvetica,sans-Serif" font-weight="bold" font-size="11.00">The Item is In Progress ⏳</text>
 </g>
 <g id="clust4" class="cluster">
 <title>cluster_3</title>
 <polygon fill="none" stroke="#b3b3b3" stroke-dasharray="5,2" points="11,-612 11,-802 1013.5,-802 1013.5,-612 11,-612"/>
 <text xml:space="preserve" text-anchor="start" x="19" y="-788.55" font-family="Helvetica,sans-Serif" font-size="11.00">4. Item version 3 is published, offering only run B. The attempt is kept.</text>
-<text xml:space="preserve" text-anchor="start" x="19" y="-777.55" font-family="Helvetica,sans-Serif" font-weight="bold" font-size="11.00">The Item is fulfilled.</text>
+<text xml:space="preserve" text-anchor="start" x="19" y="-777.55" font-family="Helvetica,sans-Serif" font-weight="bold" font-size="11.00">The Item is Passed ✅</text>
 </g>
 <g id="clust5" class="cluster">
 <title>cluster_2</title>
 <polygon fill="none" stroke="#b3b3b3" stroke-dasharray="5,2" points="11,-810 11,-1000 1013.5,-1000 1013.5,-810 11,-810"/>
 <text xml:space="preserve" text-anchor="start" x="19" y="-986.55" font-family="Helvetica,sans-Serif" font-size="11.00">3. Item version 2 is published, offering run A and run B. The same attempt now points at its run A option.</text>
-<text xml:space="preserve" text-anchor="start" x="19" y="-975.55" font-family="Helvetica,sans-Serif" font-weight="bold" font-size="11.00">The Item is fulfilled.</text>
+<text xml:space="preserve" text-anchor="start" x="19" y="-975.55" font-family="Helvetica,sans-Serif" font-weight="bold" font-size="11.00">The Item is Passed ✅</text>
 </g>
 <g id="clust6" class="cluster">
 <title>cluster_1</title>
 <polygon fill="none" stroke="#b3b3b3" stroke-dasharray="5,2" points="11,-1008 11,-1117 1013.5,-1117 1013.5,-1008 11,-1008"/>
 <text xml:space="preserve" text-anchor="start" x="19" y="-1103.55" font-family="Helvetica,sans-Serif" font-size="11.00">2. The learner passes run A, which the published Item version offers.</text>
-<text xml:space="preserve" text-anchor="start" x="19" y="-1092.55" font-family="Helvetica,sans-Serif" font-weight="bold" font-size="11.00">The Item is fulfilled.</text>
+<text xml:space="preserve" text-anchor="start" x="19" y="-1092.55" font-family="Helvetica,sans-Serif" font-weight="bold" font-size="11.00">The Item is Passed ✅</text>
 </g>
 <g id="clust7" class="cluster">
 <title>cluster_0</title>
 <polygon fill="none" stroke="#b3b3b3" stroke-dasharray="5,2" points="11,-1125 11,-1234 1019.5,-1234 1019.5,-1125 11,-1125"/>
 <text xml:space="preserve" text-anchor="start" x="19" y="-1220.55" font-family="Helvetica,sans-Serif" font-size="11.00">1. The learner enrolls in run A, which the published Item version offers. An attempt is created.</text>
-<text xml:space="preserve" text-anchor="start" x="19" y="-1209.55" font-family="Helvetica,sans-Serif" font-weight="bold" font-size="11.00">The Item is not fulfilled.</text>
+<text xml:space="preserve" text-anchor="start" x="19" y="-1209.55" font-family="Helvetica,sans-Serif" font-weight="bold" font-size="11.00">The Item is In Progress ⏳</text>
 </g>
 <!-- item6 -->
 <g id="node1" class="node">
