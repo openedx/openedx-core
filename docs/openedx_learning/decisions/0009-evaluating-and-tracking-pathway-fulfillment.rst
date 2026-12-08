@@ -146,6 +146,16 @@ them. The row keeps its link to the last option it was checked against, and cont
 option when its source reports a change. A learner who later stops passing run A still has the fulfillment lapse.
 Once lapsed, it cannot return, since the option is no longer offered.
 
+The example below follows one learner's row for run A through three versions of an Item. The row is the same row
+throughout. Only its validity, and the option it was last checked against, change.
+
+.. Run `dot -Tsvg images/pathway-fulfillment-example.dot > images/pathway-fulfillment-example.svg` to regenerate the
+   diagram after making changes to `images/pathway-fulfillment-example.dot`.
+
+.. image:: images/pathway-fulfillment-example.svg
+   :alt: One learner's fulfillment row across three versions of an Item
+   :width: 70%
+
 Between syncs, stored rows are trusted. Nothing re-checks a row before using it. Staff cannot mark an evaluated
 row invalid by hand either. If a learner meets an option the author published, the Item is fulfilled, and the way
 to disagree with that is to change the option or the learner's grade. The cost of this trust is that a row can be

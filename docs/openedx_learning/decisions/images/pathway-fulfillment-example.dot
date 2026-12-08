@@ -1,0 +1,56 @@
+digraph pathway_fulfillment_example {
+    rankdir=LR;
+    fontname="Helvetica";
+    nodesep=0.25;
+    node [shape=box, style="rounded,filled", fillcolor=white, fontname="Helvetica", fontsize=11];
+    edge [fontname="Helvetica", fontsize=10];
+
+    // Each panel is one moment in time. Panels are declared last-first so that they render top to bottom.
+    // Green rows count towards the Item, red rows do not.
+
+    subgraph cluster_5 {
+        label="5. The learner passes run A again, but it is no longer offered";
+        labeljust=l; fontsize=11; style=dashed; color="#b3b3b3";
+        row5 [label="learner's row for run A\nnot valid", fillcolor="#f2d9d9"];
+        opt5 [label="Item version 4 (superseded)\noption: pass run A", style="rounded,dashed"];
+        new5 [label="Item version 5 (published)\noption: pass run B"];
+        row5 -> opt5 [label="last checked against"];
+        row5 -> new5 [style=invis];
+    }
+
+    subgraph cluster_4 {
+        label="4. The learner's grade in run A falls below passing";
+        labeljust=l; fontsize=11; style=dashed; color="#b3b3b3";
+        row4 [label="learner's row for run A\nnot valid", fillcolor="#f2d9d9"];
+        opt4 [label="Item version 4 (superseded)\noption: pass run A", style="rounded,dashed"];
+        new4 [label="Item version 5 (published)\noption: pass run B"];
+        row4 -> opt4 [label="last checked against"];
+        row4 -> new4 [style=invis];
+    }
+
+    subgraph cluster_3 {
+        label="3. Item version 5 is published, offering only run B";
+        labeljust=l; fontsize=11; style=dashed; color="#b3b3b3";
+        row3 [label="learner's row for run A\nvalid", fillcolor="#d9f2d9"];
+        opt3 [label="Item version 4 (superseded)\noption: pass run A", style="rounded,dashed"];
+        new3 [label="Item version 5 (published)\noption: pass run B"];
+        row3 -> opt3 [label="last checked against"];
+        row3 -> new3 [style=invis];
+    }
+
+    subgraph cluster_2 {
+        label="2. Item version 4 is published, still offering run A";
+        labeljust=l; fontsize=11; style=dashed; color="#b3b3b3";
+        row2 [label="learner's row for run A\nvalid", fillcolor="#d9f2d9"];
+        opt2 [label="Item version 4 (published)\noption: pass run A"];
+        row2 -> opt2 [label="last checked against"];
+    }
+
+    subgraph cluster_1 {
+        label="1. The learner passes run A, which Item version 3 offers";
+        labeljust=l; fontsize=11; style=dashed; color="#b3b3b3";
+        row1 [label="learner's row for run A\nvalid", fillcolor="#d9f2d9"];
+        opt1 [label="Item version 3 (published)\noption: pass run A"];
+        row1 -> opt1 [label="last checked against"];
+    }
+}
