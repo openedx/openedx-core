@@ -76,7 +76,11 @@ What is stored
 
 A ``PathwayItemAttempt`` row, in ``openedx_learning``, records one way in which a learner has gone about
 fulfilling a Pathway Item. A learner may have several attempts at the same Item, for example one for each course
-run they have taken. The Item is fulfilled for them when at least one of those attempts has ``fulfills_item`` set.
+run they have taken.
+
+The field that matters most on an attempt is ``fulfills_item``, a boolean. An Item is fulfilled for a learner when
+at least one of their attempts at it has ``fulfills_item`` set to true. Pathway completion reads that field and
+nothing else from an attempt.
 
 .. Run `dot -Tsvg images/pathway-fulfillment-models.dot > images/pathway-fulfillment-models.svg` to regenerate the
    diagram after making changes to `images/pathway-fulfillment-models.dot`.
@@ -84,9 +88,6 @@ run they have taken. The Item is fulfilled for them when at least one of those a
 .. image:: images/pathway-fulfillment-models.svg
    :alt: The attempt models and what they refer to
    :width: 100%
-
-``fulfills_item`` is the one field that everything else depends on. Pathway completion reads it and nothing else
-from an attempt.
 
 An attempt belongs to the Item, not to a version of the Item or of the Pathway. Authors can publish new versions
 of either and a learner's attempts carry across.
