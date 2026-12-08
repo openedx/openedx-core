@@ -15,7 +15,7 @@ digraph pathway_fulfillment_example {
         item6 [label=<<B>PathwayItem</B>>];
         ver6_5 [label=<<B>v5</B>>];
         opt6_5 [label=<<B>CourseRunFulfillmentOption</B><BR/>course_run: run B>];
-        item6 -> ver6_5 [label="published version"];
+        item6 -> ver6_5 [label="published"];
         ver6_5 -> opt6_5 [label="offers"];
         waiver6 [shape=plain, label=<<TABLE BORDER="1" CELLBORDER="0" CELLSPACING="0" CELLPADDING="4" BGCOLOR="#d9f2d9"><TR><TD><B>PathwayItemFulfillment</B><BR/>valid: True</TD></TR><TR><TD><TABLE BORDER="1" CELLBORDER="0" CELLSPACING="0" CELLPADDING="3" BGCOLOR="white"><TR><TD><B>ManualPathwayItemFulfillment</B><BR/>reason: transfer credit</TD></TR></TABLE></TD></TR></TABLE>>];
         row6 [shape=plain, label=<<TABLE BORDER="1" CELLBORDER="0" CELLSPACING="0" CELLPADDING="4" BGCOLOR="#f2d9d9"><TR><TD><B>PathwayItemFulfillment</B><BR/>fulfilled_by: run A<BR/>valid: False</TD></TR><TR><TD><TABLE BORDER="1" CELLBORDER="0" CELLSPACING="0" CELLPADDING="3" BGCOLOR="white"><TR><TD><B>CourseRunPathwayItemFulfillment</B><BR/>percent_grade: 55%</TD></TR></TABLE></TD></TR></TABLE>>];
@@ -24,8 +24,12 @@ digraph pathway_fulfillment_example {
         row6 -> item6 [label="pathway_item"];
         ver6_4 [label=<<B>v4</B>>, style="rounded,dashed"];
         opt6_4 [label=<<B>CourseRunFulfillmentOption</B><BR/>course_run: run A>, style="rounded,dashed"];
-        item6 -> ver6_4 [label="old version", style=dashed];
+        ver6_3 [label=<<B>v3</B>>, style="rounded,dashed"];
+        opt6_3 [label=<<B>CourseRunFulfillmentOption</B><BR/>course_run: run A>, style="rounded,dashed"];
+        item6 -> ver6_4 [style=dashed];
         ver6_4 -> opt6_4 [label="offers", style=dashed];
+        item6 -> ver6_3 [style=dashed];
+        ver6_3 -> opt6_3 [label="offers", style=dashed];
         row6 -> opt6_4 [label="fulfillment_option", constraint=false];
         opt6_4 -> grade6 [label="not read: run A\nis no longer offered", style=dotted, arrowhead=open];
     }
@@ -36,15 +40,19 @@ digraph pathway_fulfillment_example {
         item5 [label=<<B>PathwayItem</B>>];
         ver5_5 [label=<<B>v5</B>>];
         opt5_5 [label=<<B>CourseRunFulfillmentOption</B><BR/>course_run: run B>];
-        item5 -> ver5_5 [label="published version"];
+        item5 -> ver5_5 [label="published"];
         ver5_5 -> opt5_5 [label="offers"];
         row5 [shape=plain, label=<<TABLE BORDER="1" CELLBORDER="0" CELLSPACING="0" CELLPADDING="4" BGCOLOR="#f2d9d9"><TR><TD><B>PathwayItemFulfillment</B><BR/>fulfilled_by: run A<BR/>valid: False</TD></TR><TR><TD><TABLE BORDER="1" CELLBORDER="0" CELLSPACING="0" CELLPADDING="3" BGCOLOR="white"><TR><TD><B>CourseRunPathwayItemFulfillment</B><BR/>percent_grade: 55%</TD></TR></TABLE></TD></TR></TABLE>>];
         grade5 [shape=note, style="filled", fillcolor="#d9e8f7", label="Platform grade record\nlearner in run A: 75%, passing"];
         row5 -> item5 [label="pathway_item"];
         ver5_4 [label=<<B>v4</B>>, style="rounded,dashed"];
         opt5_4 [label=<<B>CourseRunFulfillmentOption</B><BR/>course_run: run A>, style="rounded,dashed"];
-        item5 -> ver5_4 [label="old version", style=dashed];
+        ver5_3 [label=<<B>v3</B>>, style="rounded,dashed"];
+        opt5_3 [label=<<B>CourseRunFulfillmentOption</B><BR/>course_run: run A>, style="rounded,dashed"];
+        item5 -> ver5_4 [style=dashed];
         ver5_4 -> opt5_4 [label="offers", style=dashed];
+        item5 -> ver5_3 [style=dashed];
+        ver5_3 -> opt5_3 [label="offers", style=dashed];
         row5 -> opt5_4 [label="fulfillment_option", constraint=false];
         opt5_4 -> grade5 [label="not read: run A\nis no longer offered", style=dotted, arrowhead=open];
     }
@@ -55,15 +63,19 @@ digraph pathway_fulfillment_example {
         item4 [label=<<B>PathwayItem</B>>];
         ver4_5 [label=<<B>v5</B>>];
         opt4_5 [label=<<B>CourseRunFulfillmentOption</B><BR/>course_run: run B>];
-        item4 -> ver4_5 [label="published version"];
+        item4 -> ver4_5 [label="published"];
         ver4_5 -> opt4_5 [label="offers"];
         row4 [shape=plain, label=<<TABLE BORDER="1" CELLBORDER="0" CELLSPACING="0" CELLPADDING="4" BGCOLOR="#f2d9d9"><TR><TD><B>PathwayItemFulfillment</B><BR/>fulfilled_by: run A<BR/>valid: False</TD></TR><TR><TD><TABLE BORDER="1" CELLBORDER="0" CELLSPACING="0" CELLPADDING="3" BGCOLOR="white"><TR><TD><B>CourseRunPathwayItemFulfillment</B><BR/>percent_grade: 55%</TD></TR></TABLE></TD></TR></TABLE>>];
         grade4 [shape=note, style="filled", fillcolor="#f2f2f2", label="Platform grade record\nlearner in run A: 55%, not passing"];
         row4 -> item4 [label="pathway_item"];
         ver4_4 [label=<<B>v4</B>>, style="rounded,dashed"];
         opt4_4 [label=<<B>CourseRunFulfillmentOption</B><BR/>course_run: run A>, style="rounded,dashed"];
-        item4 -> ver4_4 [label="old version", style=dashed];
+        ver4_3 [label=<<B>v3</B>>, style="rounded,dashed"];
+        opt4_3 [label=<<B>CourseRunFulfillmentOption</B><BR/>course_run: run A>, style="rounded,dashed"];
+        item4 -> ver4_4 [style=dashed];
         ver4_4 -> opt4_4 [label="offers", style=dashed];
+        item4 -> ver4_3 [style=dashed];
+        ver4_3 -> opt4_3 [label="offers", style=dashed];
         row4 -> opt4_4 [label="fulfillment_option", constraint=false];
         opt4_4 -> grade4 [label="evaluator reads", style=dotted, arrowhead=open];
     }
@@ -74,15 +86,19 @@ digraph pathway_fulfillment_example {
         item3 [label=<<B>PathwayItem</B>>];
         ver3_5 [label=<<B>v5</B>>];
         opt3_5 [label=<<B>CourseRunFulfillmentOption</B><BR/>course_run: run B>];
-        item3 -> ver3_5 [label="published version"];
+        item3 -> ver3_5 [label="published"];
         ver3_5 -> opt3_5 [label="offers"];
         row3 [shape=plain, label=<<TABLE BORDER="1" CELLBORDER="0" CELLSPACING="0" CELLPADDING="4" BGCOLOR="#d9f2d9"><TR><TD><B>PathwayItemFulfillment</B><BR/>fulfilled_by: run A<BR/>valid: True</TD></TR><TR><TD><TABLE BORDER="1" CELLBORDER="0" CELLSPACING="0" CELLPADDING="3" BGCOLOR="white"><TR><TD><B>CourseRunPathwayItemFulfillment</B><BR/>percent_grade: 82%</TD></TR></TABLE></TD></TR></TABLE>>];
         grade3 [shape=note, style="filled", fillcolor="#d9e8f7", label="Platform grade record\nlearner in run A: 82%, passing"];
         row3 -> item3 [label="pathway_item"];
         ver3_4 [label=<<B>v4</B>>, style="rounded,dashed"];
         opt3_4 [label=<<B>CourseRunFulfillmentOption</B><BR/>course_run: run A>, style="rounded,dashed"];
-        item3 -> ver3_4 [label="old version", style=dashed];
+        ver3_3 [label=<<B>v3</B>>, style="rounded,dashed"];
+        opt3_3 [label=<<B>CourseRunFulfillmentOption</B><BR/>course_run: run A>, style="rounded,dashed"];
+        item3 -> ver3_4 [style=dashed];
         ver3_4 -> opt3_4 [label="offers", style=dashed];
+        item3 -> ver3_3 [style=dashed];
+        ver3_3 -> opt3_3 [label="offers", style=dashed];
         row3 -> opt3_4 [label="fulfillment_option", constraint=false];
         opt3_4 -> grade3 [label="evaluator reads", style=dotted, arrowhead=open];
     }
@@ -93,11 +109,15 @@ digraph pathway_fulfillment_example {
         item2 [label=<<B>PathwayItem</B>>];
         ver2_4 [label=<<B>v4</B>>];
         opt2_4 [label=<<B>CourseRunFulfillmentOption</B><BR/>course_run: run A>];
+        ver2_3 [label=<<B>v3</B>>, style="rounded,dashed"];
+        opt2_3 [label=<<B>CourseRunFulfillmentOption</B><BR/>course_run: run A>, style="rounded,dashed"];
         row2 [shape=plain, label=<<TABLE BORDER="1" CELLBORDER="0" CELLSPACING="0" CELLPADDING="4" BGCOLOR="#d9f2d9"><TR><TD><B>PathwayItemFulfillment</B><BR/>fulfilled_by: run A<BR/>valid: True</TD></TR><TR><TD><TABLE BORDER="1" CELLBORDER="0" CELLSPACING="0" CELLPADDING="3" BGCOLOR="white"><TR><TD><B>CourseRunPathwayItemFulfillment</B><BR/>percent_grade: 82%</TD></TR></TABLE></TD></TR></TABLE>>];
         grade2 [shape=note, style="filled", fillcolor="#d9e8f7", label="Platform grade record\nlearner in run A: 82%, passing"];
         row2 -> item2 [label="pathway_item"];
-        item2 -> ver2_4 [label="published version"];
+        item2 -> ver2_4 [label="published"];
         ver2_4 -> opt2_4 [label="offers"];
+        item2 -> ver2_3 [style=dashed];
+        ver2_3 -> opt2_3 [label="offers", style=dashed];
         row2 -> opt2_4 [label="fulfillment_option", constraint=false];
         opt2_4 -> grade2 [label="evaluator reads", style=dotted, arrowhead=open];
     }
@@ -111,7 +131,7 @@ digraph pathway_fulfillment_example {
         row1 [shape=plain, label=<<TABLE BORDER="1" CELLBORDER="0" CELLSPACING="0" CELLPADDING="4" BGCOLOR="#d9f2d9"><TR><TD><B>PathwayItemFulfillment</B><BR/>fulfilled_by: run A<BR/>valid: True</TD></TR><TR><TD><TABLE BORDER="1" CELLBORDER="0" CELLSPACING="0" CELLPADDING="3" BGCOLOR="white"><TR><TD><B>CourseRunPathwayItemFulfillment</B><BR/>percent_grade: 82%</TD></TR></TABLE></TD></TR></TABLE>>];
         grade1 [shape=note, style="filled", fillcolor="#d9e8f7", label="Platform grade record\nlearner in run A: 82%, passing"];
         row1 -> item1 [label="pathway_item"];
-        item1 -> ver1_3 [label="published version"];
+        item1 -> ver1_3 [label="published"];
         ver1_3 -> opt1_3 [label="offers"];
         row1 -> opt1_3 [label="fulfillment_option", constraint=false];
         opt1_3 -> grade1 [label="evaluator reads", style=dotted, arrowhead=open];
