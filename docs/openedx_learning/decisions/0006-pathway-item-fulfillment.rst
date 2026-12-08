@@ -6,7 +6,7 @@
 Status
 ------
 
-Draft
+Superseded by :ref:`openedx-learning-adr-0009`.
 
 Context
 -------
