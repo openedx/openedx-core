@@ -516,7 +516,8 @@ def publish_entities(
     use the more low-level ``publish_from_drafts()`` API method.
 
     Raises ``ValidationError`` if any of the entities belong to a different
-    learning package.
+    learning package. Entity IDs that have no ``Draft`` at all (no versions
+    yet, or no such entity) are ignored.
     """
     # Unlike get_all_drafts(), this includes Drafts with a NULL version (soft
     # deletes), which is what lets us publish deletions. Order by primary key
