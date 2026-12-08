@@ -107,11 +107,11 @@ by the ``FulfillmentOption`` sub-type, and ``created`` is when the row was writt
 work is recorded later, which is common: a learner who passed a course last year and enrolls in a Pathway today
 gets an attempt created today with last year's ``fulfilled_on``.
 
-A sub-type that wants to keep more detail defines a model extending ``PathwayItemAttempt``. The course run
-sub-type keeps the learner's percent and letter grade this way, in ``CourseRunPathwayItemAttempt``. Core only ever
-reads the base row, so it does not need to know which extensions exist. If a plugin is uninstalled, its base rows
-stay, still labelled with their ``fulfillment_type_code`` and still counting. They simply cannot be re-checked
-until the plugin returns.
+A sub-type that needs to keep more detail defines a model extending ``PathwayItemAttempt``. Waivers, described below, do
+this. The course run sub-type does not: everything it could add, such as the learner's grade, is already held by the
+platform and would only go out of date here. Core only ever reads the base row, so it does not need to know which
+extensions exist. If a plugin is uninstalled, its base rows stay, still labelled with their ``fulfillment_type_code``
+and still counting. They simply cannot be re-checked until the plugin returns.
 
 How attempts are kept current
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
