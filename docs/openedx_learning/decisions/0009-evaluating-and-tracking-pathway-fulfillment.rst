@@ -39,6 +39,8 @@ the block to recompute and report again.
 * Work done before enrolling in the Pathway counts.
 * Published changes to a Pathway or its Items reach learners who are already enrolled.
 * If a learner stops passing a course, the Items it fulfilled return to unfulfilled.
+* If an author removes a fulfillment option from an Item, learners who had already fulfilled the Item through that
+  option keep it, until they stop meeting the removed option. Learners who had not yet met it can no longer use it.
 * Pathway completion is permanent. Once recorded, it is not undone by later changes to grades or to the Pathway, only by
   deliberate staff intervention.
 * Learners see more than fulfilled or not. For a course in a Pathway, the learner dashboard shows one of Not Started,
