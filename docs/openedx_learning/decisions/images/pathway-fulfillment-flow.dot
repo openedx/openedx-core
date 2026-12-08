@@ -13,7 +13,7 @@ digraph pathway_fulfillment_flow {
         event [label="event from the source\n(e.g. course passing status)", shape=ellipse];
         enroll [label="Pathway enrollment", shape=ellipse];
         publish [label="Item version published", shape=ellipse];
-        reevaluate [label="staff re-evaluate", shape=ellipse];
+        reevaluate [label="staff sync action", shape=ellipse];
     }
 
     subgraph cluster_sync {
@@ -22,14 +22,14 @@ digraph pathway_fulfillment_flow {
         fontcolor="#4d4d4d";
         style=dashed;
         color="#b3b3b3";
-        sync [label="sync_fulfillments"];
-        evaluator [label="evaluator for the\noption type"];
+        sync [label="sync_item_fulfillments"];
+        evaluator [label="FulfillmentOption\n.evaluate()"];
     }
 
     waiver [label="staff waiver", shape=ellipse];
     rows [label="stored attempts", shape=cylinder, style=""];
     pages [label="learner pages\n(outline, dashboard)"];
-    completion [label="evaluate_completion\n(records completion once)"];
+    completion [label="sync_pathway_completion\n(records completion once)"];
 
     event -> sync;
     enroll -> sync;
