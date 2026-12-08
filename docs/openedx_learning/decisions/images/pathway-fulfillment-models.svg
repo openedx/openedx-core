@@ -43,13 +43,13 @@
 <!-- fulfillment -->
 <g id="node4" class="node">
 <title>fulfillment</title>
-<path fill="none" stroke="black" d="M339,-116.5C339,-116.5 246.5,-116.5 246.5,-116.5 240.5,-116.5 234.5,-110.5 234.5,-104.5 234.5,-104.5 234.5,-35.5 234.5,-35.5 234.5,-29.5 240.5,-23.5 246.5,-23.5 246.5,-23.5 339,-23.5 339,-23.5 345,-23.5 351,-29.5 351,-35.5 351,-35.5 351,-104.5 351,-104.5 351,-110.5 345,-116.5 339,-116.5"/>
-<text xml:space="preserve" text-anchor="middle" x="292.75" y="-102.05" font-family="Helvetica,sans-Serif" font-size="11.00">PathwayItemAttempt</text>
-<text xml:space="preserve" text-anchor="middle" x="292.75" y="-77.05" font-family="Helvetica,sans-Serif" font-size="11.00">fulfillment_type_code</text>
-<text xml:space="preserve" text-anchor="middle" x="292.75" y="-65.05" font-family="Helvetica,sans-Serif" font-size="11.00">fulfillment_source</text>
-<text xml:space="preserve" text-anchor="middle" x="292.75" y="-53.05" font-family="Helvetica,sans-Serif" font-size="11.00">fulfills_item</text>
-<text xml:space="preserve" text-anchor="middle" x="292.75" y="-41.05" font-family="Helvetica,sans-Serif" font-size="11.00">fulfilled_on</text>
-<text xml:space="preserve" text-anchor="middle" x="292.75" y="-29.05" font-family="Helvetica,sans-Serif" font-size="11.00">created</text>
+<path fill="none" stroke="black" d="M339,-112.5C339,-112.5 246.5,-112.5 246.5,-112.5 240.5,-112.5 234.5,-106.5 234.5,-100.5 234.5,-100.5 234.5,-39.5 234.5,-39.5 234.5,-33.5 240.5,-27.5 246.5,-27.5 246.5,-27.5 339,-27.5 339,-27.5 345,-27.5 351,-33.5 351,-39.5 351,-39.5 351,-100.5 351,-100.5 351,-106.5 345,-112.5 339,-112.5"/>
+<text xml:space="preserve" text-anchor="start" x="242.5" y="-99.05" font-family="Helvetica,sans-Serif" font-size="11.00">PathwayItemAttempt</text>
+<text xml:space="preserve" text-anchor="start" x="247.38" y="-77.05" font-family="Helvetica,sans-Serif" font-weight="bold" font-size="11.00">fulfills_item: bool</text>
+<text xml:space="preserve" text-anchor="start" x="242.5" y="-66.05" font-family="Helvetica,sans-Serif" font-size="11.00">fulfillment_type_code</text>
+<text xml:space="preserve" text-anchor="start" x="251.12" y="-55.05" font-family="Helvetica,sans-Serif" font-size="11.00">fulfillment_source</text>
+<text xml:space="preserve" text-anchor="start" x="267.25" y="-44.05" font-family="Helvetica,sans-Serif" font-size="11.00">fulfilled_on</text>
+<text xml:space="preserve" text-anchor="start" x="274.75" y="-33.05" font-family="Helvetica,sans-Serif" font-size="11.00">created</text>
 </g>
 <!-- fulfillment&#45;&gt;user -->
 <g id="edge1" class="edge">

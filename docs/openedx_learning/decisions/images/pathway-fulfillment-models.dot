@@ -8,7 +8,7 @@ digraph pathway_fulfillment_models {
     item [label="Pathway Item"];
     option [label="Fulfillment option\n(on an Item version)"];
 
-    fulfillment [label="PathwayItemAttempt\n\nfulfillment_type_code\nfulfillment_source\nfulfills_item\nfulfilled_on\ncreated"];
+    fulfillment [label=<PathwayItemAttempt<BR/><BR/><B>fulfills_item: bool</B><BR/>fulfillment_type_code<BR/>fulfillment_source<BR/>fulfilled_on<BR/>created>];
 
     subgraph cluster_extensions {
         label="optional detail, for types that need it";
