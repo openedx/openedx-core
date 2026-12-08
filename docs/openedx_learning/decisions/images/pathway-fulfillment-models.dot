@@ -1,0 +1,32 @@
+digraph pathway_fulfillment_models {
+    rankdir=LR;
+    fontname="Helvetica";
+    node [shape=box, style=rounded, fontname="Helvetica", fontsize=11];
+    edge [fontname="Helvetica", fontsize=10];
+
+    user [label="User"];
+    item [label="Pathway Item"];
+    option [label="Fulfillment option\n(on an Item version)"];
+
+    fulfillment [label="PathwayItemFulfillment\n\ntype_code\nfulfilled_by_key_string\nfulfilled_at\ncreated\nvalid"];
+
+    subgraph cluster_extensions {
+        label="optional detail, one model per type";
+        fontsize=10;
+        fontcolor="#4d4d4d";
+        style=dashed;
+        color="#b3b3b3";
+        course_run [label="CourseRunPathwayItemFulfillment\n\npercent_grade\nletter_grade"];
+        manual [label="ManualPathwayItemFulfillment\n\ncreated_by\nreason"];
+        plugin [label="defined by a plugin", style="rounded,dashed"];
+    }
+
+    fulfillment -> user [label="learner"];
+    fulfillment -> item [label="fulfills"];
+    fulfillment -> option [label="by meeting\n(empty for a waiver)", style=dashed];
+    item -> option [label="offers"];
+
+    course_run -> fulfillment [label="extends", arrowhead=onormal];
+    manual -> fulfillment [label="extends", arrowhead=onormal];
+    plugin -> fulfillment [label="extends", arrowhead=onormal, style=dashed];
+}

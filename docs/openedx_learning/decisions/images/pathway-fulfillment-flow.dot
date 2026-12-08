@@ -1,0 +1,45 @@
+digraph pathway_fulfillment_flow {
+    rankdir=LR;
+    fontname="Helvetica";
+    node [shape=box, style=rounded, fontname="Helvetica", fontsize=11];
+    edge [fontname="Helvetica", fontsize=10];
+
+    subgraph cluster_triggers {
+        label="something may have changed";
+        fontsize=10;
+        fontcolor="#4d4d4d";
+        style=dashed;
+        color="#b3b3b3";
+        event [label="event from the source\n(e.g. course passing status)", shape=ellipse];
+        enroll [label="Pathway enrollment", shape=ellipse];
+        publish [label="Item version published", shape=ellipse];
+        reevaluate [label="staff re-evaluate", shape=ellipse];
+    }
+
+    subgraph cluster_sync {
+        label="the only place plugin code runs";
+        fontsize=10;
+        fontcolor="#4d4d4d";
+        style=dashed;
+        color="#b3b3b3";
+        sync [label="sync_fulfillments"];
+        evaluator [label="evaluator for the\noption type"];
+    }
+
+    waiver [label="staff waiver", shape=ellipse];
+    rows [label="stored fulfillment rows", shape=cylinder, style=""];
+    pages [label="learner pages\n(outline, dashboard)"];
+    completion [label="evaluate_completion\n(records completion once)"];
+
+    event -> sync;
+    enroll -> sync;
+    publish -> sync;
+    reevaluate -> sync;
+
+    sync -> evaluator [label="who meets\nthis option?", dir=both];
+    sync -> rows [label="writes"];
+    waiver -> rows [label="writes"];
+
+    rows -> pages [label="read"];
+    rows -> completion [label="read"];
+}
