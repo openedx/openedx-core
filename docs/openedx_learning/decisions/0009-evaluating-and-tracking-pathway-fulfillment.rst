@@ -166,9 +166,9 @@ runs it does: a learner who stops passing has the Item return to unfulfilled, an
 ``sync_item_fulfillments`` is called whenever fulfillment may have changed:
 
 * **An event from the sub-type's source.** For course runs, the platform handles
-  ``COURSE_PASSING_STATUS_UPDATED`` and syncs that learner against that course run. The handler does not interpret
-  the event. It treats it only as a prompt to sync. Passing, lapsing and repeated events therefore all take the
-  same path, and a missed event is corrected by the next one.
+  ``COURSE_PASSING_STATUS_UPDATED`` and course enrollment, and syncs that learner against that course run. The
+  handler does not interpret the event. It treats it only as a prompt to sync. Enrolling, passing, lapsing and
+  repeated events therefore all take the same path, and a missed event is corrected by the next one.
 * **Pathway enrollment.** The Pathway's published options are synced for the new learner. This is how earlier work
   comes to count.
 * **Publishing an Item version.** Its options are synced for every learner enrolled in the Pathway.

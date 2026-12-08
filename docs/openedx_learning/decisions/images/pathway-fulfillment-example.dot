@@ -7,148 +7,151 @@ digraph pathway_fulfillment_example {
 
     // Each panel is one moment in time. Panels are declared last-first so that they render top to bottom.
     // Green attempts fulfill the Item, red ones do not. Dashed boxes belong to a superseded Item version.
+    // From step 4 on, version 1 is left out, and a dashed arrow to nothing stands in for it.
     // The grade record is blue when the learner is passing.
 
     subgraph cluster_6 {
         label=<7. Staff waive the Item for the learner. A second attempt is added.<BR ALIGN="LEFT"/><B>The Item is fulfilled.</B><BR ALIGN="LEFT"/>>;
         labeljust=l; fontsize=11; style=dashed; color="#b3b3b3";
         item6 [label=<<B>PathwayItem</B>>];
-        ver6_5 [label=<<B>v5</B>>];
-        opt6_5 [label=<<B>CourseRunFulfillmentOption</B><BR/>course_run: run B>];
-        item6 -> ver6_5 [label="published"];
-        ver6_5 -> opt6_5 [label="offers"];
+        ver6_3 [label=<<B>v3</B>>];
+        opt6_3 [label=<<B>CourseRunFulfillmentOption</B><BR/>course_run: run B>];
+        item6 -> ver6_3 [label="published"];
+        ver6_3 -> opt6_3 [label="offers"];
         waiver6 [shape=plain, label=<<TABLE BORDER="1" CELLBORDER="0" CELLSPACING="0" CELLPADDING="4" BGCOLOR="#d9f2d9"><TR><TD><B>PathwayItemAttempt</B><BR/>fulfills_item: True<BR/>fulfillment_source: waiver</TD></TR><TR><TD><TABLE BORDER="1" CELLBORDER="0" CELLSPACING="0" CELLPADDING="3" BGCOLOR="white"><TR><TD><B>PathwayItemWaiver</B><BR/>reason: &quot;transfer credit&quot;<BR/>created_by: admin0</TD></TR></TABLE></TD></TR></TABLE>>];
         row6 [shape=plain, label=<<TABLE BORDER="1" CELLBORDER="0" CELLSPACING="0" CELLPADDING="4" BGCOLOR="#f2d9d9"><TR><TD><B>PathwayItemAttempt</B><BR/>fulfills_item: False<BR/>fulfillment_source: run A</TD></TR></TABLE>>];
         grade6 [shape=note, style="filled", fillcolor="#d9e8f7", label="Platform grade record\nlearner in run A: 75%, passing"];
         waiver6 -> item6 [label="pathway_item"];
         row6 -> item6 [label="pathway_item"];
-        ver6_4 [label=<<B>v4</B>>, style="rounded,dashed"];
-        opt6_4 [label=<<B>CourseRunFulfillmentOption</B><BR/>course_run: run A>, style="rounded,dashed"];
-        ver6_3 [label=<<B>v3</B>>, style="rounded,dashed"];
-        opt6_3 [label=<<B>CourseRunFulfillmentOption</B><BR/>course_run: run A>, style="rounded,dashed"];
-        item6 -> ver6_4 [style=dashed];
-        ver6_4 -> opt6_4 [label="offers", style=dashed];
-        item6 -> ver6_3 [style=dashed];
-        ver6_3 -> opt6_3 [label="offers", style=dashed];
-        row6 -> opt6_4 [label="fulfillment_option", constraint=false];
-        opt6_4 -> grade6 [label="not read: run A\nis no longer offered", style=dotted, arrowhead=open];
+        ver6_2 [label=<<B>v2</B>>, style="rounded,dashed"];
+        opt6_2 [label=<<B>CourseRunFulfillmentOption</B><BR/>course_run: run A>, style="rounded,dashed"];
+        ver6_1 [label="", shape=point, style=invis, width=0];
+        item6 -> ver6_2 [style=dashed];
+        ver6_2 -> opt6_2 [label="offers", style=dashed];
+        opt6_2b [label=<<B>CourseRunFulfillmentOption</B><BR/>course_run: run B>, style="rounded,dashed"];
+        ver6_2 -> opt6_2b [label="offers", style=dashed];
+        item6 -> ver6_1 [style=dashed];
+        row6 -> opt6_2 [label="fulfillment_option", constraint=false];
+        opt6_2 -> grade6 [label="not read: run A\nis no longer offered", style=dotted, arrowhead=open];
     }
 
     subgraph cluster_5 {
         label=<6. The learner passes run A again. No published option offers run A, so the attempt is not re-checked.<BR ALIGN="LEFT"/><B>The Item is not fulfilled.</B><BR ALIGN="LEFT"/>>;
         labeljust=l; fontsize=11; style=dashed; color="#b3b3b3";
         item5 [label=<<B>PathwayItem</B>>];
-        ver5_5 [label=<<B>v5</B>>];
-        opt5_5 [label=<<B>CourseRunFulfillmentOption</B><BR/>course_run: run B>];
-        item5 -> ver5_5 [label="published"];
-        ver5_5 -> opt5_5 [label="offers"];
+        ver5_3 [label=<<B>v3</B>>];
+        opt5_3 [label=<<B>CourseRunFulfillmentOption</B><BR/>course_run: run B>];
+        item5 -> ver5_3 [label="published"];
+        ver5_3 -> opt5_3 [label="offers"];
         row5 [shape=plain, label=<<TABLE BORDER="1" CELLBORDER="0" CELLSPACING="0" CELLPADDING="4" BGCOLOR="#f2d9d9"><TR><TD><B>PathwayItemAttempt</B><BR/>fulfills_item: False<BR/>fulfillment_source: run A</TD></TR></TABLE>>];
         grade5 [shape=note, style="filled", fillcolor="#d9e8f7", label="Platform grade record\nlearner in run A: 75%, passing"];
         row5 -> item5 [label="pathway_item"];
-        ver5_4 [label=<<B>v4</B>>, style="rounded,dashed"];
-        opt5_4 [label=<<B>CourseRunFulfillmentOption</B><BR/>course_run: run A>, style="rounded,dashed"];
-        ver5_3 [label=<<B>v3</B>>, style="rounded,dashed"];
-        opt5_3 [label=<<B>CourseRunFulfillmentOption</B><BR/>course_run: run A>, style="rounded,dashed"];
-        item5 -> ver5_4 [style=dashed];
-        ver5_4 -> opt5_4 [label="offers", style=dashed];
-        item5 -> ver5_3 [style=dashed];
-        ver5_3 -> opt5_3 [label="offers", style=dashed];
-        row5 -> opt5_4 [label="fulfillment_option", constraint=false];
-        opt5_4 -> grade5 [label="not read: run A\nis no longer offered", style=dotted, arrowhead=open];
+        ver5_2 [label=<<B>v2</B>>, style="rounded,dashed"];
+        opt5_2 [label=<<B>CourseRunFulfillmentOption</B><BR/>course_run: run A>, style="rounded,dashed"];
+        ver5_1 [label="", shape=point, style=invis, width=0];
+        item5 -> ver5_2 [style=dashed];
+        ver5_2 -> opt5_2 [label="offers", style=dashed];
+        opt5_2b [label=<<B>CourseRunFulfillmentOption</B><BR/>course_run: run B>, style="rounded,dashed"];
+        ver5_2 -> opt5_2b [label="offers", style=dashed];
+        item5 -> ver5_1 [style=dashed];
+        row5 -> opt5_2 [label="fulfillment_option", constraint=false];
+        opt5_2 -> grade5 [label="not read: run A\nis no longer offered", style=dotted, arrowhead=open];
     }
 
     subgraph cluster_4 {
         label=<5. The learner's grade in run A falls below passing.<BR ALIGN="LEFT"/><B>The Item is not fulfilled.</B><BR ALIGN="LEFT"/>>;
         labeljust=l; fontsize=11; style=dashed; color="#b3b3b3";
         item4 [label=<<B>PathwayItem</B>>];
-        ver4_5 [label=<<B>v5</B>>];
-        opt4_5 [label=<<B>CourseRunFulfillmentOption</B><BR/>course_run: run B>];
-        item4 -> ver4_5 [label="published"];
-        ver4_5 -> opt4_5 [label="offers"];
+        ver4_3 [label=<<B>v3</B>>];
+        opt4_3 [label=<<B>CourseRunFulfillmentOption</B><BR/>course_run: run B>];
+        item4 -> ver4_3 [label="published"];
+        ver4_3 -> opt4_3 [label="offers"];
         row4 [shape=plain, label=<<TABLE BORDER="1" CELLBORDER="0" CELLSPACING="0" CELLPADDING="4" BGCOLOR="#f2d9d9"><TR><TD><B>PathwayItemAttempt</B><BR/>fulfills_item: False<BR/>fulfillment_source: run A</TD></TR></TABLE>>];
         grade4 [shape=note, style="filled", fillcolor="#f2f2f2", label="Platform grade record\nlearner in run A: 55%, not passing"];
         row4 -> item4 [label="pathway_item"];
-        ver4_4 [label=<<B>v4</B>>, style="rounded,dashed"];
-        opt4_4 [label=<<B>CourseRunFulfillmentOption</B><BR/>course_run: run A>, style="rounded,dashed"];
-        ver4_3 [label=<<B>v3</B>>, style="rounded,dashed"];
-        opt4_3 [label=<<B>CourseRunFulfillmentOption</B><BR/>course_run: run A>, style="rounded,dashed"];
-        item4 -> ver4_4 [style=dashed];
-        ver4_4 -> opt4_4 [label="offers", style=dashed];
-        item4 -> ver4_3 [style=dashed];
-        ver4_3 -> opt4_3 [label="offers", style=dashed];
-        row4 -> opt4_4 [label="fulfillment_option", constraint=false];
-        opt4_4 -> grade4 [label="evaluate() reads", style=dotted, arrowhead=open];
+        ver4_2 [label=<<B>v2</B>>, style="rounded,dashed"];
+        opt4_2 [label=<<B>CourseRunFulfillmentOption</B><BR/>course_run: run A>, style="rounded,dashed"];
+        ver4_1 [label="", shape=point, style=invis, width=0];
+        item4 -> ver4_2 [style=dashed];
+        ver4_2 -> opt4_2 [label="offers", style=dashed];
+        opt4_2b [label=<<B>CourseRunFulfillmentOption</B><BR/>course_run: run B>, style="rounded,dashed"];
+        ver4_2 -> opt4_2b [label="offers", style=dashed];
+        item4 -> ver4_1 [style=dashed];
+        row4 -> opt4_2 [label="fulfillment_option", constraint=false];
+        opt4_2 -> grade4 [label="evaluate() reads", style=dotted, arrowhead=open];
     }
 
     subgraph cluster_3 {
-        label=<4. Item version 5 is published, offering only run B. The attempt is kept.<BR ALIGN="LEFT"/><B>The Item is fulfilled.</B><BR ALIGN="LEFT"/>>;
+        label=<4. Item version 3 is published, offering only run B. The attempt is kept.<BR ALIGN="LEFT"/><B>The Item is fulfilled.</B><BR ALIGN="LEFT"/>>;
         labeljust=l; fontsize=11; style=dashed; color="#b3b3b3";
         item3 [label=<<B>PathwayItem</B>>];
-        ver3_5 [label=<<B>v5</B>>];
-        opt3_5 [label=<<B>CourseRunFulfillmentOption</B><BR/>course_run: run B>];
-        item3 -> ver3_5 [label="published"];
-        ver3_5 -> opt3_5 [label="offers"];
+        ver3_3 [label=<<B>v3</B>>];
+        opt3_3 [label=<<B>CourseRunFulfillmentOption</B><BR/>course_run: run B>];
+        item3 -> ver3_3 [label="published"];
+        ver3_3 -> opt3_3 [label="offers"];
         row3 [shape=plain, label=<<TABLE BORDER="1" CELLBORDER="0" CELLSPACING="0" CELLPADDING="4" BGCOLOR="#d9f2d9"><TR><TD><B>PathwayItemAttempt</B><BR/>fulfills_item: True<BR/>fulfillment_source: run A</TD></TR></TABLE>>];
         grade3 [shape=note, style="filled", fillcolor="#d9e8f7", label="Platform grade record\nlearner in run A: 82%, passing"];
         row3 -> item3 [label="pathway_item"];
-        ver3_4 [label=<<B>v4</B>>, style="rounded,dashed"];
-        opt3_4 [label=<<B>CourseRunFulfillmentOption</B><BR/>course_run: run A>, style="rounded,dashed"];
-        ver3_3 [label=<<B>v3</B>>, style="rounded,dashed"];
-        opt3_3 [label=<<B>CourseRunFulfillmentOption</B><BR/>course_run: run A>, style="rounded,dashed"];
-        item3 -> ver3_4 [style=dashed];
-        ver3_4 -> opt3_4 [label="offers", style=dashed];
-        item3 -> ver3_3 [style=dashed];
-        ver3_3 -> opt3_3 [label="offers", style=dashed];
-        row3 -> opt3_4 [label="fulfillment_option", constraint=false];
-        opt3_4 -> grade3 [label="evaluate() reads", style=dotted, arrowhead=open];
+        ver3_2 [label=<<B>v2</B>>, style="rounded,dashed"];
+        opt3_2 [label=<<B>CourseRunFulfillmentOption</B><BR/>course_run: run A>, style="rounded,dashed"];
+        ver3_1 [label="", shape=point, style=invis, width=0];
+        item3 -> ver3_2 [style=dashed];
+        ver3_2 -> opt3_2 [label="offers", style=dashed];
+        opt3_2b [label=<<B>CourseRunFulfillmentOption</B><BR/>course_run: run B>, style="rounded,dashed"];
+        ver3_2 -> opt3_2b [label="offers", style=dashed];
+        item3 -> ver3_1 [style=dashed];
+        row3 -> opt3_2 [label="fulfillment_option", constraint=false];
+        opt3_2 -> grade3 [label="evaluate() reads", style=dotted, arrowhead=open];
     }
 
     subgraph cluster_2 {
-        label=<3. Item version 4 is published, still offering run A. The same attempt now points at its option.<BR ALIGN="LEFT"/><B>The Item is fulfilled.</B><BR ALIGN="LEFT"/>>;
+        label=<3. Item version 2 is published, offering run A and run B. The same attempt now points at its run A option.<BR ALIGN="LEFT"/><B>The Item is fulfilled.</B><BR ALIGN="LEFT"/>>;
         labeljust=l; fontsize=11; style=dashed; color="#b3b3b3";
         item2 [label=<<B>PathwayItem</B>>];
-        ver2_4 [label=<<B>v4</B>>];
-        opt2_4 [label=<<B>CourseRunFulfillmentOption</B><BR/>course_run: run A>];
-        ver2_3 [label=<<B>v3</B>>, style="rounded,dashed"];
-        opt2_3 [label=<<B>CourseRunFulfillmentOption</B><BR/>course_run: run A>, style="rounded,dashed"];
+        ver2_2 [label=<<B>v2</B>>];
+        opt2_2 [label=<<B>CourseRunFulfillmentOption</B><BR/>course_run: run A>];
+        ver2_1 [label=<<B>v1</B>>, style="rounded,dashed"];
+        opt2_1 [label=<<B>CourseRunFulfillmentOption</B><BR/>course_run: run A>, style="rounded,dashed"];
         row2 [shape=plain, label=<<TABLE BORDER="1" CELLBORDER="0" CELLSPACING="0" CELLPADDING="4" BGCOLOR="#d9f2d9"><TR><TD><B>PathwayItemAttempt</B><BR/>fulfills_item: True<BR/>fulfillment_source: run A</TD></TR></TABLE>>];
         grade2 [shape=note, style="filled", fillcolor="#d9e8f7", label="Platform grade record\nlearner in run A: 82%, passing"];
         row2 -> item2 [label="pathway_item"];
-        item2 -> ver2_4 [label="published"];
-        ver2_4 -> opt2_4 [label="offers"];
-        item2 -> ver2_3 [style=dashed];
-        ver2_3 -> opt2_3 [label="offers", style=dashed];
-        row2 -> opt2_4 [label="fulfillment_option", constraint=false];
-        opt2_4 -> grade2 [label="evaluate() reads", style=dotted, arrowhead=open];
+        item2 -> ver2_2 [label="published"];
+        ver2_2 -> opt2_2 [label="offers"];
+        opt2_2b [label=<<B>CourseRunFulfillmentOption</B><BR/>course_run: run B>];
+        ver2_2 -> opt2_2b [label="offers"];
+        item2 -> ver2_1 [style=dashed];
+        ver2_1 -> opt2_1 [label="offers", style=dashed];
+        row2 -> opt2_2 [label="fulfillment_option", constraint=false];
+        opt2_2 -> grade2 [label="evaluate() reads", style=dotted, arrowhead=open];
     }
 
     subgraph cluster_1 {
         label=<2. The learner passes run A, which the published Item version offers.<BR ALIGN="LEFT"/><B>The Item is fulfilled.</B><BR ALIGN="LEFT"/>>;
         labeljust=l; fontsize=11; style=dashed; color="#b3b3b3";
         item1 [label=<<B>PathwayItem</B>>];
-        ver1_3 [label=<<B>v3</B>>];
-        opt1_3 [label=<<B>CourseRunFulfillmentOption</B><BR/>course_run: run A>];
+        ver1_1 [label=<<B>v1</B>>];
+        opt1_1 [label=<<B>CourseRunFulfillmentOption</B><BR/>course_run: run A>];
         row1 [shape=plain, label=<<TABLE BORDER="1" CELLBORDER="0" CELLSPACING="0" CELLPADDING="4" BGCOLOR="#d9f2d9"><TR><TD><B>PathwayItemAttempt</B><BR/>fulfills_item: True<BR/>fulfillment_source: run A</TD></TR></TABLE>>];
         grade1 [shape=note, style="filled", fillcolor="#d9e8f7", label="Platform grade record\nlearner in run A: 82%, passing"];
         row1 -> item1 [label="pathway_item"];
-        item1 -> ver1_3 [label="published"];
-        ver1_3 -> opt1_3 [label="offers"];
-        row1 -> opt1_3 [label="fulfillment_option", constraint=false];
-        opt1_3 -> grade1 [label="evaluate() reads", style=dotted, arrowhead=open];
+        item1 -> ver1_1 [label="published"];
+        ver1_1 -> opt1_1 [label="offers"];
+        row1 -> opt1_1 [label="fulfillment_option", constraint=false];
+        opt1_1 -> grade1 [label="evaluate() reads", style=dotted, arrowhead=open];
     }
 
     subgraph cluster_0 {
         label=<1. The learner enrolls in run A, which the published Item version offers. An attempt is created.<BR ALIGN="LEFT"/><B>The Item is not fulfilled.</B><BR ALIGN="LEFT"/>>;
         labeljust=l; fontsize=11; style=dashed; color="#b3b3b3";
         item0 [label=<<B>PathwayItem</B>>];
-        ver0_3 [label=<<B>v3</B>>];
-        opt0_3 [label=<<B>CourseRunFulfillmentOption</B><BR/>course_run: run A>];
+        ver0_1 [label=<<B>v1</B>>];
+        opt0_1 [label=<<B>CourseRunFulfillmentOption</B><BR/>course_run: run A>];
         row0 [shape=plain, label=<<TABLE BORDER="1" CELLBORDER="0" CELLSPACING="0" CELLPADDING="4" BGCOLOR="#f2d9d9"><TR><TD><B>PathwayItemAttempt</B><BR/>fulfills_item: False<BR/>fulfillment_source: run A</TD></TR></TABLE>>];
         grade0 [shape=note, style="filled", fillcolor="#f2f2f2", label="Platform grade record\nlearner in run A: 0%, not passing"];
         row0 -> item0 [label="pathway_item"];
-        item0 -> ver0_3 [label="published"];
-        ver0_3 -> opt0_3 [label="offers"];
-        row0 -> opt0_3 [label="fulfillment_option", constraint=false];
-        opt0_3 -> grade0 [label="evaluate() reads", style=dotted, arrowhead=open];
+        item0 -> ver0_1 [label="published"];
+        ver0_1 -> opt0_1 [label="offers"];
+        row0 -> opt0_1 [label="fulfillment_option", constraint=false];
+        opt0_1 -> grade0 [label="evaluate() reads", style=dotted, arrowhead=open];
     }
 }
