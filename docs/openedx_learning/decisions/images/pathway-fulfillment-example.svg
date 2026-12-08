@@ -424,7 +424,7 @@
 <title>opt4_4&#45;&gt;grade4</title>
 <path fill="none" stroke="black" stroke-dasharray="1,5" d="M717.48,-524C751.12,-524 790.29,-524 825.44,-524"/>
 <polygon fill="black" stroke="black" points="835,-524 825,-528.5 831.22,-524 825,-524 825,-524 825,-524 831.22,-524 825,-519.5 835,-524"/>
-<text xml:space="preserve" text-anchor="middle" x="776.88" y="-525.75" font-family="Helvetica,sans-Serif" font-size="10.00">evaluator reads</text>
+<text xml:space="preserve" text-anchor="middle" x="776.88" y="-525.75" font-family="Helvetica,sans-Serif" font-size="10.00">evaluate() reads</text>
 </g>
 <!-- opt4_3 -->
 <g id="node28" class="node">
@@ -548,7 +548,7 @@
 <title>opt3_4&#45;&gt;grade3</title>
 <path fill="none" stroke="black" stroke-dasharray="1,5" d="M717.48,-742C754,-742 797.04,-742 834.39,-742"/>
 <polygon fill="black" stroke="black" points="844.06,-742 834.06,-746.5 840.27,-742 834.06,-742 834.06,-742 834.06,-742 840.27,-742 834.06,-737.5 844.06,-742"/>
-<text xml:space="preserve" text-anchor="middle" x="776.88" y="-743.75" font-family="Helvetica,sans-Serif" font-size="10.00">evaluator reads</text>
+<text xml:space="preserve" text-anchor="middle" x="776.88" y="-743.75" font-family="Helvetica,sans-Serif" font-size="10.00">evaluate() reads</text>
 </g>
 <!-- opt3_3 -->
 <g id="node37" class="node">
@@ -623,7 +623,7 @@
 <title>opt2_4&#45;&gt;grade2</title>
 <path fill="none" stroke="black" stroke-dasharray="1,5" d="M717.48,-906C754,-906 797.04,-906 834.39,-906"/>
 <polygon fill="black" stroke="black" points="844.06,-906 834.06,-910.5 840.27,-906 834.06,-906 834.06,-906 834.06,-906 840.27,-906 834.06,-901.5 844.06,-906"/>
-<text xml:space="preserve" text-anchor="middle" x="776.88" y="-907.75" font-family="Helvetica,sans-Serif" font-size="10.00">evaluator reads</text>
+<text xml:space="preserve" text-anchor="middle" x="776.88" y="-907.75" font-family="Helvetica,sans-Serif" font-size="10.00">evaluate() reads</text>
 </g>
 <!-- opt2_3 -->
 <g id="node42" class="node">
@@ -709,7 +709,7 @@
 <title>opt1_3&#45;&gt;grade1</title>
 <path fill="none" stroke="black" stroke-dasharray="1,5" d="M717.48,-1070C754,-1070 797.04,-1070 834.39,-1070"/>
 <polygon fill="black" stroke="black" points="844.06,-1070 834.06,-1074.5 840.27,-1070 834.06,-1070 834.06,-1070 834.06,-1070 840.27,-1070 834.06,-1065.5 844.06,-1070"/>
-<text xml:space="preserve" text-anchor="middle" x="776.88" y="-1071.75" font-family="Helvetica,sans-Serif" font-size="10.00">evaluator reads</text>
+<text xml:space="preserve" text-anchor="middle" x="776.88" y="-1071.75" font-family="Helvetica,sans-Serif" font-size="10.00">evaluate() reads</text>
 </g>
 <!-- row1 -->
 <g id="node48" class="node">
