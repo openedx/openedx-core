@@ -497,7 +497,7 @@ def publish_entities(
     published_by: int | None = None,  # User.id
     *,
     publish_dependencies: bool = True,
-) -> PublishLog:
+) -> PublishLog | None:
     """
     Publish the current drafts of the given entities.
 
@@ -514,6 +514,10 @@ def publish_entities(
     ``PublishLogRecord`` nor the ``ENTITIES_PUBLISHED`` event; if you want that
     behavior, for example to trigger post-publish tasks on ALL the entities,
     use the more low-level ``publish_from_drafts()`` API method.
+
+    If none of the specified entities end up having changes to publish, this
+    function will be a no-op and will return ``None`` instead of a
+    ``PublishLog``.
 
     Raises ``ValidationError`` if any of the entities belong to a different
     learning package. Entity IDs that have no ``Draft`` at all (no versions
@@ -536,6 +540,7 @@ def publish_entities(
         published_by,
         publish_dependencies=publish_dependencies,
         skip_unchanged=True,
+        skip_if_no_changes=True,
     )
 
 
@@ -626,7 +631,7 @@ def publish_from_drafts(
     "re-publish" an entity in order to trigger some of the tasks that happen
     when an entity is published (re-compute grades etc).
     """
-    return _publish_from_drafts(
+    publish_log = _publish_from_drafts(
         learning_package_id,
         draft_qset,
         message,
@@ -634,6 +639,8 @@ def publish_from_drafts(
         published_by,
         publish_dependencies=publish_dependencies,
     )
+    assert publish_log is not None  # Could only be None if we specified `skip_if_no_changes`
+    return publish_log
 
 
 def _publish_from_drafts(
@@ -646,7 +653,8 @@ def _publish_from_drafts(
     *,
     publish_dependencies: bool = True,
     skip_unchanged: bool = False,
-) -> PublishLog:
+    skip_if_no_changes: bool = False,
+) -> PublishLog | None:
     """
     Implementation of ``publish_from_drafts()``.
 
@@ -654,6 +662,11 @@ def _publish_from_drafts(
     unpublished changes don't get a PublishLogRecord, but they're still checked
     against ``learning_package_id`` and still used to find dependencies to
     publish. (Dependencies without unpublished changes are always skipped.)
+
+    If ``skip_if_no_changes`` is True, and the publish ends up having no
+    changes at all, this function will return ``None``, no ``PublishLog`` will
+    be created, and no events emitted; this is the only circumstance where a
+    ``PublishLog`` will not be returned.
     """
     if DraftChangeLogContext.get_active_draft_change_log(learning_package_id) is not None:
         raise ValidationError(
@@ -689,7 +702,6 @@ def _publish_from_drafts(
             published_by_id=published_by,
         )
         publish_log.full_clean()
-        publish_log.save(force_insert=True)
 
         # We process the Drafts one layer at a time: first the ones that were
         # directly requested, then each layer of their dependencies.
@@ -746,6 +758,10 @@ def _publish_from_drafts(
                 )
                 drafts_to_publish[draft.pk] = draft
 
+        if skip_if_no_changes and not publish_log_records:
+            return None  # Don't publish anything
+
+        publish_log.save(force_insert=True)
         if publish_log_records:
             PublishLogRecord.objects.bulk_create(publish_log_records)
             # Not all databases (e.g. MySQL) return primary keys from a bulk

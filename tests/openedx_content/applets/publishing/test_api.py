@@ -11,6 +11,7 @@ from uuid import UUID
 import pytest
 from django.contrib.auth import get_user_model
 from django.core.exceptions import ValidationError
+from django.db import transaction
 from django.db.models import QuerySet
 from django.test import TestCase, TransactionTestCase
 
@@ -1076,6 +1077,7 @@ class PublishLogTestCase(TestCase):
             self.learning_package_1.id, [entity_1.id], message="Publish one", published_by=published_by.id,
         )
 
+        assert publish_log is not None
         assert publish_log.message == "Publish one"
         assert publish_log.published_by == published_by
         assert [record.entity_id for record in publish_log.records.all()] == [entity_1.id]
@@ -1098,6 +1100,7 @@ class PublishLogTestCase(TestCase):
 
         publish_log = publishing_api.publish_entities(self.learning_package_1.id, [entity.id])
 
+        assert publish_log is not None
         record = publish_log.records.get()
         assert record.entity_id == entity.id
         assert record.old_version == entity_v1
@@ -1112,9 +1115,65 @@ class PublishLogTestCase(TestCase):
 
         publish_log = publishing_api.publish_entities(self.learning_package_1.id, [entity_1.id, entity_2.id])
 
+        assert publish_log is not None
         assert [record.entity_id for record in publish_log.records.all()] == [entity_2.id]
-        publish_log = publishing_api.publish_entities(self.learning_package_1.id, [entity_1.id, entity_2.id])
-        assert publish_log.records.count() == 0
+
+    def test_publish_entities_no_changes(self) -> None:
+        """
+        If none of the entities have changes to publish, publish_entities() is a
+        no-op: it returns None, creates no PublishLog and emits no event.
+        """
+        entity_1 = self._create_entity_with_version(self.learning_package_1, "entity_1")
+        entity_2 = self._create_entity_with_version(self.learning_package_1, "entity_2")
+        publishing_api.publish_entities(self.learning_package_1.id, [entity_1.id, entity_2.id])
+        publish_log_count = PublishLog.objects.count()
+
+        with capture_events(signals=[signals.ENTITIES_PUBLISHED], expected_count=0):
+            with self.captureOnCommitCallbacks(execute=True):
+                result = publishing_api.publish_entities(self.learning_package_1.id, [entity_1.id, entity_2.id])
+
+        assert result is None
+        assert PublishLog.objects.count() == publish_log_count
+
+    def test_publish_entities_nothing_to_publish(self) -> None:
+        """
+        An empty list, or IDs that have no Draft, are also a no-op.
+        """
+        entity_without_versions = publishing_api.create_publishable_entity(
+            self.learning_package_1.id, "no_versions", created=self.now, created_by=None,
+        )
+        assert publishing_api.publish_entities(self.learning_package_1.id, []) is None
+        assert publishing_api.publish_entities(self.learning_package_1.id, [entity_without_versions.id]) is None
+        assert not PublishLog.objects.exists()
+
+    def test_publish_entities_no_changes_in_outer_transaction(self) -> None:
+        """
+        A no-op publish inside an outer transaction leaves that transaction
+        usable: only publish_entities()'s own savepoint is rolled back.
+        """
+        entity = self._create_entity_with_version(self.learning_package_1, "entity")
+        publishing_api.publish_entities(self.learning_package_1.id, [entity.id])
+        other_entity = self._create_entity_with_version(self.learning_package_1, "other_entity")
+
+        with transaction.atomic():
+            assert publishing_api.publish_entities(self.learning_package_1.id, [entity.id]) is None
+            publish_log = publishing_api.publish_entities(self.learning_package_1.id, [other_entity.id])
+
+        assert publish_log is not None
+        assert [record.entity_id for record in publish_log.records.all()] == [other_entity.id]
+
+    def test_publish_entities_no_changes_query_count(self) -> None:
+        """
+        A no-op publish_entities() makes no writes at all.
+        """
+        entities = [self._create_entity_with_version(self.learning_package_1, f"entity_{i}") for i in range(3)]
+        publishing_api.publish_entities(self.learning_package_1.id, [entity.id for entity in entities])
+
+        # Savepoint, load Drafts, load dependencies, PublishLog full_clean() (2: learning package exists, uuid is
+        # unique), release savepoint. The PublishLog is never saved.
+        with self.assertNumQueries(6):
+            result = publishing_api.publish_entities(self.learning_package_1.id, [entity.id for entity in entities])
+        assert result is None
 
     def test_publish_from_drafts_includes_unchanged(self) -> None:
         """
@@ -1187,6 +1246,7 @@ class PublishLogTestCase(TestCase):
 
         publish_log = publishing_api.publish_entities(self.learning_package_1.id, [unit.id])
 
+        assert publish_log is not None
         assert publishing_api.get_published_version(component.id) == component_v2
         records = publish_log.records.order_by("pk")
         assert [(r.entity_id, r.old_version_id, r.new_version_id, r.direct) for r in records] == [
@@ -1206,7 +1266,7 @@ class PublishLogTestCase(TestCase):
             self.learning_package_1.id, [unit.id], publish_dependencies=False,
         )
 
-        assert publish_log.records.count() == 0
+        assert publish_log is None
         assert publishing_api.get_published_version(component.id) == component_v1
 
     def test_publish_entities_other_learning_package_unchanged(self) -> None:
