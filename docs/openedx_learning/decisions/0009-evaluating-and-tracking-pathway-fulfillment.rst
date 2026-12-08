@@ -295,6 +295,3 @@ completion check would read passing state from the platform through a provider c
 avoids duplicating grade state. It was not chosen because every read would call code outside this repository, and with
 plugin-defined ``FulfillmentOption`` sub-types that would put plugin code in the path of learner-facing requests. It
 also gives waivers and uninstalled ``FulfillmentOption`` sub-types nowhere to live.
-
-**Model the waiver as a FulfillmentOption sub-type.** An override option would sit alongside the course run options
-on an Item. It was not chosen for the reasons given under Waivers above.
