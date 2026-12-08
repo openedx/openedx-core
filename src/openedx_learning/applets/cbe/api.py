@@ -3,6 +3,7 @@ Public API for Competency-Based Education (CBE).
 """
 from __future__ import annotations
 
+import json
 import logging
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
@@ -25,6 +26,7 @@ from openedx_tagging.api import create_taxonomy, get_ancestor_tags, get_descenda
 from openedx_tagging.models import ObjectTag, Tag, Taxonomy
 from openedx_tagging.rules import ObjectTagPermissionItem, UserType
 
+from .criteria_file import COMPETENCY_CRITERIA_FILE_NAME, render_criteria_file
 from .data import CriterionDeletionResult, GradedObjectScore, GroupDeletionResult
 from .models import (
     CompetencyCourseRun,
@@ -42,6 +44,7 @@ from .rule_payloads import evaluate_rule
 from .statuses import raise_status
 
 __all__ = [
+    "COMPETENCY_CRITERIA_FILE_NAME",
     "BlockedCourse",
     "CompetencyCriteriaGroupArchivedError",
     "CompetencyCriteriaTree",
@@ -55,6 +58,7 @@ __all__ = [
     "create_competency_taxonomy",
     "delete_or_archive_competency_criteria_group",
     "delete_or_archive_competency_criterion",
+    "export_competency_criteria_for_course",
     "get_blocked_courses",
     "get_competency_criteria_tree",
     "get_competency_rule_profiles",
@@ -1068,6 +1072,109 @@ def _effective_rule(criterion: CompetencyCriterion) -> tuple[str, Any]:
     # is not.
     assert criterion.rule_type_override is not None
     return criterion.rule_type_override, criterion.rule_payload_override
+
+
+def _group_to_dict(
+    group: CompetencyCriteriaGroup,
+    children_by_parent_id: dict[int, list[CompetencyCriteriaGroup]],
+    criteria_by_group_id: dict[int, list[CompetencyCriterion]],
+) -> dict[str, Any] | None:
+    """Return the file's dict for a live ``group``, or None if no kept criterion is at or below it."""
+    child_dicts = [
+        child_dict
+        for child in children_by_parent_id.get(group.id, [])
+        if (child_dict := _group_to_dict(child, children_by_parent_id, criteria_by_group_id)) is not None
+    ]
+    criteria = []
+    for criterion in criteria_by_group_id.get(group.id, []):
+        usage_key = UsageKey.from_string(criterion.object_tag.object_id)
+        rule_type, rule_payload = _effective_rule(criterion)
+        criteria.append({
+            "block_type": usage_key.block_type,
+            "block_id": usage_key.block_id,
+            "rule": {
+                "source": "rule_profile" if criterion.rule_profile_id else "override",
+                "rule_type": rule_type,
+                "rule_payload": rule_payload,
+            },
+        })
+    if not child_dicts and not criteria:
+        return None
+    result: dict[str, Any] = {"name": group.name, "ordering": group.ordering, "logic_operator": group.logic_operator}
+    if criteria:
+        result["criteria"] = sorted(criteria, key=lambda c: (c["block_type"], c["block_id"]))
+    if child_dicts:
+        result["groups"] = sorted(
+            child_dicts, key=lambda d: (d["ordering"], d["name"], json.dumps(d, sort_keys=True)),
+        )
+    return result
+
+
+def export_competency_criteria_for_course(course_key: CourseKey, object_ids: Iterable[str]) -> str | None:
+    """
+    Return the live competency criteria of a course run as the text of a versioned JSON file.
+
+    UNSTABLE: the criteria-authoring family is incomplete, so this function's signature may change
+    without a deprecation cycle. The ``version`` in the file is the stable contract.
+
+    Only criteria whose tagged object is in ``object_ids`` are written; archived groups and
+    criteria are left out, and so is any group left with nothing under it. The file holds no
+    database ids of groups or rules. This function does no permission check.
+
+    :param course_key: the course run to export.
+    :param object_ids: the object ids (course and usage keys) that the export holds. Any iterable of
+        object id strings is accepted, and is read once.
+    :return: the file text, or None if the course run is unknown or nothing is left to record.
+    """
+    object_ids = frozenset(object_ids)
+    try:
+        run = get_course_run(course_key)
+    except CourseRun.DoesNotExist:
+        return None
+
+    course_groups = list(
+        CompetencyCriteriaGroup.objects.filter(
+            course=run, parent__isnull=False, parent__parent__isnull=True,
+        ).select_related("course", "parent", "tag__taxonomy")
+    )
+    roots = {group.parent_id: cast(CompetencyCriteriaGroup, group.parent) for group in course_groups}
+    loaded: list[CompetencyCriteriaGroup] = [*roots.values(), *course_groups]
+    frontier = [group.id for group in course_groups]
+    while frontier:
+        level = list(CompetencyCriteriaGroup.objects.filter(parent_id__in=frontier).select_related("course"))
+        loaded += level
+        frontier = [group.id for group in level]
+    active_groups, _branch_map = _find_active_groups(loaded)
+
+    criteria_by_group_id: dict[int, list[CompetencyCriterion]] = {}
+    for criterion in CompetencyCriterion.objects.filter(
+        group_id__in=[group.id for group in active_groups], archived=False,
+    ).select_related("object_tag", "rule_profile"):
+        if criterion.object_tag.object_id in object_ids:
+            criteria_by_group_id.setdefault(criterion.group_id, []).append(criterion)
+
+    children_by_parent_id: dict[int, list[CompetencyCriteriaGroup]] = {}
+    for group in active_groups:
+        if group.parent_id is not None:
+            children_by_parent_id.setdefault(group.parent_id, []).append(group)
+
+    competencies = []
+    for course_group in course_groups:
+        if course_group not in active_groups:
+            continue
+        group_dict = _group_to_dict(course_group, children_by_parent_id, criteria_by_group_id)
+        if group_dict is None:
+            continue
+        tag = course_group.tag
+        competencies.append({
+            "taxonomy_export_id": cast(Taxonomy, tag.taxonomy).export_id,
+            "tag_external_id": tag.external_id or str(tag.id),
+            "tag_value": tag.value,
+            "root_logic_operator": roots[course_group.parent_id].logic_operator,
+            "course_group": group_dict,
+        })
+    competencies.sort(key=lambda c: (c["taxonomy_export_id"], c["tag_external_id"], c["tag_value"]))
+    return render_criteria_file(competencies) if competencies else None
 
 
 def record_graded_object_statuses(*, user_id: int, scores: Sequence[GradedObjectScore]) -> int:
