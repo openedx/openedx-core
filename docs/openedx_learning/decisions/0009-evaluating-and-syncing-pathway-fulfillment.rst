@@ -54,6 +54,8 @@ the block to recompute and report again.
 * Learners see more than fulfilled or not. For a course in a Pathway, the learner dashboard shows one of Not Started,
   In Progress, Passed and Not Passed.
 * Staff can waive an Item for a learner, with a recorded reason. This is not something authors configure per Item.
+* Fulfillment can lead to a credential, so it must be auditable. Staff can see when and why a learner gained or lost
+  fulfillment of an Item.
 * Uninstalling a plugin that defines a ``FulfillmentOption`` sub-type must not lose the record of what learners
   fulfilled through it.
 * Learner-facing pages must not run plugin code to work out fulfillment. A faulty plugin must not be able to break or
@@ -66,10 +68,10 @@ We will store what each learner has fulfilled, and keep that record current by r
 Reading it will never involve working anything out.
 
 When something happens that might change whether a learner meets a fulfillment option, we ask the option whether
-they meet it now, and write the answer down as a row recording the learner's **attempt** at the Item through that
-option, and whether it fulfills the Item. The outline, the dashboard and Pathway completion then read those rows
-and nothing else. This is the shape of grading in the platform: sources report in, the result is stored, and
-everything downstream trusts what is stored.
+they meet it now. If the answer has changed, we append it to a history, and bring the learner's **status** for that
+Item up to date. The outline, the dashboard and Pathway completion then read statuses and nothing else. This is the
+shape of grading in the platform: sources report in, the result is stored, and everything downstream trusts what is
+stored.
 
 .. Run `dot -Tsvg images/pathway-fulfillment-flow.dot > images/pathway-fulfillment-flow.svg` to regenerate the
    diagram after making changes to `images/pathway-fulfillment-flow.dot`.
@@ -86,59 +88,64 @@ situation that could change fulfillment asks it the same question.
 What is stored
 ==============
 
-A ``PathwayItemAttempt`` row, in ``openedx_learning``, records one way in which a learner has gone about
-fulfilling a Pathway Item. A learner may have several attempts at the same Item, for example one for each course
-run they have taken.
+Two models, both in ``openedx_learning``.
 
-The field that matters most on an attempt is ``fulfills_item``, a boolean. An Item is fulfilled for a learner when
-at least one of their attempts at it has ``fulfills_item`` set to true. Pathway completion reads that field and
-nothing else from an attempt.
+``PathwayItemStatusUpdate`` is an append-only history. Each row states where one learner stands with one Item
+through one source, such as a course run, at the moment the row was written: whether that source fulfills the Item,
+whether the learner has started on it, and what caused the update. An update made by staff also records who made it
+and their reason. Rows are never changed or deleted. This history is the record of truth, and it is what answers
+"why does this learner have credit for this Item?" or "when did they lose it?"
+
+``PathwayItemStatus`` is the current answer, with one row per learner and Item. It is worked out again from the
+history each time an update is added. It holds two booleans, ``is_fulfilled`` and ``is_started``, and a link to the
+update that decided them. Pathway completion reads ``is_fulfilled`` and nothing else. A learner with no status for
+an Item has not started it.
 
 .. Run `dot -Tsvg images/pathway-fulfillment-models.dot > images/pathway-fulfillment-models.svg` to regenerate the
    diagram after making changes to `images/pathway-fulfillment-models.dot`.
 
 .. image:: images/pathway-fulfillment-models.svg
-   :alt: The attempt models and what they refer to
+   :alt: The status and status update models and what they refer to
    :width: 100%
 
-An attempt belongs to the Item, not to a version of the Item or of the Pathway. Authors can publish new versions
-of either and a learner's attempts carry across.
+Both belong to the Item, not to a version of the Item or of the Pathway. Authors can publish new versions of either
+and a learner's status carries across.
 
-Each attempt also records what it is an attempt through. ``fulfillment_type_code`` names the ``FulfillmentOption``
-sub-type, and ``fulfillment_source`` is a short string chosen by that sub-type to identify the specific thing,
-such as a course key. A learner has at most one attempt per Item, type code and source. The attempt links to the
-fulfillment option it was last checked against, but that link is not its identity: options are copied into new
-rows each time an Item gets a new version, so "passing course run A" is a different option row from one version
-to the next. The source string is what stays the same.
+An update names its source in two parts. ``fulfillment_type_code`` names the ``FulfillmentOption`` sub-type, and
+``fulfillment_source`` is a short string chosen by that sub-type to identify the specific thing, such as a course
+key. The update also notes the option it was evaluated through, but the source string is what identifies it:
+options are copied into new rows each time an Item gets a new version, so "passing course run A" is a different
+option row from one version to the next.
 
-The remaining fields are optional dates, kept for display: ``started_on``, ``fulfilled_on``, and
+The newest update from each source is that source's current state, and the status is worked out from those. The
+Item is fulfilled when any one source fulfills it, whichever option that source came through. A source that does
+not fulfill the Item counts as started only while the published Item version still offers its option, so a learner
+partway through a course run that has since been removed is back to not having started.
+
+Updates also carry optional dates, kept for display: ``started_on``, ``fulfilled_on``, and
 ``fulfillment_deadline``, which is when this way of fulfilling the Item closes for the learner, such as a course's
-end date. An attempt can therefore exist before it fulfills anything, from the point the learner starts. Pages
-derive the status they show a learner from these fields as they read them, taking the first row that matches:
+end date. The labels a learner sees are not stored. Pages derive them from the status and the update that decided
+it, taking the first row that matches:
 
 +----------------------------------------------------------------------+-------------+
-| The learner's attempt...                                             | Reads as    |
+| The learner's status for the Item...                                 | Label       |
 +======================================================================+=============+
-| fulfills the Item                                                    | Passed      |
+| is fulfilled                                                         | Passed      |
 +----------------------------------------------------------------------+-------------+
-| has a ``fulfillment_deadline`` in the past                           | Not Passed  |
+| is started, with a ``fulfillment_deadline`` in the past              | Not Passed  |
 +----------------------------------------------------------------------+-------------+
-| has a ``started_on``                                                 | In Progress |
+| is started                                                           | In Progress |
 +----------------------------------------------------------------------+-------------+
 | is anything else, or does not exist                                  | Not Started |
 +----------------------------------------------------------------------+-------------+
 
-An attempt that fulfills the Item counts whichever option it came through. Any other attempt counts only while the
-published Item version still offers its option, so a learner partway through a course run that has since been
-removed is shown as Not Started.
+The dates only ever inform display, and the booleans win wherever the dates seem to disagree with them. The label
+is derived, where it could have been stored directly, because nothing happens at the moment a deadline passes:
+there is no event to react to.
 
-The dates only ever inform display, and ``fulfills_item`` wins wherever they seem to disagree with it. The
-deadline is stored and the status derived, where the status could have been stored directly, because nothing
-happens at the moment a deadline passes: there is no event to react to.
-
-A sub-type that needs to keep more detail can define a model extending ``PathwayItemAttempt``, as waivers do
-below. Core only ever reads the base row. If a plugin is uninstalled, its base rows stay, still labelled with
-their ``fulfillment_type_code`` and still counting. They simply cannot be re-checked until the plugin returns.
+A sub-type that needs to keep more detail can define a model extending ``PathwayItemStatusUpdate``. Core only ever
+reads the base row. If a plugin is uninstalled, its updates stay, still labelled with their
+``fulfillment_type_code`` and still counting. They simply cannot be re-checked until the plugin returns.
 
 Syncing fulfillment and completion
 ==================================
@@ -151,7 +158,7 @@ provided by core:
     class FulfillmentOption(models.Model):
         type_code: str
 
-        def evaluate(self, users: QuerySet[User]) -> dict[User, AttemptResult]: ...
+        def evaluate(self, users: QuerySet[User]) -> dict[User, FulfillmentResult]: ...
 
     def sync_item_fulfillments(options, users) -> None: ...
 
@@ -163,18 +170,18 @@ The names follow one rule. To **evaluate** is to work out an answer and write no
 and then store the result.
 
 **Evaluating an option.** Each sub-type is registered with ``FulfillmentOption.register``, and defines a
-``type_code`` and an ``evaluate`` method. Given some learners, ``evaluate`` returns an ``AttemptResult`` for each:
-whether they meet the option right now, the source string, and whichever of the dates it knows. This is the one
-piece of logic a sub-type supplies, and the only plugin code in the design. The course run sub-type is the awkward
-case, because its model is in this repository and grades are not, so its ``evaluate`` hands off to code supplied
-by the platform.
+``type_code`` and an ``evaluate`` method. Given some learners, ``evaluate`` returns a ``FulfillmentResult`` for
+each: whether they meet the option right now, whether they have started, the source string, and whichever of the
+dates it knows. This is the one piece of logic a sub-type supplies, and the only plugin code in the design. The
+course run sub-type is the awkward case, because its model is in this repository and grades are not, so its
+``evaluate`` hands off to code supplied by the platform.
 
-**Syncing attempts.** ``sync_item_fulfillments`` calls ``evaluate`` and writes the results to the learners'
-attempts, creating them where needed. It sets ``fulfills_item`` for a learner who meets the option and clears it
-for one who does not. Whenever ``fulfills_item`` changes, an event is emitted. The table holds only the current
-state, and the events are the history for anyone who needs one.
+**Syncing statuses.** ``sync_item_fulfillments`` calls ``evaluate`` and compares each result with that source's
+current state for the learner. Where they differ, it appends an update and works out the learner's status again.
+Where they match, it writes nothing, so a source that reports often costs little. Whenever a status's
+``is_fulfilled`` changes, an event is emitted.
 
-So an attempt can stop fulfilling its Item and start again, and whether it does is up to the sub-type. For course
+So a source can stop fulfilling an Item and start again, and whether it does is up to the sub-type. For course
 runs it does: a learner who stops passing has the Item return to unfulfilled, and passing again restores it.
 
 ``sync_item_fulfillments`` is called whenever fulfillment may have changed:
@@ -188,69 +195,75 @@ runs it does: a learner who stops passing has the Item return to unfulfilled, an
 * **Publishing an Item version.** Its options are synced for every learner enrolled in the Pathway. Without this,
   a learner who passed a run and enrolled in the Pathway before an author added that run to the Item would never
   be credited with it.
-* **A staff "sync" action** in the Django admin, on attempts or on enrollments. This is the tool for the rare case
-  where a stored attempt no longer matches its source, such as after an operation that changes grades without
-  emitting an event.
+* **A staff "sync" action** in the Django admin, on statuses or on enrollments. This is the tool for the rare case
+  where a status no longer matches its source, such as after an operation that changes grades without emitting an
+  event.
 
 Only learners enrolled in the Pathway are synced. The enrollment and publish cases run in the background, so a
 faulty ``evaluate`` cannot fail an enrollment or a publish.
 
-Between syncs, stored attempts are trusted. Nothing re-checks one before using it. Staff cannot clear
-``fulfills_item`` on an evaluated attempt by hand either. If a learner meets an option the author published, the
-Item is fulfilled, and the way to disagree with that is to change the option or the learner's grade. The cost of
-this trust is that an attempt can be out of step with its source until the next event or staff sync.
+Between syncs, stored statuses are trusted. Nothing re-checks one before using it. The cost of this trust is that
+a status can be out of step with its source until the next event or staff sync.
 
-**Evaluating completion.** ``evaluate_pathway_completion`` is a query over stored attempts. It is true when the
-Pathway has a published version that lists at least one Item, and the learner has an attempt that fulfills every
-listed Item. It knows nothing about ``FulfillmentOption`` sub-types and runs no plugin code, so it is safe to call
+**Withdrawing fulfillment by hand.** Staff can add an update saying that a learner does not fulfill an Item through
+some source. The next sync that finds otherwise writes over it. So for an option the Item still offers, it does not
+last: if a learner meets an option the author published, the Item is fulfilled, and the way to disagree with that
+is to change the option or the learner's grade. For an option the Item no longer offers, it does last, because a
+removed option is only kept in sync for learners who still fulfill the Item through it. This is how to take back
+credit earned through an option that should never have been offered: remove the option, then withdraw it from the
+learners who used it.
+
+**Evaluating completion.** ``evaluate_pathway_completion`` is a query over stored statuses. It is true when the
+Pathway has a published version that lists at least one Item, and the learner's status for every listed Item is
+fulfilled. It knows nothing about ``FulfillmentOption`` sub-types and runs no plugin code, so it is safe to call
 anywhere.
 
 **Syncing completion.** ``sync_pathway_completion`` turns that answer into a permanent record. If the learner is
 enrolled, has no completion record for the Pathway, and ``evaluate_pathway_completion`` is true, it writes one and
 emits a completion event. Whatever follows from completion, such as issuing a credential, responds to that event.
-It is called whenever completion may have been reached: after a learner's attempts change, and for every enrolled
+It is called whenever completion may have been reached: after a learner's status changes, and for every enrolled
 learner after a Pathway version is published.
 
-Completion is one-way. If an attempt stops fulfilling its Item or a waiver is withdrawn afterwards, the completion
-record stays. Attempts continue to tell the truth about the present, so a learner who has completed a Pathway may
-later show an unfulfilled Item in it.
+Completion is one-way. If an Item stops being fulfilled or a waiver is withdrawn afterwards, the completion record
+stays. Statuses continue to tell the truth about the present, so a learner who has completed a Pathway may later
+show an unfulfilled Item in it.
 
 Waivers
 =======
 
-Staff can waive an Item for a learner. A waiver is an attempt like any other. Its ``fulfillment_type_code`` and
-``fulfillment_source`` are both the reserved value ``waiver``, and it links to no option. Its extension model,
-``PathwayItemWaiver``, adds ``created_by`` and ``reason``.
+Staff can waive an Item for a learner. A waiver is a source like any other, and one that every Item has without
+authors configuring anything. Its ``fulfillment_type_code`` and ``fulfillment_source`` are both the reserved value
+``waiver``, and it has no option. Staff grant a waiver by adding an update saying the waiver fulfills the Item, and
+withdraw it by adding one saying it does not. Both record who did it and why.
+
+A waiver can only ever help a learner. Withdrawing one removes that way of fulfilling the Item and leaves every
+other source as it was, since one fulfilling source is always enough.
 
 A waiver is deliberately not a kind of fulfillment option. An option is part of the Item's published definition
-and applies to every learner. A waiver is granted to one learner, and every Item can be waived without authors
-configuring anything.
+and applies to every learner. A waiver is granted to one learner.
 
-In the Django admin, staff can see every attempt, but a waiver is the only kind they can add or change. A learner
-has at most one waiver per Item. Staff withdraw it by clearing ``fulfills_item`` and can grant it again later.
-Both emit the same event as any other change, so the history of who waived what is kept there.
+In the Django admin, staff can read the whole history but cannot edit it. What they can do is add to it, by
+granting or withdrawing a waiver, or by withdrawing fulfillment as described above.
 
 Example: Persisting fulfillment as an Item's requirements change
 ================================================================
 
 Removing an option does not remove what learners earned through it. If an author publishes an Item version that no
-longer offers course run A, learners whose attempt through run A fulfills the Item keep it, and the Item stays
-fulfilled for them. The attempt keeps its link to the last option it was checked against, and continues to be
-synced against that option when its source reports a change. A learner who later stops passing run A still has the
-attempt stop fulfilling the Item.
+longer offers course run A, learners who fulfill the Item through run A keep it. Run A continues to be synced for
+those learners when it reports a change, so one who later stops passing run A still has the Item return to
+unfulfilled.
 
 This protects only what was already earned. A learner who had not yet met the removed option can no longer fulfill
 the Item through it.
 
-The diagram follows one learner's attempt through run A across three versions of an Item. It is the same row
-throughout. Only ``fulfills_item``, and the option it was last checked against, change. The last step shows a
-waiver being added alongside it.
+The diagram follows one learner's status for an Item across three versions of that Item. Each panel shows the
+status and the latest update behind it. The last step shows a waiver.
 
 .. Run `dot -Tsvg images/pathway-fulfillment-example.dot > images/pathway-fulfillment-example.svg` to regenerate the
    diagram after making changes to `images/pathway-fulfillment-example.dot`.
 
 .. image:: images/pathway-fulfillment-example.svg
-   :alt: One learner's attempts at an Item across three versions of it, ending with a staff waiver
+   :alt: One learner's status for an Item across three versions of it, ending with a staff waiver
    :width: 100%
 
 Example: A future FulfillmentOption sub-type
@@ -278,8 +291,8 @@ not a specification.
             )
             ...
             return {
-                user: AttemptResult(
-                    fulfills_item=...,       # is this user in `demonstrated`?
+                user: FulfillmentResult(
+                    is_fulfilled=...,        # is this user in `demonstrated`?
                     fulfillment_source=...,  # something stable that names the competency
                     fulfilled_on=...,        # when their status was raised
                 )
@@ -292,9 +305,9 @@ not a specification.
         """
         Runs on any change, for better or worse. It does not decide anything itself.
 
-        ``sync_item_fulfillments`` calls ``evaluate`` for the current answer and pushes it into core
-        either way, setting ``fulfills_item`` if the learner now meets the option and clearing it if
-        they no longer do. Core only learns of a change, in either direction, when this runs.
+        ``sync_item_fulfillments`` calls ``evaluate`` for the current answer and, if it has changed,
+        records it in core, whether the learner now meets the option or no longer does. Core only
+        learns of a change, in either direction, when this runs.
         """
         options = ...  # the CompetencyFulfillmentOptions for this tag
         sync_item_fulfillments(options, [user])
@@ -307,3 +320,8 @@ completion check would read passing state from the platform through a provider c
 avoids duplicating grade state. It was not chosen because every read would call code outside this repository, and with
 plugin-defined ``FulfillmentOption`` sub-types that would put plugin code in the path of learner-facing requests. It
 also gives waivers and uninstalled ``FulfillmentOption`` sub-types nowhere to live.
+
+**Store only the current state.** One row per learner, Item and source would be updated in place, and the emitted
+events would be the only history. This is one table fewer. It was not chosen because the events are a history only
+for sites that collect them, and when a learner loses credit towards a credential, someone will need to see what
+happened from the application's own data.
