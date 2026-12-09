@@ -28,7 +28,7 @@ def test_status_resolves_through_archived_tag(
     learner_status: StudentCompetencyStatus, competency_taxonomy: CompetencyTaxonomy, tag: Tag,
 ) -> None:
     """
-    AC: deleting a tag that learner mastery depends on archives it, and the status still resolves through it.
+    deleting a tag that learner mastery depends on archives it, and the status still resolves through it.
     """
     tagging_api.delete_tags_from_taxonomy(competency_taxonomy, [tag.value], with_subtags=False)
 
@@ -41,7 +41,7 @@ def test_status_resolves_through_archived_taxonomy(
     learner_status: StudentCompetencyStatus, competency_taxonomy: CompetencyTaxonomy, tag: Tag,
 ) -> None:
     """
-    AC: deleting a taxonomy that learner mastery depends on archives it, and the status still resolves through it.
+    deleting a taxonomy that learner mastery depends on archives it, and the status still resolves through it.
     """
     tagging_api.delete_taxonomy(competency_taxonomy)
 

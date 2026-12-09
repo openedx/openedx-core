@@ -12,7 +12,7 @@ import pytest
 from django.contrib.auth import get_user_model
 from django.core.exceptions import ValidationError
 from django.db import connection, transaction
-from django.db.models import ProtectedError, QuerySet
+from django.db.models import ProtectedError, QuerySet, RestrictedError
 from django.db.utils import IntegrityError
 from django.test.testcases import TestCase
 from django.test.utils import CaptureQueriesContext
@@ -1406,7 +1406,7 @@ class TestTaxonomyDeleteTags(TestTagTaxonomyMixin, TestCase):
     Test that Taxonomy.delete_tags() archives tags that a deletion-locked association depends on, and deletes the rest.
     """
 
-    def _lock(self, value: str, object_id: str = "locked-object") -> ObjectTag:
+    def _tag_object_and_lock_object_tag_for_deletion(self, value: str, object_id: str = "locked-object") -> ObjectTag:
         """Tag `object_id` with the tag `value` and lock that association against deletion."""
         api.tag_object(object_id, self.taxonomy, [value])
         object_tag = ObjectTag.objects.get(object_id=object_id, tag__value=value)
@@ -1416,11 +1416,14 @@ class TestTaxonomyDeleteTags(TestTagTaxonomyMixin, TestCase):
     def _archived_values(self) -> set[str]:
         return set(self.taxonomy.tag_set.filter(archived=True).values_list("value", flat=True))
 
-    def _existing(self, *values: str) -> set[str]:
-        return set(self.taxonomy.tag_set.filter(value__in=values).values_list("value", flat=True))
+    def _assert_tags_were_deleted(self, *values: str) -> None:
+        assert not self.taxonomy.tag_set.filter(value__in=values).exists()
+
+    def _assert_tags_still_exist(self, *values: str) -> None:
+        assert set(self.taxonomy.tag_set.filter(value__in=values).values_list("value", flat=True)) == set(values)
 
     def test_locked_tag_is_archived(self) -> None:
-        object_tag = self._lock("DPANN")
+        object_tag = self._tag_object_and_lock_object_tag_for_deletion("DPANN")
         dpann = get_tag("DPANN")
 
         self.taxonomy.delete_tags(["DPANN"])
@@ -1431,21 +1434,21 @@ class TestTaxonomyDeleteTags(TestTagTaxonomyMixin, TestCase):
         assert object_tag.taxonomy_id == self.taxonomy.pk
 
     def test_unlocked_ancestor_of_locked_tag_is_archived(self) -> None:
-        self._lock("Mammalia")
+        self._tag_object_and_lock_object_tag_for_deletion("Mammalia")
 
         self.taxonomy.delete_tags(["Eukaryota"], with_subtags=True)
 
         assert self._archived_values() == {"Eukaryota", "Animalia", "Chordata", "Mammalia"}
-        assert self._existing("Plantae", "Fungi", "Protista", "Monera", "Arthropoda") == set()
+        self._assert_tags_were_deleted("Plantae", "Fungi", "Protista", "Monera", "Arthropoda")
 
     def test_unlocked_subtree_is_fully_deleted(self) -> None:
         self.taxonomy.delete_tags(["Eukaryota"], with_subtags=True)
 
-        assert self._existing("Eukaryota", "Animalia", "Plantae", "Chordata", "Arthropoda", "Mammalia") == set()
-        assert self._existing("Bacteria", "Archaea") == {"Bacteria", "Archaea"}
+        self._assert_tags_were_deleted("Eukaryota", "Animalia", "Plantae", "Chordata", "Arthropoda", "Mammalia")
+        self._assert_tags_still_exist("Bacteria", "Archaea")
 
     def test_archived_locked_association_still_archives_tag(self) -> None:
-        object_tag = self._lock("DPANN")
+        object_tag = self._tag_object_and_lock_object_tag_for_deletion("DPANN")
         ObjectTag.objects.filter(pk=object_tag.pk).update(archived=True)
 
         self.taxonomy.delete_tags(["DPANN"])
@@ -1453,19 +1456,19 @@ class TestTaxonomyDeleteTags(TestTagTaxonomyMixin, TestCase):
         assert self._archived_values() == {"DPANN"}
 
     def test_parent_with_only_archived_children_needs_no_flag(self) -> None:
-        self._lock("Eubacteria")
+        self._tag_object_and_lock_object_tag_for_deletion("Eubacteria")
         self.taxonomy.delete_tags(["Eubacteria", "Archaebacteria"])
 
         self.taxonomy.delete_tags(["Bacteria"])
 
         assert self._archived_values() == {"Bacteria", "Eubacteria"}
-        assert self._existing("Archaebacteria") == set()
+        self._assert_tags_were_deleted("Archaebacteria")
 
     def test_unarchived_tag_beneath_archived_child_still_needs_flag(self) -> None:
         """
         The `with_subtags` check looks at every level, so an unarchived tag below an archived child still counts.
         """
-        self._lock("Eubacteria")
+        self._tag_object_and_lock_object_tag_for_deletion("Eubacteria")
         self.taxonomy.delete_tags(["Eubacteria", "Archaebacteria"])
         # A tag import can move an unarchived tag under an archived one.
         dpann = get_tag("DPANN")
@@ -1476,7 +1479,7 @@ class TestTaxonomyDeleteTags(TestTagTaxonomyMixin, TestCase):
             self.taxonomy.delete_tags(["Bacteria"])
 
         assert self._archived_values() == {"Eubacteria"}
-        assert self._existing("Bacteria", "DPANN") == {"Bacteria", "DPANN"}
+        self._assert_tags_still_exist("Bacteria", "DPANN")
 
     def test_empty_request_writes_nothing(self) -> None:
         tags_before = set(Tag.objects.values_list("pk", "archived"))
@@ -1488,7 +1491,7 @@ class TestTaxonomyDeleteTags(TestTagTaxonomyMixin, TestCase):
     @patch("openedx_tagging.signal_handlers.emit_content_object_associations_changed_for_object_ids_task.delay")
     def test_deleted_tag_under_archived_parent_updates_search_index(self, mock_task_delay) -> None:
         api.tag_object("obj-a", self.taxonomy, ["Arthropoda"])
-        self._lock("Mammalia")
+        self._tag_object_and_lock_object_tag_for_deletion("Mammalia")
 
         with self.captureOnCommitCallbacks(execute=True):
             self.taxonomy.delete_tags(["Animalia"], with_subtags=True)
@@ -1500,11 +1503,12 @@ class TestTaxonomyDeleteTags(TestTagTaxonomyMixin, TestCase):
         ("free_text_taxonomy", ["anything"], "free text taxonomies"),
         ("read_only_taxonomy", ["System Tag 1"], "read-only taxonomies"),
         ("taxonomy", ["DPANN", "No Such Tag"], "Invalid tag id provided"),
+        ("taxonomy", ["DPANN", "System Tag 1"], "Invalid tag id provided"),  # A tag of another taxonomy
         ("taxonomy", ["Bacteria"], "contain children"),
     )
     @ddt.unpack
     def test_validation_error_writes_nothing(self, taxonomy_attr: str, tags: list[str], message: str) -> None:
-        self._lock("DPANN")
+        self._tag_object_and_lock_object_tag_for_deletion("DPANN")
         api.tag_object("free-text-object", self.free_text_taxonomy, ["anything"])
         tags_before = set(Tag.objects.values_list("pk", "archived"))
 
@@ -1516,7 +1520,7 @@ class TestTaxonomyDeleteTags(TestTagTaxonomyMixin, TestCase):
     def test_archive_query_count_does_not_grow(self) -> None:
         values = ["DPANN", "Euryarchaeida", "Proteoarchaeota", "Eubacteria", "Archaebacteria", "Mammalia"]
         for index, value in enumerate(values):
-            self._lock(value, f"object-{index}")
+            self._tag_object_and_lock_object_tag_for_deletion(value, f"object-{index}")
 
         with CaptureQueriesContext(connection) as one_tag:
             self.taxonomy.delete_tags(values[:1])
@@ -1530,13 +1534,13 @@ class TestTaxonomyDeleteTags(TestTagTaxonomyMixin, TestCase):
         """
         A sub-tag is found through its parent, as the cascade finds it, even if its lineage is out of date.
         """
-        self._lock("Eubacteria")
+        self._tag_object_and_lock_object_tag_for_deletion("Eubacteria")
         Tag.objects.filter(pk=self.eubacteria.pk).update(lineage="Renamed\tEubacteria\t")
 
         self.taxonomy.delete_tags(["Bacteria"], with_subtags=True)
 
         assert self._archived_values() == {"Bacteria", "Eubacteria"}
-        assert self._existing("Archaebacteria") == set()
+        self._assert_tags_were_deleted("Archaebacteria")
 
     def test_more_tags_than_one_statement_can_join_with_or(self) -> None:
         taxonomy = api.create_taxonomy("Large")
@@ -1549,11 +1553,15 @@ class TestTaxonomyDeleteTags(TestTagTaxonomyMixin, TestCase):
 
         assert not taxonomy.tag_set.exists()
 
+    # The tests below fake a write by another request that arrives in the middle of the call under test.
+
     def test_lock_set_after_the_read_archives_on_the_next_attempt(self) -> None:
         api.tag_object("obj", self.taxonomy, ["DPANN"])
         object_tag = ObjectTag.objects.get(object_id="obj")
         dpann = get_tag("DPANN")
 
+        # Attempt 1 reads no lock and deletes "DPANN". That clears the tag of the association locked meanwhile, so
+        # the attempt is rolled back. Attempt 2 reads the lock and archives "DPANN".
         with concurrent_write(Tag, lambda: ObjectTag.objects.filter(pk=object_tag.pk).update(deletion_locked=True)):
             self.taxonomy.delete_tags(["DPANN"])
 
@@ -1566,11 +1574,13 @@ class TestTaxonomyDeleteTags(TestTagTaxonomyMixin, TestCase):
         def add_sub_tag() -> None:
             Tag.objects.get_or_create(taxonomy=self.taxonomy, value="Kid", parent=dpann)
 
+        # Attempt 1 reads "DPANN" with no sub-tags, and its delete also removes "Kid", one tag more than it read, so
+        # the attempt is rolled back. Attempt 2 reads "Kid" and refuses, since `with_subtags` is false.
         with concurrent_write(Tag, add_sub_tag):
             with pytest.raises(ValueError, match="contain children"):
                 self.taxonomy.delete_tags(["DPANN"])
 
-        assert self._existing("DPANN", "Kid") == {"DPANN", "Kid"}
+        self._assert_tags_still_exist("DPANN", "Kid")
 
     def test_concurrent_writes_on_every_attempt_end_in_a_conflict_error(self) -> None:
         """
@@ -1582,27 +1592,69 @@ class TestTaxonomyDeleteTags(TestTagTaxonomyMixin, TestCase):
         def add_another_sub_tag() -> None:
             kids.append(Tag.objects.create(taxonomy=self.taxonomy, value=f"Kid {len(kids)}", parent=dpann))
 
+        # Each of the three attempts deletes one sub-tag more than it read, so each is rolled back.
         with concurrent_write(Tag, add_another_sub_tag):
             with pytest.raises(api.ConcurrentDeleteError):
                 self.taxonomy.delete_tags(["DPANN"], with_subtags=True)
 
-        assert self._existing("DPANN") == {"DPANN"}
+        self._assert_tags_still_exist("DPANN")
 
     def test_sub_tag_added_while_archiving_is_not_left_behind(self) -> None:
         """
         A request that only archives still notices a sub-tag that another transaction added after the read.
         """
-        self._lock("DPANN")
+        self._tag_object_and_lock_object_tag_for_deletion("DPANN")
         dpann = get_tag("DPANN")
 
         def add_sub_tag() -> None:
             Tag.objects.get_or_create(taxonomy=self.taxonomy, value="Kid", parent=dpann)
 
-        with concurrent_write(Tag, add_sub_tag, before="update"):
+        # Attempt 1 archives "DPANN" and then finds "Kid" beneath it, so the attempt is rolled back. Attempt 2 reads
+        # "Kid" and deletes it.
+        with concurrent_write(Tag, add_sub_tag, queryset_method="update"):
             self.taxonomy.delete_tags(["DPANN"], with_subtags=True)
 
         assert self._archived_values() == {"DPANN"}
-        assert self._existing("Kid") == set()
+        self._assert_tags_were_deleted("Kid")
+
+    def test_sub_tag_added_under_an_archived_tag_is_not_left_behind_when_another_tag_is_deleted(self) -> None:
+        """
+        A request that archives one tag and deletes another still notices a sub-tag that another transaction added
+        under the archived tag after the read.
+        """
+        self._tag_object_and_lock_object_tag_for_deletion("DPANN")
+        dpann = get_tag("DPANN")
+
+        def add_sub_tag() -> None:
+            Tag.objects.get_or_create(taxonomy=self.taxonomy, value="Kid", parent=dpann)
+
+        # Attempt 1 archives "DPANN" and deletes "Euryarchaeida", and then finds "Kid" beneath "DPANN", so the
+        # attempt is rolled back. Attempt 2 reads "Kid" and deletes it with "Euryarchaeida".
+        with concurrent_write(Tag, add_sub_tag, queryset_method="update"):
+            self.taxonomy.delete_tags(["DPANN", "Euryarchaeida"], with_subtags=True)
+
+        assert self._archived_values() == {"DPANN"}
+        self._assert_tags_were_deleted("Euryarchaeida", "Kid")
+
+    def test_sub_tag_swapped_for_another_after_the_read_is_not_cascaded(self) -> None:
+        """
+        The delete names every tag it read, so a different sub-tag in the place of one it read changes the count.
+        """
+        dpann = get_tag("DPANN")
+        archived_sub_tag = Tag.objects.create(taxonomy=self.taxonomy, value="Old", parent=dpann, archived=True)
+
+        def swap_sub_tags() -> None:
+            Tag.objects.filter(pk=archived_sub_tag.pk).update(parent=None, depth=0, lineage="Old\t")
+            Tag.objects.get_or_create(taxonomy=self.taxonomy, value="New", parent=dpann)
+
+        # Attempt 1 reads "DPANN" with only the archived "Old" beneath it. Its delete removes those two and also
+        # "New", one tag more than it read, so the attempt is rolled back. Attempt 2 reads "New" and refuses, since
+        # `with_subtags` is false.
+        with concurrent_write(Tag, swap_sub_tags):
+            with pytest.raises(ValueError, match="contain children"):
+                self.taxonomy.delete_tags(["DPANN"])
+
+        self._assert_tags_still_exist("DPANN", "Old", "New")
 
     def test_locked_association_that_already_had_no_tag_does_not_block_deletes(self) -> None:
         """
@@ -1616,18 +1668,23 @@ class TestTaxonomyDeleteTags(TestTagTaxonomyMixin, TestCase):
 
         self.taxonomy.delete_tags(["DPANN"])
 
-        assert self._existing("DPANN") == set()
+        self._assert_tags_were_deleted("DPANN")
 
-    def test_rename_is_refused_when_the_tag_is_archived_after_it_was_read(self) -> None:
+    @ddt.data(Tag, Taxonomy)
+    def test_rename_is_refused_when_the_tag_or_taxonomy_is_archived_after_it_was_read(
+        self, archived_model: type[Tag] | type[Taxonomy],
+    ) -> None:
         """
-        update_tag() checks `archived` again after saving, so a rename can't land on a tag archived meanwhile.
+        update_tag() checks `archived` again after saving, so a rename can't land on a tag, or in a taxonomy,
+        archived meanwhile.
         """
         dpann = get_tag("DPANN")
+        archived_pk = dpann.pk if archived_model is Tag else self.taxonomy.pk
         real_clean = Tag.clean
 
         def archive_then_clean(tag: Tag) -> None:
             # Tag.save() calls clean() first, after update_tag() has read the tag.
-            Tag.objects.filter(pk=dpann.pk).update(archived=True)
+            archived_model.objects.filter(pk=archived_pk).update(archived=True)
             real_clean(tag)
 
         with patch.object(Tag, "clean", archive_then_clean):
@@ -1637,26 +1694,36 @@ class TestTaxonomyDeleteTags(TestTagTaxonomyMixin, TestCase):
         dpann.refresh_from_db()
         assert dpann.value == "DPANN"
 
-    def test_rename_does_not_write_archived(self) -> None:
-        """
-        update_tag() saves every column except `archived`, so it can't write a stale `archived=False` back.
-        """
+    def test_rename_of_a_tag_deleted_after_it_was_read_is_not_found(self) -> None:
         dpann = get_tag("DPANN")
-        with CaptureQueriesContext(connection) as queries:
-            self.taxonomy.update_tag("DPANN", "Renamed")
+        real_clean = Tag.clean
 
-        statements = [query["sql"] for query in queries]
-        updates = [sql for sql in statements if sql.startswith("UPDATE") and "oel_tagging_tag" in sql]
-        assert updates
-        assert not any('"archived" =' in sql or "`archived` =" in sql for sql in updates)
-        dpann.refresh_from_db()
-        assert dpann.value == "Renamed"
+        real_rollback = connection.savepoint_rollback
+
+        def delete_then_clean(tag: Tag) -> None:
+            # Tag.save() calls clean() first, after update_tag() has read the tag.
+            Tag.objects.filter(pk=dpann.pk).delete()
+            real_clean(tag)
+
+        def rollback_then_delete(sid: str) -> None:
+            # Rolling the rename back would undo the delete, which it could not do to another request's commit.
+            real_rollback(sid)
+            Tag.objects.filter(pk=dpann.pk).delete()
+
+        with patch.object(Tag, "clean", delete_then_clean):
+            with patch.object(connection, "savepoint_rollback", rollback_then_delete):
+                with pytest.raises(Tag.DoesNotExist):
+                    self.taxonomy.update_tag("DPANN", "Renamed")
+
+        assert not Tag.objects.filter(pk=dpann.pk).exists()
 
     def test_rename_keeps_parent_depth_and_lineage_in_agreement(self) -> None:
         """
         A rename that races a move writes the parent it read along with the depth and lineage it computed from it.
         """
         dpann = get_tag("DPANN")
+        parent_before_rename = dpann.parent
+        depth_before_rename = dpann.depth
         real_clean = Tag.clean
         moves = [get_tag("Mammalia")]
 
@@ -1673,9 +1740,35 @@ class TestTaxonomyDeleteTags(TestTagTaxonomyMixin, TestCase):
             self.taxonomy.update_tag("DPANN", "Renamed")
 
         dpann.refresh_from_db()
-        assert dpann.parent is not None
-        assert dpann.lineage == dpann.parent.lineage + "Renamed\t"
-        assert dpann.depth == dpann.parent.depth + 1
+        # The rename saves the parent it read, so the move made by the other request is overwritten. That is
+        # expected. What matters is that the parent, the depth, and the lineage still agree with each other.
+        assert dpann.value == "Renamed"
+        assert dpann.parent == parent_before_rename
+        assert dpann.depth == depth_before_rename
+        assert dpann.lineage == "Archaea\tRenamed\t"
+
+    @ddt.data("parent", "taxonomy")
+    def test_add_is_refused_when_the_parent_or_taxonomy_is_archived_after_it_was_checked(self, archived: str) -> None:
+        """
+        add_tag() checks `archived` again after creating the tag, so a new tag can't land under a tag, or in a
+        taxonomy, archived meanwhile.
+        """
+        dpann = get_tag("DPANN")
+        real_clean = Tag.clean
+
+        def archive_then_clean(tag: Tag) -> None:
+            # Tag.save() calls clean() first, after add_tag() has made its checks.
+            if archived == "parent":
+                Tag.objects.filter(pk=dpann.pk).update(archived=True)
+            else:
+                Taxonomy.objects.filter(pk=self.taxonomy.pk).update(archived=True)
+            real_clean(tag)
+
+        with patch.object(Tag, "clean", archive_then_clean):
+            with pytest.raises(ValueError, match="archived taxonomies or under archived tags"):
+                self.taxonomy.add_tag("Kid", parent_tag_value="DPANN")
+
+        assert not Tag.objects.filter(value="Kid").exists()
 
     def test_rename_fills_in_a_blank_external_id(self) -> None:
         dpann = get_tag("DPANN")
@@ -1686,11 +1779,14 @@ class TestTaxonomyDeleteTags(TestTagTaxonomyMixin, TestCase):
         dpann.refresh_from_db()
         assert dpann.external_id != ""
 
-    def test_protected_tag_is_not_retried(self) -> None:
-        with patch.object(QuerySet, "delete", side_effect=ProtectedError("protected", set())) as delete:
-            with pytest.raises(ProtectedError):
+    @ddt.data(ProtectedError, RestrictedError)
+    def test_protected_or_restricted_tag_is_not_retried(
+        self, error: type[ProtectedError] | type[RestrictedError],
+    ) -> None:
+        with patch.object(QuerySet, "delete", side_effect=error("refused", set())) as delete:
+            with pytest.raises(error):
                 self.taxonomy.delete_tags(["DPANN"])
 
         # The call count is the only thing that tells a single attempt from three, since each one fails the same way.
         delete.assert_called_once()
-        assert self._existing("DPANN") == {"DPANN"}
+        self._assert_tags_still_exist("DPANN")

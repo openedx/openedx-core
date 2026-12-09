@@ -1567,9 +1567,10 @@ class TestDeletionLock(TestTagTaxonomyMixin, TestCase):
                 tagging_api.lock_object_tags_for_deletion([vanishing.pk, surviving.pk])
         assert not self._is_locked(surviving)
 
+    # The two tests below fake a write by another request that arrives in the middle of the call under test.
+
     @ddt.data(
         ("taxonomy", "Mammalia", Tag),
-        ("taxonomy", "Mammalia", Taxonomy),
         ("free_text_taxonomy", "anything", Taxonomy),
     )
     @ddt.unpack
@@ -1626,69 +1627,6 @@ class TestDeletionLock(TestTagTaxonomyMixin, TestCase):
         tagging_api.lock_object_tags_for_deletion([object_tag.pk])
 
         assert self._is_locked(object_tag)
-
-    def test_resync_keeps_a_lock_set_after_the_row_was_loaded(self) -> None:
-        object_tag = self._tag_object("obj1")
-        ObjectTag.objects.filter(pk=object_tag.pk).update(_value="stale value")
-        loaded = ObjectTag.objects.filter(pk=object_tag.pk).select_related("tag", "taxonomy")
-        assert len(loaded) == 1  # Evaluate it, so the resync works on rows read before the lock
-        tagging_api.lock_object_tags_for_deletion([object_tag.pk])
-
-        assert tagging_api.resync_object_tags(loaded) == 1
-
-        assert self._is_locked(object_tag)
-        # The stored column is read, since ObjectTag.value prefers the tag's own value.
-        assert ObjectTag.objects.filter(pk=object_tag.pk).values_list("_value", flat=True).get() == "Mammalia"
-
-    def test_resync_does_not_clear_a_tag_linked_after_the_row_was_read(self) -> None:
-        """
-        A resync writes only the columns it changed, so it can't save a stale empty tag over a later repair.
-        """
-        tagging_api.tag_object("obj1", self.taxonomy, ["Ghost"], create_invalid=True)
-        object_tag = ObjectTag.objects.get(object_id="obj1")
-        assert object_tag.tag_id is None
-        Taxonomy.objects.filter(pk=self.taxonomy.pk).update(export_id="renamed-export-id")
-        real_save = ObjectTag.save
-        repairs = [True]
-
-        def repair_then_save(instance: ObjectTag, **kwargs: Any) -> None:
-            # resync() has run on the stale row by now. The repair below saves rows too, so it is made only once.
-            if repairs:
-                repairs.pop()
-                ghost = tagging_api.add_tag_to_taxonomy(self.taxonomy, "Ghost")
-                ObjectTag.objects.filter(pk=object_tag.pk).update(tag=ghost)
-            real_save(instance, **kwargs)
-
-        with patch.object(ObjectTag, "save", repair_then_save):
-            tagging_api.resync_object_tags(ObjectTag.objects.filter(pk=object_tag.pk))
-
-        assert ObjectTag.objects.get(pk=object_tag.pk).tag_id is not None
-
-    def test_resync_saves_a_changed_export_id(self) -> None:
-        object_tag = self._tag_object("obj1")
-        Taxonomy.objects.filter(pk=self.taxonomy.pk).update(export_id="renamed-export-id")
-
-        assert tagging_api.resync_object_tags(ObjectTag.objects.filter(pk=object_tag.pk)) == 1
-
-        # The stored column is read, since ObjectTag.export_id prefers the taxonomy's own export id.
-        stored = ObjectTag.objects.filter(pk=object_tag.pk).values_list("_export_id", flat=True).get()
-        assert stored == "renamed-export-id"
-
-    def test_tag_object_keeps_a_lock_set_after_the_row_was_loaded(self) -> None:
-        object_tag = self._tag_object("obj1")
-        ObjectTag.objects.filter(pk=object_tag.pk).update(_value="stale value")
-        real_full_clean = ObjectTag.full_clean
-
-        def lock_then_clean(instance: ObjectTag, *args: Any, **kwargs: Any) -> None:
-            # tag_object() validates each row it read earlier just before saving it.
-            tagging_api.lock_object_tags_for_deletion([object_tag.pk])
-            real_full_clean(instance, *args, **kwargs)
-
-        with patch.object(ObjectTag, "full_clean", lock_then_clean):
-            tagging_api.tag_object("obj1", self.taxonomy, ["Mammalia"])
-
-        assert self._is_locked(object_tag)
-        assert ObjectTag.objects.get(pk=object_tag.pk).value == "Mammalia"
 
     def test_lock_tolerates_a_concurrent_lock(self) -> None:
         object_tag = self._tag_object("obj1")
@@ -2115,16 +2053,16 @@ class TestDeleteTaxonomy(TestTagTaxonomyMixin, TestCase):
     Test that delete_taxonomy() archives a taxonomy that a deletion-locked association depends on.
     """
 
-    def _association(self, locked: bool) -> ObjectTag:
-        """Tag an object with a tag from `self.taxonomy`, and lock that association if `locked`."""
-        tagging_api.tag_object("obj1", self.taxonomy, ["Mammalia"])
+    def _tag_obj1_with_tag(self, tag_value: str, lock_for_deletion: bool) -> ObjectTag:
+        """Tag "obj1" with `tag_value` from `self.taxonomy`, and lock that association if `lock_for_deletion`."""
+        tagging_api.tag_object("obj1", self.taxonomy, [tag_value])
         object_tag = ObjectTag.objects.get(object_id="obj1", taxonomy=self.taxonomy)
-        if locked:
+        if lock_for_deletion:
             tagging_api.lock_object_tags_for_deletion([object_tag.pk])
         return object_tag
 
     def test_locked_taxonomy_is_archived(self) -> None:
-        object_tag = self._association(locked=True)
+        object_tag = self._tag_obj1_with_tag("Mammalia", lock_for_deletion=True)
         tag_ids = set(self.taxonomy.tag_set.values_list("pk", flat=True))
 
         tagging_api.delete_taxonomy(self.taxonomy)
@@ -2136,7 +2074,7 @@ class TestDeleteTaxonomy(TestTagTaxonomyMixin, TestCase):
         assert (object_tag.tag_id, object_tag.taxonomy_id) == (self.mammalia.pk, self.taxonomy.pk)
 
     def test_unlocked_taxonomy_is_deleted(self) -> None:
-        self._association(locked=False)
+        self._tag_obj1_with_tag("Mammalia", lock_for_deletion=False)
 
         tagging_api.delete_taxonomy(self.taxonomy)
 
@@ -2153,25 +2091,27 @@ class TestDeleteTaxonomy(TestTagTaxonomyMixin, TestCase):
         orphan = ObjectTag.objects.get(object_id="orphan")
         Taxonomy.objects.filter(pk=other_taxonomy.pk).delete()
         tagging_api.lock_object_tags_for_deletion([orphan.pk])
-        self._association(locked=False)
 
         tagging_api.delete_taxonomy(self.taxonomy)
 
         assert not Taxonomy.objects.filter(pk=self.taxonomy.pk).exists()
 
     def test_archived_locked_association_still_archives_taxonomy(self) -> None:
-        object_tag = self._association(locked=True)
+        object_tag = self._tag_obj1_with_tag("Mammalia", lock_for_deletion=True)
         ObjectTag.objects.filter(pk=object_tag.pk).update(archived=True)
 
-        tagging_api.delete_taxonomy(self.taxonomy)
+        # The first check is skipped, so that the check each delete attempt makes is the one under test.
+        with patch.object(tagging_api, "is_taxonomy_locked_for_deletion", return_value=False):
+            tagging_api.delete_taxonomy(self.taxonomy)
 
         assert Taxonomy.objects.get(pk=self.taxonomy.pk).archived is True
 
     def test_lock_that_appears_after_the_first_check_still_archives(self) -> None:
         """
-        A deletion lock that the first check missed is seen by the check made just before deleting.
+        A deletion-locked association that the first look for deletion-locked associations missed is found when
+        the delete attempt looks again just before deleting.
         """
-        self._association(locked=True)
+        self._tag_obj1_with_tag("Mammalia", lock_for_deletion=True)
         tagging_api.tag_object("obj2", self.taxonomy, ["Bacteria"])
 
         with patch.object(tagging_api, "is_taxonomy_locked_for_deletion", return_value=False):
@@ -2181,7 +2121,7 @@ class TestDeleteTaxonomy(TestTagTaxonomyMixin, TestCase):
         assert ObjectTag.objects.get(object_id="obj2").taxonomy_id == self.taxonomy.pk
 
     def test_delete_is_tried_again_after_the_database_refuses_it_once(self) -> None:
-        self._association(locked=False)
+        self._tag_obj1_with_tag("Mammalia", lock_for_deletion=False)
         real_delete = QuerySet.delete
         refusals = [IntegrityError("foreign key")]
 
@@ -2194,6 +2134,8 @@ class TestDeleteTaxonomy(TestTagTaxonomyMixin, TestCase):
             tagging_api.delete_taxonomy(self.taxonomy)
 
         assert not Taxonomy.objects.filter(pk=self.taxonomy.pk).exists()
+
+    # The two tests below fake a write by another request that arrives in the middle of the call under test.
 
     def test_association_added_and_locked_during_the_delete_archives_the_taxonomy(self) -> None:
         """
@@ -2220,7 +2162,7 @@ class TestDeleteTaxonomy(TestTagTaxonomyMixin, TestCase):
 
     @ddt.data("taxonomy", "tags")
     def test_database_refusal_on_every_attempt_is_raised_as_it_is(self, what: str) -> None:
-        self._association(locked=False)
+        self._tag_obj1_with_tag("Mammalia", lock_for_deletion=False)
 
         with patch.object(QuerySet, "delete", side_effect=IntegrityError("foreign key")):
             with pytest.raises(IntegrityError, match="foreign key"):

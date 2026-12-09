@@ -4,7 +4,7 @@ Tagging API Views
 from __future__ import annotations
 
 from django.core import exceptions
-from django.db import models
+from django.db import models, transaction
 from django.http import Http404, HttpResponse
 from rest_framework import mixins, status
 from rest_framework.decorators import action
@@ -266,9 +266,18 @@ class TaxonomyView(TaggingExceptionHandlerMixin, ModelViewSet):
         return taxonomy
 
     def perform_update(self, serializer) -> None:
-        if serializer.instance.archived:
+        taxonomy = serializer.instance
+        if taxonomy.archived:
             raise ValidationError(ARCHIVED_TAXONOMY_MESSAGE)
-        super().perform_update(serializer)
+        with transaction.atomic():
+            # The save below writes every column of a taxonomy that was read earlier, `archived` included. This
+            # update changes nothing. It matches no row if the taxonomy was archived or deleted since it was read.
+            # Otherwise it holds the row until the save is committed, so a concurrent archive is applied after it.
+            if not Taxonomy.objects.filter(pk=taxonomy.pk, archived=False).update(archived=False):
+                if not Taxonomy.objects.filter(pk=taxonomy.pk).exists():
+                    raise Http404("Taxonomy not found")
+                raise ValidationError(ARCHIVED_TAXONOMY_MESSAGE)
+            super().perform_update(serializer)
 
     def get_queryset(self) -> models.QuerySet:
         """
