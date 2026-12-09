@@ -6,6 +6,7 @@ Each test runs the delete in one thread and pauses it inside its transaction, th
 connection act while the first still holds its locks.
 """
 import threading
+import time
 from collections.abc import Callable, Iterator
 from datetime import datetime, timezone
 from decimal import Decimal
@@ -469,6 +470,14 @@ def test_grade_write_and_hard_delete_fail_one_side_never_silently_delete_first(
     assert not StudentCompetencyCriterionStatus.objects.filter(user=user).exists()
 
 
+def wait_until_tag_row_is_locked(tag: Tag) -> None:
+    """Wait for another connection to take the lock on ``tag``'s row, the first thing a delete does."""
+    deadline = time.monotonic() + WAIT_SECONDS
+    while not tag_row_is_locked(tag):
+        assert time.monotonic() < deadline, "the delete never took the Tag row lock"
+        time.sleep(0.05)
+
+
 def pause_before_the_first_status_write(monkeypatch: pytest.MonkeyPatch) -> PausePoint:
     """Pause the grade write after it has set the deletion lock and before it writes its first status row."""
     pause = PausePoint()
@@ -481,6 +490,7 @@ def test_criterion_delete_waits_for_a_grade_write_that_has_set_the_deletion_lock
     leaf_and_criterion: tuple[CompetencyCriteriaGroup, CompetencyCriterion],
     monkeypatch: pytest.MonkeyPatch,
     start: Callable[..., Worker],
+    tag: Tag,
     user,
 ) -> None:
     """
@@ -498,6 +508,9 @@ def test_criterion_delete_waits_for_a_grade_write_that_has_set_the_deletion_lock
         grade = start(_grade_then_wait, user.id, criterion.object_tag.object_id, grade_reached, grade_release)
         pause.wait_until_reached()
         delete = start(delete_or_archive_competency_criterion, criterion.id, user)
+        # The delete holds the Tag row lock and is still running, so it is past its status check and waiting on
+        # the ObjectTag row lock. Without this, a delete that was slow to start would only begin after the grade.
+        wait_until_tag_row_is_locked(tag)
         assert delete.is_blocked()
     finally:
         pause.release.set()
@@ -515,6 +528,7 @@ def test_group_delete_waits_for_a_grade_write_that_has_set_the_deletion_lock(
     leaf_and_criterion: tuple[CompetencyCriteriaGroup, CompetencyCriterion],
     monkeypatch: pytest.MonkeyPatch,
     start: Callable[..., Worker],
+    tag: Tag,
     user,
 ) -> None:
     """
@@ -531,6 +545,8 @@ def test_group_delete_waits_for_a_grade_write_that_has_set_the_deletion_lock(
         grade = start(_grade_then_wait, user.id, criterion.object_tag.object_id, grade_reached, grade_release)
         pause.wait_until_reached()
         delete = start(delete_or_archive_competency_criteria_group, leaf.id, user)
+        # As above: the delete is past its status check and waiting on the ObjectTag row locks.
+        wait_until_tag_row_is_locked(tag)
         assert delete.is_blocked()
     finally:
         pause.release.set()
