@@ -8,7 +8,8 @@ import datetime
 from typing import TYPE_CHECKING
 
 from django.contrib import admin
-from django.db.models import Count, QuerySet
+from django.db.models import CharField, Count, QuerySet
+from django.db.models.functions import Lower
 from django.urls import reverse
 from django.utils.html import format_html
 from django.utils.translation import gettext_lazy as _
@@ -86,9 +87,23 @@ class CourseRunAdmin(admin.ModelAdmin):
 
     list_display = ["title", "created_date", "catalog_course", "org_code", "course_code", "run_code", "warnings"]
     readonly_fields = ("course_key",)
-    search_fields = ["title", "course_code", "run_code", "org_code"]
+    # course_key is case-sensitive (utf8mb4_bin on MySQL), so "icontains" on it would be case-sensitive there. Instead
+    # we search a lowercased alias of it (see get_queryset), which also covers searching by org, course code, or run.
+    search_fields = ["title", "course_key_lower"]
     # There may be thousands of catalog courses, so don't use <select>
     raw_id_fields = ["catalog_course"]
+
+    def get_queryset(self, request) -> QuerySet[CourseRun]:
+        """Add a lowercased course_key alias, for case-insensitive searching"""
+        return super().get_queryset(request).alias(course_key_lower=Lower("course_key", output_field=CharField()))
+
+    def get_search_results(self, request, queryset, search_term):
+        """
+        Lowercase the search term so it matches 'course_key_lower' on every database.
+
+        This makes no difference to the other search fields, which are already case-insensitive.
+        """
+        return super().get_search_results(request, queryset, search_term.lower())
 
     def get_readonly_fields(self, request, obj: CourseRun | None = None):
         if obj:  # editing an existing object
