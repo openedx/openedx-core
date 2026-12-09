@@ -36,6 +36,7 @@ class AssetAdmin(ReadOnlyModelAdmin):
             "learning_package",
             "publishable_entity",
             "publishable_entity__created_by",
+            "publishable_entity__draft__version__assetversion",
         )
 
     def draft_title(self, obj: Asset) -> str:

@@ -152,7 +152,8 @@ class Asset(PublishableEntityMixin):
     name.
     """
 
-    legacy_flat_path = case_sensitive_char_field(
+    # django-stubs can't see `null=True` through the helper, so declare the nullable type explicitly.
+    legacy_flat_path: models.CharField[str | None, str | None] = case_sensitive_char_field(  # type: ignore[assignment]
         max_length=PATH_MAX_LENGTH,
         null=True,
         blank=True,
