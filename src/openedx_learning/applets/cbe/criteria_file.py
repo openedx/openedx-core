@@ -1,7 +1,8 @@
 """
 The competency criteria file format that a course export writes.
 
-The file is JSON text with a top-level ``version``. Issue #696 adds the parser for it here.
+The file is JSON text with a top-level ``version``. The import parser planned in openedx-core#696 will
+live here too.
 """
 import json
 from typing import Any

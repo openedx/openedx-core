@@ -245,8 +245,9 @@ def _find_active_groups(
     and includes every group below it. ``group_id_to_branch_course_key_map`` maps the id of each
     active group to the key of the course run whose branch it is in, or to None for the root.
 
-    ``groups`` must hold every group of one competency, archived ones included, with ``course``
-    loaded; any order works, and ``active_groups`` follows it.
+    ``groups`` must hold each root it starts from and the full branches to evaluate below them,
+    archived rows included, with ``course`` loaded. Other branches of the same root may be left out.
+    Any order works, and ``active_groups`` follows it.
     """
     # Walk down from the roots instead of relying on row order. A group's parent is fixed once
     # saved, but a QuerySet.update() can still give a group a parent with a larger id, and
@@ -1079,7 +1080,11 @@ def _group_to_dict(
     children_by_parent_id: dict[int, list[CompetencyCriteriaGroup]],
     criteria_by_group_id: dict[int, list[CompetencyCriterion]],
 ) -> dict[str, Any] | None:
-    """Return the file's dict for a live ``group``, or None if no kept criterion is at or below it."""
+    """
+    Return the file's dict for a live ``group``.
+
+    Return None if neither ``group`` nor any group below it has a criterion in ``criteria_by_group_id``.
+    """
     child_dicts = [
         child_dict
         for child in children_by_parent_id.get(group.id, [])
@@ -1122,8 +1127,8 @@ def export_competency_criteria_for_course(course_key: CourseKey, object_ids: Ite
     database ids of groups or rules. This function does no permission check.
 
     :param course_key: the course run to export.
-    :param object_ids: the object ids (course and usage keys) that the export holds. Any iterable of
-        object id strings is accepted, and is read once.
+    :param object_ids: the ids of the objects in the export: the course key and the blocks' usage keys.
+        Any iterable of strings works; it is read once.
     :return: the file text, or None if the course run is unknown or nothing is left to record.
     """
     object_ids = frozenset(object_ids)

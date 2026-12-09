@@ -156,6 +156,7 @@ def test_file_name_constant_is_public():
 
 def _export(run: CourseRun, *block_ids: str) -> dict:
     """Export `run`'s criteria for the given blocks and return the parsed document."""
+    assert run.course_key is not None
     text = export_competency_criteria_for_course(run.course_key, _ids(run, *block_ids))
     assert text is not None
     return json.loads(text)
