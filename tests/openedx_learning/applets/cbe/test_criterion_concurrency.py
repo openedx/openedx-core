@@ -15,6 +15,7 @@ import pytest
 import rules
 from django.apps import apps
 from django.db import DatabaseError, IntegrityError, connection, transaction
+from django.db.models import ProtectedError
 from rules.permissions import permissions as rule_permissions
 
 from openedx_catalog.models import CourseRun
@@ -24,6 +25,7 @@ from openedx_learning.api import (
     GradedObjectScore,
     associate_competency_criterion,
     bulk_update_competency_criteria,
+    delete_or_archive_competency_criteria_group,
     delete_or_archive_competency_criterion,
     record_graded_object_statuses,
     update_competency_criteria_group,
@@ -465,3 +467,75 @@ def test_grade_write_and_hard_delete_fail_one_side_never_silently_delete_first(
         grade.result()
     assert not CompetencyCriterion.objects.filter(pk=criterion.pk).exists()
     assert not StudentCompetencyCriterionStatus.objects.filter(user=user).exists()
+
+
+def pause_before_the_first_status_write(monkeypatch: pytest.MonkeyPatch) -> PausePoint:
+    """Pause the grade write after it has set the deletion lock and before it writes its first status row."""
+    pause = PausePoint()
+    monkeypatch.setattr(cbe_api, "raise_status", pause.wrap(cbe_api.raise_status))
+    return pause
+
+
+@pytest.mark.parametrize("learner_progress", [False], ids=["hard delete"])
+def test_criterion_delete_waits_for_a_grade_write_that_has_set_the_deletion_lock(
+    leaf_and_criterion: tuple[CompetencyCriteriaGroup, CompetencyCriterion],
+    monkeypatch: pytest.MonkeyPatch,
+    start: Callable[..., Worker],
+    user,
+) -> None:
+    """
+    A hard delete that starts between a grade write's deletion lock and its first status row fails cleanly.
+
+    The grade holds the ObjectTag's row lock and next needs the criterion's. The delete takes the ObjectTag's
+    row lock before it touches the criterion, so it waits for the grade to commit and then fails on the new
+    status row with ``ProtectedError``. Taking the two row locks in the other order deadlocks here.
+    """
+    _, criterion = leaf_and_criterion
+    pause = pause_before_the_first_status_write(monkeypatch)
+    grade_reached, grade_release = threading.Event(), threading.Event()
+    grade_release.set()
+    try:
+        grade = start(_grade_then_wait, user.id, criterion.object_tag.object_id, grade_reached, grade_release)
+        pause.wait_until_reached()
+        delete = start(delete_or_archive_competency_criterion, criterion.id, user)
+        assert delete.is_blocked()
+    finally:
+        pause.release.set()
+
+    grade.result()
+    with pytest.raises(ProtectedError):
+        delete.result()
+    assert StudentCompetencyCriterionStatus.objects.filter(criterion=criterion, user=user).exists()
+    assert ObjectTag.objects.get(pk=criterion.object_tag_id).deletion_locked is True
+    assert delete_or_archive_competency_criterion(criterion.id, user).archived is True
+
+
+@pytest.mark.parametrize("learner_progress", [False], ids=["hard delete"])
+def test_group_delete_waits_for_a_grade_write_that_has_set_the_deletion_lock(
+    leaf_and_criterion: tuple[CompetencyCriteriaGroup, CompetencyCriterion],
+    monkeypatch: pytest.MonkeyPatch,
+    start: Callable[..., Worker],
+    user,
+) -> None:
+    """
+    A group delete that starts between a grade write's deletion lock and its first status row archives the subtree.
+
+    The group delete takes the row locks of its subtree's ObjectTags before it deletes anything, so it waits for
+    the grade to commit, then finds the new status row and archives instead of deleting.
+    """
+    leaf, criterion = leaf_and_criterion
+    pause = pause_before_the_first_status_write(monkeypatch)
+    grade_reached, grade_release = threading.Event(), threading.Event()
+    grade_release.set()
+    try:
+        grade = start(_grade_then_wait, user.id, criterion.object_tag.object_id, grade_reached, grade_release)
+        pause.wait_until_reached()
+        delete = start(delete_or_archive_competency_criteria_group, leaf.id, user)
+        assert delete.is_blocked()
+    finally:
+        pause.release.set()
+
+    grade.result()
+    assert delete.result().archived is True
+    assert StudentCompetencyCriterionStatus.objects.filter(criterion=criterion, user=user).exists()
+    assert CompetencyCriterion.objects.get(pk=criterion.pk).archived is True
