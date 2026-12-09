@@ -27,7 +27,8 @@ digraph pathway_fulfillment_flow {
     }
 
     waiver [label="staff waiver", shape=ellipse];
-    rows [label="stored attempts", shape=cylinder, style=""];
+    updates [label="status updates\n(append-only)", shape=cylinder, style=""];
+    rows [label="statuses", shape=cylinder, style=""];
     pages [label="learner pages\n(outline, dashboard)"];
     completion [label="sync_pathway_completion\n(records completion once)"];
 
@@ -37,8 +38,9 @@ digraph pathway_fulfillment_flow {
     reevaluate -> sync;
 
     sync -> evaluator [label="who meets\nthis option?", dir=both];
-    sync -> rows [label="writes"];
-    waiver -> rows [label="writes"];
+    sync -> updates [label="appends"];
+    waiver -> updates [label="appends"];
+    updates -> rows [label="worked out\nfrom"];
 
     rows -> pages [label="read"];
     rows -> completion [label="read"];

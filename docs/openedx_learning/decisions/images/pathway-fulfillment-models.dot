@@ -8,23 +8,16 @@ digraph pathway_fulfillment_models {
     item [label="Pathway Item"];
     option [label="Fulfillment option\n(on an Item version)"];
 
-    fulfillment [label=<PathwayItemAttempt<BR/><BR/><B>fulfills_item: bool</B><BR/>fulfillment_type_code<BR/>fulfillment_source<BR/>started_on<BR/>fulfilled_on<BR/>fulfillment_deadline<BR/>created>];
+    status [label=<PathwayItemStatus<BR/><BR/><B>is_fulfilled: bool</B><BR/>is_started: bool>];
+    update [label=<PathwayItemStatusUpdate<BR/>(append-only)<BR/><BR/>is_fulfilled, is_started<BR/>fulfillment_type_code<BR/>fulfillment_source<BR/>dates, for display<BR/>cause, and who and why if staff>];
+    plugin [label="extra detail,\ndefined by a plugin", style="rounded,dashed"];
 
-    subgraph cluster_extensions {
-        label="optional detail, for types that need it";
-        fontsize=10;
-        fontcolor="#4d4d4d";
-        style=dashed;
-        color="#b3b3b3";
-        manual [label="PathwayItemWaiver\n\ncreated_by\nreason"];
-        plugin [label="defined by a plugin", style="rounded,dashed"];
-    }
-
-    fulfillment -> user [label="learner"];
-    fulfillment -> item [label="attempt at"];
-    fulfillment -> option [label="through\n(empty for a waiver)", style=dashed];
+    status -> user [label="learner"];
+    status -> item [label="status for"];
+    status -> update [label="decided by"];
+    update -> status [label="history of", style=dashed];
+    update -> option [label="through\n(empty for a waiver)", style=dashed];
     item -> option [label="offers"];
 
-    manual -> fulfillment [label="extends", arrowhead=onormal];
-    plugin -> fulfillment [label="extends", arrowhead=onormal, style=dashed];
+    plugin -> update [label="extends", arrowhead=onormal, style=dashed];
 }
