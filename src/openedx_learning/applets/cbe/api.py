@@ -21,7 +21,7 @@ from opaque_keys.edx.keys import CourseKey, UsageKey
 from openedx_catalog.api import get_course_run
 from openedx_catalog.models_api import CourseRun
 from openedx_tagging import api as tagging_api
-from openedx_tagging.api import create_taxonomy, get_ancestor_tags, get_descendant_tags
+from openedx_tagging.api import create_taxonomy, get_ancestor_tags, get_descendant_tags, lock_object_tags_for_deletion
 from openedx_tagging.models import ObjectTag, Tag, Taxonomy
 from openedx_tagging.rules import ObjectTagPermissionItem, UserType
 
@@ -1100,8 +1100,8 @@ def record_graded_object_statuses(*, user_id: int, scores: Sequence[GradedObject
     """
     Record a learner's leaf-level competency status for each graded object in ``scores``.
 
-    UNSTABLE: the rollup and learner-status read entry points still to come may change what this
-    function returns without a deprecation cycle.
+    UNSTABLE: the rollup and learner-status read entry points still to come may change this function's
+    behavior or what it returns without a deprecation cycle.
 
     Call this only from inside the same transaction that also writes the grade: this function opens
     no transaction of its own and lets any storage error propagate rather than swallowing it, so the
@@ -1118,7 +1118,13 @@ def record_graded_object_statuses(*, user_id: int, scores: Sequence[GradedObject
     primary-key order within one call, and two calls in one transaction would form two ascending runs
     that can deadlock with a concurrent bulk update.
 
+    The tag association (``ObjectTag``) behind each evaluated criterion is locked against deletion before any
+    status is written, in the same transaction, so that a later removal archives it instead of deleting it.
+    The lock is permanent.
+
     :raises TransactionManagementError: if called outside an atomic block.
+    :raises ObjectTag.DoesNotExist: if a tag association behind an evaluated criterion is removed while this
+        function runs. No status is written, and retrying the grade write is safe.
     """
     # In autocommit mode get_or_create() would commit a leaf row on its own, apart from the grade.
     if not connection.in_atomic_block:
@@ -1142,8 +1148,7 @@ def record_graded_object_statuses(*, user_id: int, scores: Sequence[GradedObject
         .order_by("pk")
     )
 
-    now = datetime.now(tz=timezone.utc)
-    changed = 0
+    criteria_and_statuses_to_record: list[tuple[CompetencyCriterion, MasteryStatus]] = []
     for criterion in criteria:
         fraction = fraction_by_object_id[criterion.object_tag.object_id]
         rule = get_effective_competency_rule(criterion)
@@ -1156,13 +1161,28 @@ def record_graded_object_statuses(*, user_id: int, scores: Sequence[GradedObject
             )
             continue
         status = MasteryStatus.DEMONSTRATED if demonstrated else MasteryStatus.ATTEMPTED_NOT_DEMONSTRATED
+        criteria_and_statuses_to_record.append((criterion, status))
+
+    # Set the deletion lock before writing any status. Setting it takes a row lock on the association, and a status
+    # insert takes a row lock on its criterion. The tagging app's delete and the criterion and group deletes take
+    # those two row locks in the same order, which prevents a deadlock with them.
+    lock_object_tags_for_deletion(
+        {
+            criterion.object_tag_id
+            for criterion, _ in criteria_and_statuses_to_record
+            if not criterion.object_tag.deletion_locked
+        }
+    )
+
+    now = datetime.now(tz=timezone.utc)
+    changed = 0
+    for criterion, status in criteria_and_statuses_to_record:
         changed += raise_status(
             StudentCompetencyCriterionStatus.objects,
             lookup={"user_id": user_id, "criterion_id": criterion.pk},
             status=status,
             now=now,
         )
-
     return changed
 
 
@@ -1347,30 +1367,38 @@ def delete_or_archive_competency_criterion(criterion_id: int, user: UserType) ->
     ``PermissionDenied`` if ``user`` fails the permission check, and Django's ``ValidationError`` if
     the archive path's ``full_clean()`` rejects an invalid stored rule payload.
 
-    The first read and the permission check run before the lock. The rest runs in one transaction that
-    takes only one explicit lock, on the competency's Tag row, the lock every CBE authoring writer of its
+    The first read and the permission check run before any lock. The rest runs in one transaction that
+    first takes a row lock on the competency's Tag row, the lock every CBE authoring writer of its
     criteria takes first, so a concurrent create waits until this call commits. The lock is held until the
     request commits, so other authoring writers for this competency, and inserts that reference its Tag
-    row, wait meanwhile.
+    row, wait meanwhile. A hard delete then takes a row lock on the criterion's ObjectTag before it
+    deletes the criterion. A grade write and the tagging app's delete take those two row locks in the
+    same order, which prevents a deadlock with either.
 
     The re-read under the lock and the ancestor walk's ``exists()`` checks rely on READ COMMITTED, the
     isolation level this repo always runs (see ``AGENTS.md``): they must see concurrent commits.
 
     A learner's grade saved at the same moment as a hard delete never loses data silently, but it can
     fail one side with an error. The delete checks for a status row and then deletes the criterion, and a
-    grade write that inserts a status row in between is not waited for. There are three variants when
+    grade write that inserts a status row in between is not waited for. There are four variants when
     the grade is the one that gets in first:
 
     - A status row committed before the status check: the delete archives the criterion, the normal path.
     - A status row committed after the check and before ``criterion.delete()`` collects its rows:
       ``ProtectedError``.
-    - A status row inserted but not yet committed when the delete runs: the delete waits for the grade
-      transaction, then fails the foreign-key check with ``IntegrityError``.
+    - A grade write that has set the deletion lock on the ObjectTag and not yet committed: the delete
+      waits for the grade transaction at its ObjectTag row lock, then fails with ``ProtectedError``.
+    - A status row inserted but not yet committed when the delete runs, on an ObjectTag that was already
+      deletion-locked: the delete waits for the grade transaction, then fails the foreign-key check with
+      ``IntegrityError``.
 
     ``ProtectedError`` is a subclass of ``IntegrityError``. Either one rolls this transaction back and
     leaves the criterion in place, and the REST view maps both to a retryable 409, since a second delete
-    archives the criterion. If the DELETE comes first instead, the grade's INSERT waits for it to commit
-    and then fails inside the learner's grade transaction.
+    archives the criterion. If the delete comes first instead, the grade fails inside the learner's grade
+    transaction. When the delete also removes the criterion's ObjectTag, which it does unless another
+    criterion references it, the grade's lock call waits for the delete to commit, finds the ObjectTag
+    gone, and raises ``ObjectTag.DoesNotExist`` before any status is written. Otherwise the grade's status
+    insert waits for the delete to commit and fails the foreign-key check with ``IntegrityError``.
     """
     criterion = CompetencyCriterion.objects.select_related("group__tag__taxonomy", "object_tag").get(pk=criterion_id)
     # The create path only accepts competency tags, and a group's tag never changes, so its taxonomy is set.
@@ -1397,6 +1425,9 @@ def delete_or_archive_competency_criterion(criterion_id: int, user: UserType) ->
             return CriterionDeletionResult(id=criterion_id, archived=True)
         group = criterion.group
         object_tag = criterion.object_tag
+        # Take the ObjectTag's row lock before the criterion's. A grade write and the tagging app's delete both
+        # take the two in that order, and deleting the criterion first can deadlock with either of them.
+        ObjectTag.objects.select_for_update().filter(pk=object_tag.id).first()
         _set_history_user(criterion, user)
         criterion.delete()
         # Only this criterion's own ObjectTag is a candidate, and only while no other criterion uses it.
@@ -1505,9 +1536,11 @@ def delete_or_archive_competency_criteria_group(group_id: int, user: UserType) -
     On a hard delete, only the ObjectTags of the subtree's criteria that no other criterion
     references are removed; no other tag on the object is touched.
 
-    The first read and the permission check run before the lock. The rest runs in one transaction that
-    takes only one explicit lock, on the competency's Tag row, the same lock a create or a criterion
-    delete for that competency takes first, so those wait until this call commits.
+    The first read and the permission check run before any lock. The rest runs in one transaction that
+    first takes a row lock on the competency's Tag row, the same lock a create or a criterion
+    delete for that competency takes first, so those wait until this call commits. A hard delete then
+    takes row locks on the ObjectTags of the subtree's criteria before it deletes anything, the order a
+    grade write and the tagging app's delete also use, which prevents a deadlock with either.
 
     A learner status written concurrently, after this call's progress check, makes the call
     archive the subtree instead of deleting it, provided a second progress check finds a status on
@@ -1566,6 +1599,15 @@ def delete_or_archive_competency_criteria_group(group_id: int, user: UserType) -
                 # fail on its PROTECT foreign key, and only this block must roll back.
                 with transaction.atomic():
                     parent_group = target_group.parent
+                    # Take the row locks of the subtree's ObjectTags, in primary key order, before any criterion
+                    # is deleted. A grade write and the tagging app's delete both lock an ObjectTag before its
+                    # criterion, and deleting the criteria first can deadlock with either of them.
+                    list(
+                        ObjectTag.objects.select_for_update()
+                        .filter(pk__in={criterion.object_tag_id for criterion in criteria})
+                        .order_by("pk")
+                        .values_list("pk", flat=True)
+                    )
                     _set_history_user(target_group, user)
                     target_group.delete()
                     _delete_orphaned_object_tags({criterion.object_tag_id for criterion in criteria})
