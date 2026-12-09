@@ -16,14 +16,15 @@ Context
 **Pathway structure.** A Pathway and each of its Pathway Items are separately versioned and published. A published
 Pathway version lists Items without pinning their versions, so the requirements in force for learners are: the Items
 listed by the published Pathway version, each as defined by its own published version. An Item version holds zero or
-more fulfillment options. Meeting any one option fulfills the Item.
+more fulfillment options. Meeting any one option fulfills the Item. An Item version's options are ordered by priority.
+The order plays no part in fulfillment. It decides which option a learner starts on when they begin the Item, and
+which to show a learner who is working on several.
 
 **Course runs.** The only ``FulfillmentOption`` sub-type today is passing one specific course run. Authors list the
 runs that count for an Item one by one, and the runs may belong to different catalog courses. The list is explicit,
-and not "any run of this course", so that older runs of a course do not count automatically. Each Item also names a
-default course run, which is the one a learner is enrolled in when they begin the Item, along with an enrollment
-track if the course has several. Further sub-types are expected, defined in this repository, in
-``openedx-platform``, or in third-party plugins.
+and not "any run of this course", so that older runs of a course do not count automatically. Each course run option
+also holds the enrollment track to enroll the learner in, if the course has several. Further sub-types are expected,
+defined in this repository, in ``openedx-platform``, or in third-party plugins.
 
 **Enrollment.** A ``PathwayEnrollment`` in ``openedx_catalog`` ties a learner to a Catalog Pathway.
 
