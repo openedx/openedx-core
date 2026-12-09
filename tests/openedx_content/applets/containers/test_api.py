@@ -1404,9 +1404,9 @@ def test_get_entities_in_container_unpinned_child_deleted_before_publish(
     if publish_how == "publish_all_drafts":
         publishing_api.publish_all_drafts(lp_id)
     elif publish_how == "publish_container":
-        publishing_api.publish_entities(lp_id, [parent_of_two.pk])
+        publishing_api.publish_entities(lp_id, [parent_of_two.id])
     else:
-        publishing_api.publish_entities(lp_id, [parent_of_two.pk, child_entity1.pk])
+        publishing_api.publish_entities(lp_id, [parent_of_two.id, child_entity1.pk])
 
     assert not Published.objects.filter(entity_id=child_entity1.pk).exists()
     expected = [Entry(child_entity2.versioning.draft, pinned=False)]
