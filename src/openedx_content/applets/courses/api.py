@@ -100,6 +100,8 @@ def create_course_content(
             if learning_package is None:
                 learning_package = publishing_api.create_learning_package(
                     package_ref=_generate_package_ref(course_run.course_key),
+                    # To give the learning package a human readable title, we use the course title.
+                    # For now we are not planning to keep the titles in sync; it's just to help identify the package.
                     title=course_run.title,
                     created=created,
                 )
@@ -128,12 +130,6 @@ def get_or_create_course_content(
     ``get_or_create()``. This is safe to call concurrently: if another caller
     creates the ``CourseContent`` first, the Learning Package created by this
     call is rolled back and the other caller's ``CourseContent`` is returned.
-
-    ⚠️ Only call this from code that is deliberately setting up a course run to
-    store its content in ``openedx_content``. Never call it from code that is
-    just reading content, or merely looking up a course run's content could
-    create an empty Learning Package for it. Use ``get_course_content()`` or
-    ``get_learning_package_for_course_run()`` to read.
 
     Raises ``CourseRun.DoesNotExist`` if no such course run exists.
     """
