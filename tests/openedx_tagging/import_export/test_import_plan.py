@@ -8,7 +8,7 @@ from django.db import transaction
 from django.test.testcases import TestCase
 
 from openedx_tagging.import_export.actions import CreateTag, DeleteTag
-from openedx_tagging.import_export.exceptions import ArchivedTagCollisionError, TagImportError
+from openedx_tagging.import_export.exceptions import ArchivedTagCollisionError, DeletedParentError, TagImportError
 from openedx_tagging.import_export.import_plan import TagImportPlan, TagItem
 from openedx_tagging.models import Tag, TagImportTask, Taxonomy
 
@@ -183,7 +183,6 @@ class TestTagImportPlan(TestImportActionMixin, TestCase):
                 {
                     'id': 'tag_4',
                     'value': 'Tag 4',
-                    'parent_id': 'tag_3',
                 },
             ],
             True,
@@ -206,7 +205,7 @@ class TestTagImportPlan(TestImportActionMixin, TestCase):
                     'id': 'tag_3',
                 },
                 {
-                    'name': 'without_changes',
+                    'name': 'update_parent',
                     'id': 'tag_4',
                 },
             ]
@@ -325,7 +324,6 @@ class TestTagImportPlan(TestImportActionMixin, TestCase):
                 {
                     'id': 'tag_4',
                     'value': 'Tag 4',
-                    'parent_id': 'tag_3',
                 },
             ],
             True,
@@ -336,7 +334,8 @@ class TestTagImportPlan(TestImportActionMixin, TestCase):
             "#2: Delete tag <TagItem> (tag_1 / Tag 1)\n"
             "#3: Delete tag <TagItem> (tag_2 / Tag 2)\n"
             "#4: Delete tag <TagItem> (tag_3 / Tag 3)\n"
-            "#5: No changes needed for <TagItem> (tag_4 / Tag 4)\n"
+            "#5: Update the parent of <Tag> (tag_4 / Tag 4) from parent "
+            "<Tag> (tag_3 / Tag 3) to None\n"
         ),
     )
     @ddt.unpack
@@ -388,7 +387,6 @@ class TestTagImportPlan(TestImportActionMixin, TestCase):
                 {
                     'id': 'tag_4',
                     'value': 'Tag 4',
-                    'parent_id': 'tag_3',
                 },
             ],
             True,
@@ -408,11 +406,10 @@ class TestTagImportPlan(TestImportActionMixin, TestCase):
             assert tag.value == tag_item.value
 
             # Checks any parent update
-            if not replace:
-                if not tag_item.parent_id:
-                    assert tag.parent is None
-                else:
-                    assert tag.parent.external_id == tag_item.parent_id
+            if not tag_item.parent_id:
+                assert tag.parent is None
+            else:
+                assert tag.parent.external_id == tag_item.parent_id
 
             tag_external_ids.append(tag_item.id)
 
@@ -1131,6 +1128,107 @@ class TestTagImportPlan(TestImportActionMixin, TestCase):
             [str(error) for error in plan.errors],
             [f"This import would leave tag {named_tag} more than 6 levels deep."],
         )
+
+    @staticmethod
+    def _deleted_parent_message(row: int, parent_id: str | None) -> str:
+        return (
+            f"Row {row}: Parent tag {parent_id} is deleted by this import, because the file has no row "
+            f"for it. Add a row for {parent_id} or change the parent_id."
+        )
+
+    def _error_messages(self) -> list[str]:
+        return [str(error) for error in self.import_plan.errors]
+
+    @ddt.data(
+        TagItem(id='tag_2', value='Tag 2', parent_id='tag_3'),  # moves tag_2
+        TagItem(id='tag_4', value='Tag 4', parent_id='tag_3'),  # keeps tag_4's parent
+        TagItem(id='tag_4', value='Tag 4', parent_id='TAG_3'),  # keeps tag_4's parent, in another case
+        TagItem(id='new_tag', value='New tag', parent_id='tag_3'),  # creates a tag
+        TagItem(id='tag_50', value='Tag 1', previous_id='tag_1', parent_id='tag_3'),  # renames tag_1
+    )
+    def test_generate_actions_row_under_deleted_parent_rejected(self, row: TagItem) -> None:
+        self.import_plan.generate_actions(tags=[row], replace=True)
+        assert self._error_messages() == [self._deleted_parent_message(1, row.parent_id)]
+
+    def test_generate_actions_deleted_parent_reported_for_every_row(self) -> None:
+        """
+        Each row naming the deleted parent gets its own error, spelled as the row spells it.
+        """
+        tags = [
+            TagItem(id='tag_4', value='Tag 4', parent_id='tag_3'),
+            TagItem(id='new_tag', value='New tag', parent_id='TAG_3'),
+        ]
+        self.import_plan.generate_actions(tags=tags, replace=True)
+        assert self._error_messages() == [
+            self._deleted_parent_message(1, "tag_3"),
+            self._deleted_parent_message(2, "TAG_3"),
+        ]
+
+    @ddt.data(
+        ('Photosynthesis', 'PHOTOSYNTHESIS'),  # every supported collation folds these
+        ('Straße', 'STRASSE'),  # casefold folds these; SQLite NOCASE does not
+        ('Café', 'Cafe'),  # MySQL's collation folds these; casefold does not
+    )
+    @ddt.unpack
+    def test_generate_actions_deleted_parent_follows_db_collation(self, stored_id: str, parent_id: str) -> None:
+        plan = self._plan_for_tree({stored_id: None})
+        collides = plan.taxonomy.tag_set.filter(external_id=parent_id).exists()
+
+        plan.generate_actions(tags=[TagItem(id='new_tag', value='New tag', parent_id=parent_id)], replace=True)
+
+        # On SQLite the Café case collides on neither side; it only bites on MySQL.
+        deleted_parent_errors = [e for e in plan.errors if isinstance(e, DeletedParentError)]
+        assert bool(deleted_parent_errors) == collides
+        # The row is rejected either way: its parent is deleted or unknown.
+        assert plan.errors
+
+    def test_generate_actions_deleted_parent_and_unknown_parent_told_apart(self) -> None:
+        tags = [
+            TagItem(id='tag_4', value='Tag 4', parent_id='tag_3'),
+            TagItem(id='new_tag', value='New tag', parent_id='ghost'),
+        ]
+        self.import_plan.generate_actions(tags=tags, replace=True)
+        assert self._error_messages() == [
+            self._deleted_parent_message(1, "tag_3"),
+            "Action error in 'create' (#6): Row 2: Unknown parent tag (ghost). Add a row for the parent to your file.",
+        ]
+
+    def test_generate_actions_deleted_parent_ignored_without_replace(self) -> None:
+        """
+        Without replace nothing is deleted, so a parent the file omits is not rejected.
+        """
+        tags = [
+            TagItem(id='tag_4', value='Tag 4', parent_id='tag_3'),
+            TagItem(id='new_tag', value='New tag', parent_id='tag_3'),
+        ]
+        self.import_plan.generate_actions(tags=tags, replace=False)
+        assert self._error_messages() == []
+
+    def test_generate_actions_parent_renamed_away_is_not_deleted_parent(self) -> None:
+        """
+        A parent renamed away is not deleted: only the stale parent error applies.
+        """
+        tags = [
+            TagItem(id='tag_9', value='Tag 3', previous_id='tag_3'),
+            TagItem(id='tag_4', value='Tag 4', parent_id='tag_3'),
+        ]
+        self.import_plan.generate_actions(tags=tags, replace=True)
+        assert self._error_messages() == [
+            "Action error in 'update_parent' (#4): Row 2: Parent tag tag_3 is renamed to tag_9 in this file; "
+            "use tag_9 as the parent_id."
+        ]
+
+    def test_generate_actions_child_naming_id_renamed_onto_deleted_tag_accepted(self) -> None:
+        """
+        A tag renamed onto the id of a deleted tag holds that id in the final tree, so a
+        child naming the id is accepted.
+        """
+        tags = [
+            TagItem(id='tag_3', value='Tag 1', previous_id='tag_1'),
+            TagItem(id='tag_4', value='Tag 4', parent_id='TAG_3'),
+        ]
+        self.import_plan.generate_actions(tags=tags, replace=True)
+        assert self._error_messages() == []
 
     def test_generate_actions_genuine_collision_not_staged(self) -> None:
         """

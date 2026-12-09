@@ -11,10 +11,13 @@ from uuid import UUID
 import pytest
 from django.contrib.auth import get_user_model
 from django.core.exceptions import ValidationError
+from django.db import transaction
+from django.db.models import QuerySet
 from django.test import TestCase, TransactionTestCase
 
 from openedx_content.applets.containers import api as containers_api
 from openedx_content.applets.publishing import api as publishing_api
+from openedx_content.applets.publishing import signals
 from openedx_content.applets.publishing.models import (
     Draft,
     DraftChangeLog,
@@ -23,11 +26,14 @@ from openedx_content.applets.publishing.models import (
     LearningPackage,
     PublishableEntity,
     PublishableEntityVersionDependency,
+    Published,
     PublishLog,
     PublishLogRecord,
+    PublishSideEffect,
 )
 from openedx_content.models_api import Container
 from tests.test_django_app.models import TestContainer
+from tests.utils import capture_events
 
 User = get_user_model()
 
@@ -926,6 +932,14 @@ class PublishLogTestCase(TestCase):
             created=cls.now,
         )
 
+    def setUp(self) -> None:
+        super().setUp()
+        Container.reset_cache()
+
+    def tearDown(self) -> None:
+        Container.reset_cache()  # <- needed in tests involving Container subclasses
+        super().tearDown()
+
     def test_simple_publish_log(self) -> None:
         """
         Simplest test that multiple writes make it into one PublishLog.
@@ -1043,6 +1057,245 @@ class PublishLogTestCase(TestCase):
         )
         assert publish_log.records.get(entity=entity).direct is True
 
+    def _create_entity_with_version(self, learning_package: LearningPackage, ref: str) -> PublishableEntity:
+        """Create an entity with one (draft) version."""
+        entity = publishing_api.create_publishable_entity(
+            learning_package.id, ref, created=self.now, created_by=None,
+        )
+        publishing_api.create_publishable_entity_version(
+            entity.id, version_num=1, title=f"{ref} v1", created=self.now, created_by=None,
+        )
+        return entity
+
+    def test_publish_entities(self) -> None:
+        """publish_entities() publishes only the given entities."""
+        entity_1 = self._create_entity_with_version(self.learning_package_1, "entity_1")
+        entity_2 = self._create_entity_with_version(self.learning_package_1, "entity_2")
+        published_by = User.objects.create(username="publisher")
+
+        publish_log = publishing_api.publish_entities(
+            self.learning_package_1.id, [entity_1.id], message="Publish one", published_by=published_by.id,
+        )
+
+        assert publish_log is not None
+        assert publish_log.message == "Publish one"
+        assert publish_log.published_by == published_by
+        assert [record.entity_id for record in publish_log.records.all()] == [entity_1.id]
+        assert publish_log.records.get().direct is True
+        assert publishing_api.get_published_version(entity_1.id) == publishing_api.get_draft_version(entity_1.id)
+        assert publishing_api.get_published_version(entity_2.id) is None
+
+    def test_publish_entities_soft_delete(self) -> None:
+        """
+        publish_entities() publishes soft deletes.
+
+        These can't be published with publish_from_drafts(get_all_drafts(...)),
+        because get_all_drafts() excludes Drafts that have been soft deleted.
+        """
+        entity = self._create_entity_with_version(self.learning_package_1, "entity")
+        entity_v1 = publishing_api.get_draft_version(entity.id)
+        publishing_api.publish_entities(self.learning_package_1.id, [entity.id])
+        publishing_api.soft_delete_draft(entity.id)
+        assert not publishing_api.get_all_drafts(self.learning_package_1.id).filter(entity=entity).exists()
+
+        publish_log = publishing_api.publish_entities(self.learning_package_1.id, [entity.id])
+
+        assert publish_log is not None
+        record = publish_log.records.get()
+        assert record.entity_id == entity.id
+        assert record.old_version == entity_v1
+        assert record.new_version is None
+        assert publishing_api.get_published_version(entity.id) is None
+
+    def test_publish_entities_skips_unchanged(self) -> None:
+        """Entities without unpublished changes don't get a PublishLogRecord."""
+        entity_1 = self._create_entity_with_version(self.learning_package_1, "entity_1")
+        entity_2 = self._create_entity_with_version(self.learning_package_1, "entity_2")
+        publishing_api.publish_entities(self.learning_package_1.id, [entity_1.id])
+
+        publish_log = publishing_api.publish_entities(self.learning_package_1.id, [entity_1.id, entity_2.id])
+
+        assert publish_log is not None
+        assert [record.entity_id for record in publish_log.records.all()] == [entity_2.id]
+
+    def test_publish_entities_no_changes(self) -> None:
+        """
+        If none of the entities have changes to publish, publish_entities() is a
+        no-op: it returns None, creates no PublishLog and emits no event.
+        """
+        entity_1 = self._create_entity_with_version(self.learning_package_1, "entity_1")
+        entity_2 = self._create_entity_with_version(self.learning_package_1, "entity_2")
+        publishing_api.publish_entities(self.learning_package_1.id, [entity_1.id, entity_2.id])
+        publish_log_count = PublishLog.objects.count()
+
+        with capture_events(signals=[signals.ENTITIES_PUBLISHED], expected_count=0):
+            with self.captureOnCommitCallbacks(execute=True):
+                result = publishing_api.publish_entities(self.learning_package_1.id, [entity_1.id, entity_2.id])
+
+        assert result is None
+        assert PublishLog.objects.count() == publish_log_count
+
+    def test_publish_entities_nothing_to_publish(self) -> None:
+        """
+        An empty list, or IDs that have no Draft, are also a no-op.
+        """
+        entity_without_versions = publishing_api.create_publishable_entity(
+            self.learning_package_1.id, "no_versions", created=self.now, created_by=None,
+        )
+        assert publishing_api.publish_entities(self.learning_package_1.id, []) is None
+        assert publishing_api.publish_entities(self.learning_package_1.id, [entity_without_versions.id]) is None
+        assert not PublishLog.objects.exists()
+
+    def test_publish_entities_no_changes_in_outer_transaction(self) -> None:
+        """
+        A no-op publish inside an outer transaction leaves that transaction
+        usable: only publish_entities()'s own savepoint is rolled back.
+        """
+        entity = self._create_entity_with_version(self.learning_package_1, "entity")
+        publishing_api.publish_entities(self.learning_package_1.id, [entity.id])
+        other_entity = self._create_entity_with_version(self.learning_package_1, "other_entity")
+
+        with transaction.atomic():
+            assert publishing_api.publish_entities(self.learning_package_1.id, [entity.id]) is None
+            publish_log = publishing_api.publish_entities(self.learning_package_1.id, [other_entity.id])
+
+        assert publish_log is not None
+        assert [record.entity_id for record in publish_log.records.all()] == [other_entity.id]
+
+    def test_publish_entities_no_changes_query_count(self) -> None:
+        """
+        A no-op publish_entities() makes no writes at all.
+        """
+        entities = [self._create_entity_with_version(self.learning_package_1, f"entity_{i}") for i in range(3)]
+        publishing_api.publish_entities(self.learning_package_1.id, [entity.id for entity in entities])
+
+        # Savepoint, load Drafts, load dependencies, PublishLog full_clean() (2: learning package exists, uuid is
+        # unique), release savepoint. The PublishLog is never saved.
+        with self.assertNumQueries(6):
+            result = publishing_api.publish_entities(self.learning_package_1.id, [entity.id for entity in entities])
+        assert result is None
+
+    def test_publish_from_drafts_includes_unchanged(self) -> None:
+        """
+        Unlike publish_entities(), publish_from_drafts() does NOT skip Drafts
+        without unpublished changes: they still get a (no-op) PublishLogRecord
+        and appear in the ENTITIES_PUBLISHED event.
+        """
+        entity_1 = self._create_entity_with_version(self.learning_package_1, "entity_1")
+        entity_2 = self._create_entity_with_version(self.learning_package_1, "entity_2")
+        publishing_api.publish_entities(self.learning_package_1.id, [entity_1.id])
+        entity_1_v1 = publishing_api.get_published_version(entity_1.id)
+        entity_2_v1 = publishing_api.get_draft_version(entity_2.id)
+        assert entity_1_v1 and entity_2_v1
+
+        with capture_events(signals=[signals.ENTITIES_PUBLISHED], expected_count=1) as captured:
+            with self.captureOnCommitCallbacks(execute=True):
+                publish_log = publishing_api.publish_from_drafts(
+                    self.learning_package_1.id,
+                    Draft.objects.filter(entity__in=[entity_1, entity_2]),
+                )
+
+        records = publish_log.records.order_by("entity_id")
+        assert [
+            (r.entity_id, r.old_version_id, r.new_version_id, r.direct) for r in records
+        ] == [
+            (entity_1.id, entity_1_v1.id, entity_1_v1.id, True),  # unchanged, but still recorded
+            (entity_2.id, None, entity_2_v1.id, True),
+        ]
+        assert {change.entity_id for change in captured[0].kwargs["change_log"].changes} == {entity_1.id, entity_2.id}
+
+    def test_publish_entities_other_learning_package(self) -> None:
+        """publish_entities() rejects entities from another learning package."""
+        entity = self._create_entity_with_version(self.learning_package_2, "entity")
+        with pytest.raises(ValidationError, match="expected learning package"):
+            publishing_api.publish_entities(self.learning_package_1.id, [entity.id])
+        assert publishing_api.get_published_version(entity.id) is None
+
+    def _create_unit_with_changed_component(self) -> tuple[PublishableEntity, Container]:
+        """
+        Create a published "unit" container with an unpinned "component" child,
+        then make a new draft of the component, so that only the component has
+        unpublished changes.
+        """
+        component = self._create_entity_with_version(self.learning_package_1, "component")
+        unit = containers_api.create_container(
+            self.learning_package_1.id, "unit", created=self.now, created_by=None, container_cls=TestContainer,
+        )
+        containers_api.create_container_version(
+            unit.id, 1, title="Unit", entities=[component], created=self.now, created_by=None,
+        )
+        publishing_api.publish_all_drafts(self.learning_package_1.id)
+        publishing_api.create_publishable_entity_version(
+            component.id, version_num=2, title="component v2", created=self.now, created_by=None,
+        )
+        return component, unit
+
+    def test_publish_entities_unchanged_container_with_changed_child(self) -> None:
+        """
+        Publishing an unchanged container publishes its changed children.
+
+        The container itself has no unpublished changes, so it isn't published
+        directly, but it's still where we look for dependencies. It only gets
+        the usual side-effect record for a changed child.
+        """
+        component, unit = self._create_unit_with_changed_component()
+        component_v1 = publishing_api.get_published_version(component.id)
+        component_v2 = publishing_api.get_draft_version(component.id)
+        unit_v1 = publishing_api.get_published_version(unit.id)
+        assert component_v1 and component_v2 and unit_v1
+
+        publish_log = publishing_api.publish_entities(self.learning_package_1.id, [unit.id])
+
+        assert publish_log is not None
+        assert publishing_api.get_published_version(component.id) == component_v2
+        records = publish_log.records.order_by("pk")
+        assert [(r.entity_id, r.old_version_id, r.new_version_id, r.direct) for r in records] == [
+            (component.id, component_v1.id, component_v2.id, False),  # dependency
+            (unit.id, unit_v1.id, unit_v1.id, True),  # side effect, unchanged, directly requested
+        ]
+
+    def test_publish_entities_unchanged_container_without_dependencies(self) -> None:
+        """
+        With publish_dependencies=False, publishing an unchanged container
+        doesn't publish its changed children.
+        """
+        component, unit = self._create_unit_with_changed_component()
+        component_v1 = publishing_api.get_published_version(component.id)
+
+        publish_log = publishing_api.publish_entities(
+            self.learning_package_1.id, [unit.id], publish_dependencies=False,
+        )
+
+        assert publish_log is None
+        assert publishing_api.get_published_version(component.id) == component_v1
+
+    def test_publish_entities_other_learning_package_unchanged(self) -> None:
+        """
+        publish_entities() rejects entities from another learning package, even
+        if they have no unpublished changes.
+        """
+        local_entity = self._create_entity_with_version(self.learning_package_1, "local_entity")
+        foreign_entity = self._create_entity_with_version(self.learning_package_2, "foreign_entity")
+        publishing_api.publish_all_drafts(self.learning_package_2.id)  # Now foreign_entity is unchanged
+
+        with pytest.raises(ValidationError, match="expected learning package"):
+            publishing_api.publish_entities(self.learning_package_1.id, [local_entity.id, foreign_entity.id])
+        assert publishing_api.get_published_version(local_entity.id) is None
+
+    def test_publish_entities_query_count(self) -> None:
+        """
+        Test how many queries publish_entities() makes.
+
+        Currently, each additional entity does not cost any additional queries.
+        """
+        entities = [self._create_entity_with_version(self.learning_package_1, f"entity_{i}") for i in range(4)]
+
+        with self.assertNumQueries(16):
+            publishing_api.publish_entities(self.learning_package_1.id, [entities[0].id])
+        with self.assertNumQueries(16):
+            publishing_api.publish_entities(self.learning_package_1.id, [entity.id for entity in entities[1:]])
+        assert all(publishing_api.get_published_version(entity.id) for entity in entities)
+
     def test_publish_mix_of_new_and_already_published(self) -> None:
         """
         Publishing never-published and already-published entities together.
@@ -1072,7 +1325,7 @@ class PublishLogTestCase(TestCase):
             entity_2.id, version_num=1, title="Entity 2 v1", created=self.now, created_by=None,
         )
 
-        with self.assertNumQueries(19):
+        with self.assertNumQueries(16):
             second_log = publishing_api.publish_all_drafts(self.learning_package_1.id)
 
         entities = PublishableEntity.objects.select_related("published__publish_log_record")
@@ -2189,6 +2442,208 @@ class TestContainerSideEffects(TestCase):
         assert unit_publish.affected_by.first().cause == component_publish  # type: ignore[union-attr]
         assert subsection_publish.affected_by.count() == 1
         assert subsection_publish.affected_by.first().cause == unit_publish  # type: ignore[union-attr]
+
+    def test_side_effects_across_sibling_units(self) -> None:
+        """
+        Changing components in two sibling Units records side-effects up the tree.
+
+        Hierarchy: section > subsection > (unit_1 > component_1, unit_2 > component_2)
+
+        This pins down the exact set and order of records and side-effects that
+        get created, because that order determines the order of changes in the
+        ENTITIES_DRAFT_CHANGED / ENTITIES_PUBLISHED events.
+        """
+        def make_entity(ref: str) -> PublishableEntity:
+            entity = publishing_api.create_publishable_entity(
+                self.learning_package.id, ref, created=self.now, created_by=None,
+            )
+            publishing_api.create_publishable_entity_version(
+                entity.id, version_num=1, title=ref, created=self.now, created_by=None,
+            )
+            return entity
+
+        def make_container(ref: str, children: list[PublishableEntity]) -> PublishableEntity:
+            container, _version = containers_api.create_container_and_version(
+                self.learning_package.id,
+                ref,
+                title=ref,
+                entities=children,
+                container_cls=TestContainer,
+                created=self.now,
+                created_by=None,
+            )
+            return container.publishable_entity
+
+        def entity_refs(records: QuerySet) -> list[str]:
+            return list(records.order_by("id").values_list("entity__entity_ref", flat=True))
+
+        def side_effect_refs(side_effects: QuerySet) -> list[tuple[str, str]]:
+            return list(
+                side_effects.order_by("id").values_list("cause__entity__entity_ref", "effect__entity__entity_ref")
+            )
+
+        component_1 = make_entity("component_1")
+        component_2 = make_entity("component_2")
+        unit_1 = make_container("unit_1", [component_1])
+        unit_2 = make_container("unit_2", [component_2])
+        subsection = make_container("subsection", [unit_1, unit_2])
+        section = make_container("section", [subsection])
+        containers = [unit_1, unit_2, subsection, section]
+
+        # Change both components in one bulk operation:
+        with publishing_api.bulk_draft_changes_for(self.learning_package.id) as change_log:
+            for component in [component_1, component_2]:
+                publishing_api.create_publishable_entity_version(
+                    component.id, version_num=2, title="v2", created=self.now, created_by=None,
+                )
+
+        # The two direct changes come first, then the side-effect records in
+        # the order they were discovered: everything above component_1, then
+        # whatever above component_2 wasn't already recorded.
+        assert entity_refs(DraftChangeLogRecord.objects.filter(draft_change_log=change_log)) == [
+            "component_1", "component_2", "unit_1", "subsection", "section", "unit_2",
+        ]
+        assert side_effect_refs(DraftSideEffect.objects.filter(cause__draft_change_log=change_log)) == [
+            ("component_1", "unit_1"),
+            ("unit_1", "subsection"),
+            ("subsection", "section"),
+            ("component_2", "unit_2"),
+            # The subsection's own side-effects were already calculated while
+            # processing component_1's change, so they aren't repeated here, but
+            # unit_2's effect on the subsection is still recorded:
+            ("unit_2", "subsection"),
+        ]
+        # Every container's Draft now points at its record in this change log,
+        # and the container versions are unchanged (old_version == new_version),
+        # i.e. they are pure side-effects.
+        for entity in containers:
+            draft = Draft.objects.select_related("draft_log_record").get(entity=entity)
+            assert draft.draft_log_record is not None
+            assert draft.draft_log_record.draft_change_log_id == change_log.id
+            assert draft.draft_log_record.old_version_id == draft.version_id
+            assert draft.draft_log_record.new_version_id == draft.version_id
+
+        # Publishing everything does the same thing on the Published side. Here
+        # the containers are directly published too, so their records already
+        # exist and are reused for the side-effects.
+        publish_log = publishing_api.publish_all_drafts(self.learning_package.id)
+        assert entity_refs(PublishLogRecord.objects.filter(publish_log=publish_log)) == [
+            "component_1", "component_2", "unit_1", "unit_2", "subsection", "section",
+        ]
+        assert side_effect_refs(PublishSideEffect.objects.filter(cause__publish_log=publish_log)) == [
+            ("component_1", "unit_1"),
+            ("unit_1", "subsection"),
+            ("subsection", "section"),
+            ("component_2", "unit_2"),
+            ("unit_2", "subsection"),
+        ]
+        for entity in containers:
+            published = Published.objects.select_related("publish_log_record").get(entity=entity)
+            assert published.publish_log_record.publish_log_id == publish_log.id
+            assert published.publish_log_record.old_version is None
+            assert published.publish_log_record.new_version_id == published.version_id
+
+        # Now change just the components again and publish only those. The
+        # containers are pure side-effects of this publish:
+        for component in [component_1, component_2]:
+            publishing_api.create_publishable_entity_version(
+                component.id, version_num=3, title="v3", created=self.now, created_by=None,
+            )
+        publish_log = publishing_api.publish_from_drafts(
+            self.learning_package.id,
+            # The order of the Drafts we pass in determines the order of the records:
+            Draft.objects.filter(entity__in=[component_1, component_2]).order_by("pk"),
+        )
+        assert entity_refs(PublishLogRecord.objects.filter(publish_log=publish_log)) == [
+            "component_1", "component_2", "unit_1", "subsection", "section", "unit_2",
+        ]
+        assert side_effect_refs(PublishSideEffect.objects.filter(cause__publish_log=publish_log)) == [
+            ("component_1", "unit_1"),
+            ("unit_1", "subsection"),
+            ("subsection", "section"),
+            ("component_2", "unit_2"),
+            ("unit_2", "subsection"),
+        ]
+        for entity in containers:
+            published = Published.objects.select_related("publish_log_record").get(entity=entity)
+            assert published.publish_log_record.publish_log_id == publish_log.id
+            assert published.publish_log_record.old_version_id == published.version_id
+            assert published.publish_log_record.new_version_id == published.version_id
+
+    def test_side_effects_when_container_and_child_both_change(self) -> None:
+        """
+        A container changed directly *and* affected by a child records each side-effect once.
+
+        Hierarchy: section > subsection > unit > component. In one bulk change
+        we edit the component and also make a new version of the unit. The unit
+        is reached first as a side-effect of the component's change (which
+        propagates up through the subsection and section) and then shows up as
+        an original change in its own right. The second pass must not duplicate
+        the (unit, subsection) and (subsection, section) side-effects, and the
+        unit's own record must keep its real version change.
+        """
+        component = publishing_api.create_publishable_entity(
+            self.learning_package.id, "component", created=self.now, created_by=None,
+        )
+        component_v1 = publishing_api.create_publishable_entity_version(
+            component.id, version_num=1, title="Component", created=self.now, created_by=None,
+        )
+        unit, unit_v1 = containers_api.create_container_and_version(
+            self.learning_package.id,
+            "unit",
+            title="Unit",
+            entities=[component],
+            container_cls=TestContainer,
+            created=self.now,
+            created_by=None,
+        )
+        subsection, _ = containers_api.create_container_and_version(
+            self.learning_package.id,
+            "subsection",
+            title="Subsection",
+            entities=[unit],
+            container_cls=TestContainer,
+            created=self.now,
+            created_by=None,
+        )
+        containers_api.create_container_and_version(
+            self.learning_package.id,
+            "section",
+            title="Section",
+            entities=[subsection],
+            container_cls=TestContainer,
+            created=self.now,
+            created_by=None,
+        )
+
+        with publishing_api.bulk_draft_changes_for(self.learning_package.id) as change_log:
+            component_v2 = publishing_api.create_publishable_entity_version(
+                component.id, version_num=2, title="Component v2", created=self.now, created_by=None,
+            )
+            unit_v2 = containers_api.create_next_container_version(
+                unit.id, title="Unit v2", entities=[component], created=self.now, created_by=None,
+            )
+
+        records = DraftChangeLogRecord.objects.filter(draft_change_log=change_log).order_by("id")
+        assert list(records.values_list("entity__entity_ref", flat=True)) == [
+            "component", "unit", "subsection", "section",
+        ]
+        component_change, unit_change, subsection_change, section_change = records
+        # The two direct changes have real version changes...
+        assert (component_change.old_version_id, component_change.new_version_id) == (component_v1.id, component_v2.id)
+        assert (unit_change.old_version_id, unit_change.new_version_id) == (
+            unit_v1.publishable_entity_version_id, unit_v2.publishable_entity_version_id,
+        )
+        # ...while the containers above are pure side-effects:
+        assert subsection_change.old_version_id == subsection_change.new_version_id
+        assert section_change.old_version_id == section_change.new_version_id
+
+        side_effects = DraftSideEffect.objects.filter(cause__draft_change_log=change_log).order_by("id")
+        assert list(side_effects.values_list("cause__entity__entity_ref", "effect__entity__entity_ref")) == [
+            ("component", "unit"),
+            ("unit", "subsection"),
+            ("subsection", "section"),
+        ]
 
     def test_publish_all_layers(self) -> None:
         """Test that we can publish multiple layers from one root."""
