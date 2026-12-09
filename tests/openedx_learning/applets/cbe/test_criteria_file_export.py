@@ -1,6 +1,7 @@
 """Tests for export_competency_criteria_for_course: a course run's live competency criteria as versioned JSON."""
 import json
 from datetime import datetime, timezone
+from typing import cast
 
 import pytest
 from django.contrib.auth import get_user_model
@@ -14,6 +15,7 @@ from openedx_learning.models import (
     CompetencyCriteriaGroup,
     CompetencyCriterion,
     CompetencyRuleProfile,
+    CompetencyTaxonomy,
     MasteryStatus,
     RuleType,
     StudentCompetencyCriterionStatus,
@@ -278,3 +280,143 @@ def test_no_ids_learner_data_or_history_in_file(tag, course_run, default_rule_pr
     assert not {"id", "uuid", "user", "status"} & _keys_at_any_depth(json.loads(text))
     for record in (group, group.parent, criterion):
         assert str(record.uuid) not in text
+
+
+def test_competencies_sorted_by_taxonomy_then_external_id(course_run, default_rule_profile):
+    b_taxonomy = CompetencyTaxonomy.objects.create(name="B", export_id="b-tax")
+    a_taxonomy = CompetencyTaxonomy.objects.create(name="A", export_id="a-tax")
+    # In a-tax the external ids sort opposite to the values, so a sort on value would give the wrong order.
+    tags = [
+        Tag.objects.create(taxonomy=b_taxonomy, value="Mid", external_id="a"),
+        Tag.objects.create(taxonomy=a_taxonomy, value="Alpha", external_id="z"),
+        Tag.objects.create(taxonomy=a_taxonomy, value="Zeta", external_id="a"),
+    ]
+    for index, competency_tag in enumerate(tags):
+        _rule(_bottom_tier(competency_tag, course_run), course_run, f"s{index}", profile=default_rule_profile)
+    doc = _export(course_run, "s0", "s1", "s2")
+    assert [(c["taxonomy_export_id"], c["tag_external_id"]) for c in doc["competencies"]] == [
+        ("a-tax", "a"), ("a-tax", "z"), ("b-tax", "a"),
+    ]
+
+
+def test_sibling_groups_sorted_by_ordering_then_name(tag, course_run, default_rule_profile):
+    for index, (ordering, name) in enumerate([(1, "A"), (0, "B"), (0, "A")]):
+        _rule(_bottom_tier(tag, course_run, name=name, ordering=ordering), course_run, f"s{index}",
+              profile=default_rule_profile)
+    doc = _export(course_run, "s0", "s1", "s2")
+    groups = doc["competencies"][0]["course_group"]["groups"]
+    assert [(g["ordering"], g["name"]) for g in groups] == [(0, "A"), (0, "B"), (1, "A")]
+
+
+def test_export_does_not_depend_on_creation_order(tag, course_run, default_rule_profile):
+    other_run = CourseRun.objects.create(catalog_course=course_run.catalog_course, run_code="Spring2027")
+    # First run: the s1 and s2 group is created first, and its rules in order.
+    first_group = _bottom_tier(tag, course_run)
+    _rule(first_group, course_run, "s1", profile=default_rule_profile)
+    _rule(first_group, course_run, "s2", profile=default_rule_profile)
+    _rule(_bottom_tier(tag, course_run), course_run, "s3", profile=default_rule_profile)
+    # Second run: the s3 group is created first, and the s2 and s1 rules in reverse order.
+    _rule(_bottom_tier(tag, other_run), other_run, "s3", profile=default_rule_profile)
+    second_group = _bottom_tier(tag, other_run)
+    _rule(second_group, other_run, "s2", profile=default_rule_profile)
+    _rule(second_group, other_run, "s1", profile=default_rule_profile)
+    # The generated course-level group name includes the run title, so make the two names equal.
+    for run in (course_run, other_run):
+        course_level_group = CompetencyCriteriaGroup.objects.get(tag=tag, course=run, parent__parent__isnull=True,
+                                                                 parent__isnull=False)
+        course_level_group.name = "Course level"
+        course_level_group.save()
+    first = export_competency_criteria_for_course(course_run.course_key, _ids(course_run, "s1", "s2", "s3"))
+    second = export_competency_criteria_for_course(other_run.course_key, _ids(other_run, "s1", "s2", "s3"))
+    assert first is not None
+    assert first == second
+
+
+def test_and_or_bottom_tier_groups_keep_their_operators(tag, course_run, default_rule_profile):
+    _rule(_bottom_tier(tag, course_run, operator="AND", name="And group", ordering=0), course_run, "s1",
+          profile=default_rule_profile)
+    _rule(_bottom_tier(tag, course_run, operator="OR", name="Or group", ordering=1), course_run, "s2",
+          profile=default_rule_profile)
+    doc = _export(course_run, "s1", "s2")
+    groups = doc["competencies"][0]["course_group"]["groups"]
+    assert [(g["name"], g["logic_operator"]) for g in groups] == [("And group", "AND"), ("Or group", "OR")]
+
+
+def test_criteria_sorted_by_block(tag, course_run, default_rule_profile):
+    group = _bottom_tier(tag, course_run)
+    for block_id in ("s3", "s1", "s2"):
+        _rule(group, course_run, block_id, profile=default_rule_profile)
+    doc = _export(course_run, "s2", "s3", "s1")
+    criteria = doc["competencies"][0]["course_group"]["groups"][0]["criteria"]
+    assert [c["block_id"] for c in criteria] == ["s1", "s2", "s3"]
+
+
+def test_reexport_is_identical(tag, course_run, competency_taxonomy, default_rule_profile):
+    other_tag = make_tag(competency_taxonomy, "Reading")
+    _rule(_bottom_tier(tag, course_run), course_run, "s1", profile=default_rule_profile)
+    _rule(_bottom_tier(other_tag, course_run), course_run, "s2", profile=default_rule_profile)
+    ids = _ids(course_run, "s1", "s2")
+    first = export_competency_criteria_for_course(course_run.course_key, ids)
+    assert first is not None
+    assert first == export_competency_criteria_for_course(course_run.course_key, ids)
+
+
+def _build_small(tag: Tag, run: CourseRun, profile: CompetencyRuleProfile) -> list[str]:
+    """One competency, one course-level group, and two bottom-tier groups with one rule each."""
+    _rule(_bottom_tier(tag, run, name="A", ordering=0), run, "s1", profile=profile)
+    _rule(_bottom_tier(tag, run, name="B", ordering=1), run, "s2", profile=profile)
+    return ["s1", "s2"]
+
+
+def _build_large(tag: Tag, run: CourseRun, profile: CompetencyRuleProfile) -> list[str]:
+    """Three competencies in two taxonomies, each with three bottom-tier groups of three rules: 27 criteria."""
+    other_taxonomy = CompetencyTaxonomy.objects.create(name="Other", export_id="other-tax")
+    tags = [
+        tag,
+        make_tag(cast(CompetencyTaxonomy, tag.taxonomy), "Reading"),
+        Tag.objects.create(taxonomy=other_taxonomy, value="Listening", external_id="listening"),
+    ]
+    override = (RuleType.GRADE, {"op": "gte", "value": 0.5, "scale": "percent"})
+    block_ids = []
+    for tag_index, competency_tag in enumerate(tags):
+        for group_index in range(3):
+            group = _bottom_tier(competency_tag, run, name=f"G{group_index}", ordering=group_index)
+            for rule_index in range(3):
+                block_id = f"b{tag_index}{group_index}{rule_index}"
+                block_ids.append(block_id)
+                if rule_index == 1:
+                    _rule(group, run, block_id, override=override)
+                else:
+                    _rule(group, run, block_id, profile=profile)
+    return block_ids
+
+
+def _build_deeper(tag: Tag, run: CourseRun, profile: CompetencyRuleProfile) -> list[str]:
+    """Like small, with a middle group between the course-level group and the bottom-tier groups."""
+    leaf = _create_leaf_group(tag, run)  # creates the root and course-level groups
+    course_level_group = cast(CompetencyCriteriaGroup, leaf.parent)
+    leaf.delete()
+    middle = CompetencyCriteriaGroup.objects.create(tag=tag, parent=course_level_group, name="Middle")
+    for name, block_id in (("A", "s1"), ("B", "s2")):
+        group = CompetencyCriteriaGroup.objects.create(tag=tag, parent=middle, name=name)
+        _rule(group, run, block_id, profile=profile)
+    return ["s1", "s2"]
+
+
+@pytest.mark.parametrize(
+    ("build", "expected_queries"),
+    [
+        pytest.param(_build_small, 5, id="small"),
+        pytest.param(_build_large, 5, id="large"),
+        pytest.param(_build_deeper, 6, id="deeper"),
+    ],
+)
+def test_query_count_is_fixed(
+    *, build, expected_queries, tag, course_run, default_rule_profile, django_assert_num_queries,
+):
+    ids = _ids(course_run, *build(tag, course_run, default_rule_profile))
+    # The course run, the course-level groups, the bottom tier, the empty next level, and the criteria.
+    # The deeper case adds one query for its extra level of groups.
+    with django_assert_num_queries(expected_queries):
+        text = export_competency_criteria_for_course(course_run.course_key, ids)
+    assert text is not None
