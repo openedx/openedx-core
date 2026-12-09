@@ -460,7 +460,7 @@ def _retry_delete_on_concurrent_write(attempt: Callable[[], _T]) -> _T:
 
 def _split_archive_and_delete(
     tags_to_remove_by_id: dict[int, Tag], deletion_locked_tag_ids: set[int],
-) -> tuple[set[int], list[int]]:
+) -> tuple[set[int], set[int]]:
     """
     Split the tags in ``tags_to_remove_by_id`` into the ids to archive and the ids to delete.
 
@@ -474,7 +474,7 @@ def _split_archive_and_delete(
         while tag_id is not None and tag_id in tags_to_remove_by_id and tag_id not in tag_ids_to_archive:
             tag_ids_to_archive.add(tag_id)
             tag_id = tags_to_remove_by_id[tag_id].parent_id
-    tag_ids_to_delete = [tag_id for tag_id in tags_to_remove_by_id if tag_id not in tag_ids_to_archive]
+    tag_ids_to_delete = set(tags_to_remove_by_id) - tag_ids_to_archive
     return tag_ids_to_archive, tag_ids_to_delete
 
 
@@ -938,9 +938,21 @@ class Taxonomy(models.Model):
             # that has no tag after the delete, and had one before, is one this delete should have archived for.
             locked_object_tags_without_tag = self.objecttag_set.filter(deletion_locked=True, tag__isnull=True)
             ids_without_tag_before_delete = set(locked_object_tags_without_tag.values_list("pk", flat=True))
-            _total, deleted = self.tag_set.filter(id__in=tag_ids_to_delete).delete()
-            if deleted.get(Tag._meta.label, 0) != len(tag_ids_to_delete):
-                raise _ConcurrentWrite("Tags were added or removed beneath the tags being deleted.")
+            # Deleting the tag at the top of each subtree is enough, since the cascade from ``Tag.parent`` removes
+            # the tags beneath it. A tag is at the top if its parent is not deleted with it.
+            top_tag_ids_to_delete = [
+                tag_id
+                for tag_id in tag_ids_to_delete
+                if tags_to_remove_by_id[tag_id].parent_id not in tag_ids_to_delete
+            ]
+            _total, deleted = self.tag_set.filter(id__in=top_tag_ids_to_delete).delete()
+            # The count shows that the cascade removed as many tags as were read. A tag that was read and is still
+            # there shows that they were not the same tags: another request moved it out from beneath these tags.
+            if (
+                deleted.get(Tag._meta.label, 0) != len(tag_ids_to_delete)
+                or Tag.objects.filter(id__in=tag_ids_to_delete).exists()
+            ):
+                raise _ConcurrentWrite("Tags were added, removed, or moved beneath the tags being deleted.")
             if locked_object_tags_without_tag.exclude(pk__in=ids_without_tag_before_delete).exists():
                 raise _ConcurrentWrite("A tag association was deletion-locked while its tag was being deleted.")
 

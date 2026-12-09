@@ -1638,7 +1638,8 @@ class TestTaxonomyDeleteTags(TestTagTaxonomyMixin, TestCase):
 
     def test_sub_tag_swapped_for_another_after_the_read_is_not_cascaded(self) -> None:
         """
-        The delete names every tag it read, so a different sub-tag in the place of one it read changes the count.
+        The delete checks that every tag it read is gone, so it notices a different sub-tag in the place of one it
+        read, which the count of deleted tags can't show.
         """
         dpann = get_tag("DPANN")
         archived_sub_tag = Tag.objects.create(taxonomy=self.taxonomy, value="Old", parent=dpann, archived=True)
@@ -1647,9 +1648,9 @@ class TestTaxonomyDeleteTags(TestTagTaxonomyMixin, TestCase):
             Tag.objects.filter(pk=archived_sub_tag.pk).update(parent=None, depth=0, lineage="Old\t")
             Tag.objects.get_or_create(taxonomy=self.taxonomy, value="New", parent=dpann)
 
-        # Attempt 1 reads "DPANN" with only the archived "Old" beneath it. Its delete removes those two and also
-        # "New", one tag more than it read, so the attempt is rolled back. Attempt 2 reads "New" and refuses, since
-        # `with_subtags` is false.
+        # Attempt 1 reads "DPANN" with only the archived "Old" beneath it. Its delete removes "DPANN" and "New", as
+        # many tags as it read, but "Old" is still there, so the attempt is rolled back. Attempt 2 reads "New" and
+        # refuses, since `with_subtags` is false.
         with concurrent_write(Tag, swap_sub_tags):
             with pytest.raises(ValueError, match="contain children"):
                 self.taxonomy.delete_tags(["DPANN"])
