@@ -18,6 +18,7 @@ from openedx_content.applets.publishing.models import (
     PublishableEntity,
     PublishableEntityMixin,
     PublishableEntityVersionMixin,
+    Published,
     PublishLog,
 )
 from tests.test_django_app.models import (
@@ -1381,6 +1382,36 @@ def test_get_entities_in_container_soft_deletion_unpinned(
         # the third child (#1) has been soft deleted and doesn't appear in the draft
     ]
     assert containers_api.get_entities_in_container(parent_of_three, published=False) == after
+
+
+@pytest.mark.parametrize("publish_how", ["publish_all_drafts", "publish_container", "publish_container_and_child"])
+def test_get_entities_in_container_unpinned_child_deleted_before_publish(
+    parent_of_two: TestContainer,
+    child_entity1: TestEntity,
+    child_entity2: TestEntity,
+    publish_how: str,
+) -> None:
+    """
+    An unpinned child that was soft-deleted before it was ever published has
+    no Published row at all (none of the publish APIs create one for it, since
+    it has no changes to publish). `get_entities_in_container()` should omit it
+    from the published version, just like a child whose Published version is
+    None.
+    """
+    lp_id = parent_of_two.publishable_entity.learning_package_id
+    publishing_api.soft_delete_draft(child_entity1.pk)
+
+    if publish_how == "publish_all_drafts":
+        publishing_api.publish_all_drafts(lp_id)
+    elif publish_how == "publish_container":
+        publishing_api.publish_entities(lp_id, [parent_of_two.id])
+    else:
+        publishing_api.publish_entities(lp_id, [parent_of_two.id, child_entity1.pk])
+
+    assert not Published.objects.filter(entity_id=child_entity1.pk).exists()
+    expected = [Entry(child_entity2.versioning.draft, pinned=False)]
+    assert containers_api.get_entities_in_container(parent_of_two, published=True) == expected
+    assert containers_api.get_entities_in_container(parent_of_two, published=False) == expected
 
 
 def test_get_entities_in_container_soft_deletion_pinned(
