@@ -18,6 +18,7 @@ from openedx_content.applets.publishing.models import (
     PublishableEntity,
     PublishableEntityMixin,
     PublishableEntityVersionMixin,
+    Published,
     PublishLog,
 )
 from tests.test_django_app.models import (
@@ -373,10 +374,10 @@ def test_create_container_queries(lp: LearningPackage, child_entity1: TestEntity
         "container_cls": TestContainer,
     }
     # The exact numbers here aren't too important - this is just to alert us if anything significant changes.
-    with django_assert_num_queries(35):
+    with django_assert_num_queries(34):
         containers_api.create_container_and_version(lp.id, container_code="c1", **base_args)
     # And try with a a container that has children:
-    with django_assert_num_queries(38):
+    with django_assert_num_queries(37):
         containers_api.create_container_and_version(lp.id, container_code="c2", **base_args, entities=[child_entity1])
 
 
@@ -943,7 +944,7 @@ def test_contains_unpublished_changes_queries(
         assert containers_api.contains_unpublished_changes(grandparent.id)
 
     # Publish grandparent and all its descendants:
-    with django_assert_num_queries(78):
+    with django_assert_num_queries(20):
         publish_entity(grandparent)
 
     # Tests:
@@ -1263,7 +1264,7 @@ def test_uninstalled_publish(
     """Simple test of publishing a container of uninstalled type, plus its child, and reviewing the publish log"""
     # Publish container_of_uninstalled_type (and child_entity1). Should not affect anything else,
     # but we should see "child_entity1" omitted from the subsequent publish.
-    with django_assert_num_queries(29):
+    with django_assert_num_queries(20):
         publish_log = publish_entity(container_of_uninstalled_type)
         # Nothing else should have been affected by the publish:
         assert list(publish_log.records.order_by("entity__pk").values_list("entity__entity_ref", flat=True)) == [
@@ -1301,7 +1302,7 @@ def test_deep_publish_log(
     )
     # Publish container_of_uninstalled_type (and child_entity1). Should not affect anything else,
     # but we should see "child_entity1" omitted from the subsequent publish.
-    with django_assert_num_queries(29):
+    with django_assert_num_queries(20):
         publish_log = publish_entity(container_of_uninstalled_type)
         # Nothing else should have been affected by the publish:
         assert list(publish_log.records.order_by("entity__pk").values_list("entity__entity_ref", flat=True)) == [
@@ -1310,7 +1311,7 @@ def test_deep_publish_log(
         ]
 
     # Publish great_grandparent. Should publish the whole tree.
-    with django_assert_num_queries(68):
+    with django_assert_num_queries(22):
         publish_log = publish_entity(great_grandparent)
         assert list(publish_log.records.order_by("entity__pk").values_list("entity__entity_ref", flat=True)) == [
             "child_entity2",
@@ -1381,6 +1382,36 @@ def test_get_entities_in_container_soft_deletion_unpinned(
         # the third child (#1) has been soft deleted and doesn't appear in the draft
     ]
     assert containers_api.get_entities_in_container(parent_of_three, published=False) == after
+
+
+@pytest.mark.parametrize("publish_how", ["publish_all_drafts", "publish_container", "publish_container_and_child"])
+def test_get_entities_in_container_unpinned_child_deleted_before_publish(
+    parent_of_two: TestContainer,
+    child_entity1: TestEntity,
+    child_entity2: TestEntity,
+    publish_how: str,
+) -> None:
+    """
+    An unpinned child that was soft-deleted before it was ever published has
+    no Published row at all (none of the publish APIs create one for it, since
+    it has no changes to publish). `get_entities_in_container()` should omit it
+    from the published version, just like a child whose Published version is
+    None.
+    """
+    lp_id = parent_of_two.publishable_entity.learning_package_id
+    publishing_api.soft_delete_draft(child_entity1.pk)
+
+    if publish_how == "publish_all_drafts":
+        publishing_api.publish_all_drafts(lp_id)
+    elif publish_how == "publish_container":
+        publishing_api.publish_entities(lp_id, [parent_of_two.id])
+    else:
+        publishing_api.publish_entities(lp_id, [parent_of_two.id, child_entity1.pk])
+
+    assert not Published.objects.filter(entity_id=child_entity1.pk).exists()
+    expected = [Entry(child_entity2.versioning.draft, pinned=False)]
+    assert containers_api.get_entities_in_container(parent_of_two, published=True) == expected
+    assert containers_api.get_entities_in_container(parent_of_two, published=False) == expected
 
 
 def test_get_entities_in_container_soft_deletion_pinned(

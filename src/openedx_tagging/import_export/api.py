@@ -81,6 +81,9 @@ def import_tags(
     A file row whose value, id, previous_id or parent_id belongs to a tag in an archived
     subtree is reported as an error, and nothing is imported.
 
+    With `replace` True, a row whose parent_id names a tag this import deletes is reported as
+    an error, and nothing is imported.
+
     Set `plan_only` to True to only generate the actions and not execute them.
 
     Raises ValueError if the taxonomy is archived, before anything is created or changed.
