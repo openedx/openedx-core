@@ -1163,6 +1163,54 @@ def _stale_reason(criterion: CompetencyCriterion, object_ids: frozenset[str]) ->
     return None
 
 
+def _load_course_tree(
+    run: CourseRun,
+) -> tuple[list[CompetencyCriteriaGroup], dict[int | None, CompetencyCriteriaGroup], list[CompetencyCriteriaGroup]]:
+    """
+    Return the course-level groups of ``run``, their root groups by id, and every active group in the trees.
+
+    The query count depends on the depth of the trees, not on how many groups they hold.
+    """
+    course_groups = list(
+        CompetencyCriteriaGroup.objects.filter(
+            course=run, parent__isnull=False, parent__parent__isnull=True,
+        ).select_related("course", "parent", "tag__taxonomy")
+    )
+    roots = {group.parent_id: cast(CompetencyCriteriaGroup, group.parent) for group in course_groups}
+    loaded: list[CompetencyCriteriaGroup] = [*roots.values(), *course_groups]
+    frontier = [group.id for group in course_groups]
+    while frontier:
+        level = list(CompetencyCriteriaGroup.objects.filter(parent_id__in=frontier).select_related("course"))
+        loaded += level
+        frontier = [group.id for group in level]
+    active_groups, _branch_map = _find_active_groups(loaded)
+    return course_groups, roots, active_groups
+
+
+def _collect_live_criteria(
+    active_groups: list[CompetencyCriteriaGroup], object_ids: frozenset[str],
+) -> dict[int, list[CompetencyCriterion]]:
+    """
+    Return the criteria of ``active_groups`` that stay in the export, by group id.
+
+    Each criterion left out is logged at info level.
+    """
+    criteria_by_group_id: dict[int, list[CompetencyCriterion]] = {}
+    for criterion in CompetencyCriterion.objects.filter(
+        group_id__in=[group.id for group in active_groups], archived=False,
+    ).select_related("object_tag__tag", "object_tag__taxonomy", "rule_profile"):
+        reason = _stale_reason(criterion, object_ids)
+        if reason:
+            object_tag = criterion.object_tag
+            log.info(
+                "Competency criteria export: left out the criterion on %s for competency %s=%s: %s.",
+                object_tag.object_id, object_tag.export_id, object_tag.value, reason,
+            )
+            continue
+        criteria_by_group_id.setdefault(criterion.group_id, []).append(criterion)
+    return criteria_by_group_id
+
+
 def export_competency_criteria_for_course(course_key: CourseKey, object_ids: Iterable[str]) -> str | None:
     """
     Return the live competency criteria of a course run as the text of a versioned JSON file.
@@ -1186,33 +1234,8 @@ def export_competency_criteria_for_course(course_key: CourseKey, object_ids: Ite
     except CourseRun.DoesNotExist:
         return None
 
-    course_groups = list(
-        CompetencyCriteriaGroup.objects.filter(
-            course=run, parent__isnull=False, parent__parent__isnull=True,
-        ).select_related("course", "parent", "tag__taxonomy")
-    )
-    roots = {group.parent_id: cast(CompetencyCriteriaGroup, group.parent) for group in course_groups}
-    loaded: list[CompetencyCriteriaGroup] = [*roots.values(), *course_groups]
-    frontier = [group.id for group in course_groups]
-    while frontier:
-        level = list(CompetencyCriteriaGroup.objects.filter(parent_id__in=frontier).select_related("course"))
-        loaded += level
-        frontier = [group.id for group in level]
-    active_groups, _branch_map = _find_active_groups(loaded)
-
-    criteria_by_group_id: dict[int, list[CompetencyCriterion]] = {}
-    for criterion in CompetencyCriterion.objects.filter(
-        group_id__in=[group.id for group in active_groups], archived=False,
-    ).select_related("object_tag__tag", "object_tag__taxonomy", "rule_profile"):
-        reason = _stale_reason(criterion, object_ids)
-        if reason:
-            object_tag = criterion.object_tag
-            log.info(
-                "Competency criteria export: left out the criterion on %s for competency %s=%s: %s.",
-                object_tag.object_id, object_tag.export_id, object_tag.value, reason,
-            )
-            continue
-        criteria_by_group_id.setdefault(criterion.group_id, []).append(criterion)
+    course_groups, roots, active_groups = _load_course_tree(run)
+    criteria_by_group_id = _collect_live_criteria(active_groups, object_ids)
 
     children_by_parent_id: dict[int, list[CompetencyCriteriaGroup]] = {}
     for group in active_groups:
@@ -1221,8 +1244,6 @@ def export_competency_criteria_for_course(course_key: CourseKey, object_ids: Ite
 
     competencies = []
     for course_group in course_groups:
-        if course_group not in active_groups:
-            continue
         group_dict = _group_to_dict(course_group, children_by_parent_id, criteria_by_group_id)
         if group_dict is None:
             continue
