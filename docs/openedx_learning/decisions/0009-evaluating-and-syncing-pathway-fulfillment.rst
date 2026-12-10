@@ -157,33 +157,44 @@ reads the base row. If a plugin is uninstalled, its updates stay, still labelled
 Syncing fulfillment and completion
 ==================================
 
-The Python API is small. One method is supplied by each ``FulfillmentOption`` sub-type, and three functions are
-provided by core:
+The Python API is small. One function, the evaluator, is supplied for each ``FulfillmentOption`` sub-type, and
+the rest is provided by core:
 
 .. code-block:: python
 
     class FulfillmentOption(models.Model):
-        type_code: str
+        type_code: ClassVar[str]
 
-        def evaluate(self, users: QuerySet[User]) -> dict[User, FulfillmentResult]: ...
+        @classmethod
+        def register(cls, sub_type: type[FulfillmentOption]) -> type[FulfillmentOption]: ...
 
-    def sync_item_fulfillments(options, users) -> None: ...
+    FulfillmentEvaluator = Callable[
+        [QuerySet[FulfillmentOption], QuerySet[User]],
+        dict[tuple[FulfillmentOption, User], FulfillmentResult],
+    ]
 
-    def evaluate_pathway_completion(pathway, user) -> bool: ...
+    def register_fulfillment_evaluator(type_code: str) -> Callable[[FulfillmentEvaluator], FulfillmentEvaluator]: ...
 
-    def sync_pathway_completion(pathway, user) -> None: ...
+    def sync_item_fulfillments(options: Iterable[FulfillmentOption], users: Iterable[User]) -> None: ...
+
+    def evaluate_pathway_completion(pathway: Pathway, user: User) -> bool: ...
+
+    def sync_pathway_completion(pathway: Pathway, user: User) -> None: ...
 
 The names follow one rule. To **evaluate** is to work out an answer and write nothing. To **sync** is to evaluate
 and then store the result.
 
-**Evaluating an option.** Each sub-type is registered with ``FulfillmentOption.register``, and defines a
-``type_code`` and an ``evaluate`` method. Given some learners, ``evaluate`` returns a ``FulfillmentResult`` for
-each: whether they meet the option right now, whether they have started, the source string, and whichever of the
-dates it knows. This is the one piece of logic a sub-type supplies, and the only plugin code in the design. The
-course run sub-type is the awkward case, because its model is in this repository and grades are not, so its
-``evaluate`` hands off to code supplied by the platform.
+**Evaluating an option.** Each sub-type is registered with ``FulfillmentOption.register`` and defines a
+``type_code``. An **evaluator** function is registered for that type code with ``register_fulfillment_evaluator``.
+Given some options of its type and some learners, the evaluator returns a ``FulfillmentResult`` for each pairing:
+whether the learner meets the option right now, whether they have started, the source string, and whichever of the
+dates it knows. This is the one piece of logic supplied for a sub-type, and the only plugin code in the design.
 
-**Syncing statuses.** ``sync_item_fulfillments`` calls ``evaluate`` and compares each result with that source's
+The evaluator is registered apart from the model so that the two can live in different places. The course run
+sub-type relies on this: its model is in this repository, and its evaluator is in the platform, beside grades and
+enrollments. A sub-type with no evaluator registered behaves like one whose plugin is uninstalled.
+
+**Syncing statuses.** ``sync_item_fulfillments`` calls the evaluator and compares each result with that source's
 current state for the learner. Where they differ, it appends an update and works out the learner's status again.
 Where they match, it writes nothing, so a source that reports often costs little. Whenever a status's
 ``is_fulfilled`` changes, an event is emitted.
@@ -207,7 +218,7 @@ runs it does: a learner who stops passing has the Item return to unfulfilled, an
   event.
 
 Only learners enrolled in the Pathway are synced. The enrollment and publish cases run in the background, so a
-faulty ``evaluate`` cannot fail an enrollment or a publish.
+faulty evaluator cannot fail an enrollment or a publish.
 
 Between syncs, stored statuses are trusted. Nothing re-checks one before using it. The cost of this trust is that
 a status can be out of step with its source until the next event or staff sync.
@@ -276,8 +287,8 @@ status and the latest update behind it. The last step shows a waiver.
 Example: A future FulfillmentOption sub-type
 ============================================
 
-A new sub-type, whether in this repository, the platform or a plugin, provides an option model with its
-``evaluate`` method, and a handler that syncs when its source changes. It does not need to know about Pathway
+A new sub-type, whether in this repository, the platform or a plugin, provides an option model, an
+evaluator, and a handler that syncs when its source changes. It does not need to know about Pathway
 versions, enrollment, completion or waivers.
 
 Here is roughly what fulfilling an Item by demonstrating a competency could look like. The names are indicative,
@@ -292,27 +303,32 @@ not a specification.
         type_code = "competency"
         competency = models.ForeignKey(Tag, ...)
 
-        def evaluate(self, users):
-            demonstrated = StudentCompetencyStatus.objects.filter(
-                tag=self.competency, user__in=users, status=MasteryStatus.DEMONSTRATED,
+
+    @register_fulfillment_evaluator("competency")
+    def evaluate_competency_options(
+        options: QuerySet[CompetencyFulfillmentOption], users: QuerySet[User],
+    ) -> dict[tuple[FulfillmentOption, User], FulfillmentResult]:
+        demonstrated = StudentCompetencyStatus.objects.filter(
+            tag__in=options.values("competency"), user__in=users, status=MasteryStatus.DEMONSTRATED,
+        )
+        ...
+        return {
+            (option, user): FulfillmentResult(
+                is_fulfilled=...,        # is this user in `demonstrated` for this option's competency?
+                fulfillment_source=...,  # something stable that names the competency
+                fulfilled_on=...,        # when their status was raised
             )
-            ...
-            return {
-                user: FulfillmentResult(
-                    is_fulfilled=...,        # is this user in `demonstrated`?
-                    fulfillment_source=...,  # something stable that names the competency
-                    fulfilled_on=...,        # when their status was raised
-                )
-                for user in users
-            }
+            for option in options
+            for user in users
+        }
 
 
     @receiver(COMPETENCY_STATUS_CHANGED)  # or whatever reports the change
-    def on_competency_status_changed(user, tag, **kwargs):
+    def on_competency_status_changed(user: User, tag: Tag, **kwargs) -> None:
         """
         Runs on any change, for better or worse. It does not decide anything itself.
 
-        ``sync_item_fulfillments`` calls ``evaluate`` for the current answer and, if it has changed,
+        ``sync_item_fulfillments`` calls the evaluator for the current answer and, if it has changed,
         records it in core, whether the learner now meets the option or no longer does. Core only
         learns of a change, in either direction, when this runs.
         """

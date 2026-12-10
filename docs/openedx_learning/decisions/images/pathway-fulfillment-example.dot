@@ -72,7 +72,7 @@ digraph pathway_fulfillment_example {
         opt4_2 [label=<<B>CourseRunFulfillmentOption</B><BR/>course_run: run A>, style="rounded,dashed"];
         item4 -> ver4_2 [style=dashed];
         ver4_2 -> opt4_2 [label="offers", style=dashed];
-        opt4_2 -> grade4 [label="evaluate() reads", style=dotted, arrowhead=open];
+        opt4_2 -> grade4 [label="evaluator reads", style=dotted, arrowhead=open];
     }
 
     subgraph cluster_3 {
@@ -82,7 +82,7 @@ digraph pathway_fulfillment_example {
         ver3_3 [label=<<B>v3</B>>];
         opt3_3 [label=<<B>CourseRunFulfillmentOption</B><BR/>course_run: run B>];
         grade3b [shape=note, style="filled", fillcolor="#f2f2f2", label="(openedx-platform records)\nlearner in run B: not enrolled"];
-        opt3_3 -> grade3b [label="evaluate() reads", style=dotted, arrowhead=open];
+        opt3_3 -> grade3b [label="evaluator reads", style=dotted, arrowhead=open];
         item3 -> ver3_3 [label="published"];
         ver3_3 -> opt3_3 [label="offers"];
         row3 [shape=plain, label=<<TABLE BORDER="1" CELLBORDER="0" CELLSPACING="0" CELLPADDING="4" BGCOLOR="#d9f2d9"><TR><TD><B>PathwayItemStatus</B><BR/>is_fulfilled: True<BR/>is_started: True</TD></TR><TR><TD><TABLE BORDER="1" CELLBORDER="0" CELLSPACING="0" CELLPADDING="3" BGCOLOR="white"><TR><TD><B>latest PathwayItemStatusUpdate</B><BR/>fulfillment_source: run A<BR/>is_fulfilled: True</TD></TR></TABLE></TD></TR></TABLE>>];
@@ -94,7 +94,7 @@ digraph pathway_fulfillment_example {
         opt3_2 [label=<<B>CourseRunFulfillmentOption</B><BR/>course_run: run A>, style="rounded,dashed"];
         item3 -> ver3_2 [style=dashed];
         ver3_2 -> opt3_2 [label="offers", style=dashed];
-        opt3_2 -> grade3 [label="evaluate() reads", style=dotted, arrowhead=open];
+        opt3_2 -> grade3 [label="evaluator reads", style=dotted, arrowhead=open];
     }
 
     subgraph cluster_2 {
@@ -104,7 +104,7 @@ digraph pathway_fulfillment_example {
         ver2_2 [label=<<B>v2</B>>];
         opt2_2b [label=<<B>CourseRunFulfillmentOption</B><BR/>course_run: run B>];
         grade2b [shape=note, style="filled", fillcolor="#f2f2f2", label="(openedx-platform records)\nlearner in run B: not enrolled"];
-        opt2_2b -> grade2b [label="evaluate() reads", style=dotted, arrowhead=open];
+        opt2_2b -> grade2b [label="evaluator reads", style=dotted, arrowhead=open];
         ver2_2 -> opt2_2b [label="offers"];
         opt2_2 [label=<<B>CourseRunFulfillmentOption</B><BR/>course_run: run A>];
         ver2_1 [label=<<B>v1</B>>, style="rounded,dashed"];
@@ -116,7 +116,7 @@ digraph pathway_fulfillment_example {
         ver2_2 -> opt2_2 [label="offers"];
         item2 -> ver2_1 [style=dashed];
         ver2_1 -> opt2_1 [label="offers", style=dashed];
-        opt2_2 -> grade2 [label="evaluate() reads", style=dotted, arrowhead=open];
+        opt2_2 -> grade2 [label="evaluator reads", style=dotted, arrowhead=open];
     }
 
     subgraph cluster_1 {
@@ -130,7 +130,7 @@ digraph pathway_fulfillment_example {
         row1 -> item1 [label="pathway_item"];
         item1 -> ver1_1 [label="published"];
         ver1_1 -> opt1_1 [label="offers"];
-        opt1_1 -> grade1 [label="evaluate() reads", style=dotted, arrowhead=open];
+        opt1_1 -> grade1 [label="evaluator reads", style=dotted, arrowhead=open];
     }
 
     subgraph cluster_0 {
@@ -144,7 +144,7 @@ digraph pathway_fulfillment_example {
         row0 -> item0 [label="pathway_item"];
         item0 -> ver0_1 [label="published"];
         ver0_1 -> opt0_1 [label="offers"];
-        opt0_1 -> grade0 [label="evaluate() reads", style=dotted, arrowhead=open];
+        opt0_1 -> grade0 [label="evaluator reads", style=dotted, arrowhead=open];
     }
 
     subgraph cluster_start {
@@ -158,6 +158,6 @@ digraph pathway_fulfillment_example {
         rowS -> itemS [style=invis];
         itemS -> verS_1 [label="published"];
         verS_1 -> optS_1 [label="offers"];
-        optS_1 -> gradeS [label="evaluate() reads", style=dotted, arrowhead=open];
+        optS_1 -> gradeS [label="evaluator reads", style=dotted, arrowhead=open];
     }
 }

@@ -23,7 +23,7 @@ digraph pathway_fulfillment_flow {
         style=dashed;
         color="#b3b3b3";
         sync [label="sync_item_fulfillments"];
-        evaluator [label="FulfillmentOption\n.evaluate()"];
+        evaluator [label="the sub-type's\nevaluator"];
     }
 
     waiver [label="staff waiver", shape=ellipse];
