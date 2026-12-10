@@ -1156,6 +1156,10 @@ def _stale_reason(criterion: CompetencyCriterion, object_ids: frozenset[str]) ->
         return "taxonomy is archived"
     if object_tag.object_id not in object_ids:
         return "object is not in the export"
+    try:
+        UsageKey.from_string(object_tag.object_id)
+    except InvalidKeyError:
+        return "object is not a usage key"
     return None
 
 

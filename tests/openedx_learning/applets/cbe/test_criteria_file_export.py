@@ -289,6 +289,24 @@ def test_block_not_in_object_ids_is_skipped(tag, course_run, default_rule_profil
     assert "not in the export" in message
 
 
+def test_object_id_that_is_not_a_usage_key_is_skipped(tag, course_run, default_rule_profile, caplog):
+    caplog.set_level(logging.INFO, logger="openedx_learning.applets.cbe.api")
+    group = _bottom_tier(tag, course_run)
+    _rule(group, course_run, "s1", profile=default_rule_profile)
+    course_key_str = str(course_run.course_key)
+    # The public API lets a criterion sit on the course itself. The course key is in object_ids, so the
+    # criterion passes the "in the export" check, but it isn't a usage key, so it has no block type or id to write.
+    course_object_tag = ObjectTag.objects.create(object_id=course_key_str, taxonomy=tag.taxonomy, tag=tag)
+    CompetencyCriterion.objects.create(group=group, object_tag=course_object_tag, rule_profile=default_rule_profile)
+    doc = _export(course_run, "s1")
+    criteria = doc["competencies"][0]["course_group"]["groups"][0]["criteria"]
+    assert [c["block_id"] for c in criteria] == ["s1"]
+    (record,) = _skip_records(caplog)
+    message = record.getMessage()
+    assert course_key_str in message
+    assert "not a usage key" in message
+
+
 def test_group_left_empty_is_dropped(tag, course_run, default_rule_profile):
     group_a = _bottom_tier(tag, course_run, name="A", ordering=0)
     group_b = _bottom_tier(tag, course_run, name="B", ordering=1)
