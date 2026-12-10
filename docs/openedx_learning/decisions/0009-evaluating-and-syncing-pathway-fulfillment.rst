@@ -165,8 +165,7 @@ the rest is provided by core:
     class FulfillmentOption(models.Model):
         type_code: ClassVar[str]
 
-        @classmethod
-        def register(cls, sub_type: type[FulfillmentOption]) -> type[FulfillmentOption]: ...
+    def register_fulfillment_option(sub_type: type[FulfillmentOption]) -> type[FulfillmentOption]: ...
 
     FulfillmentEvaluator = Callable[
         [QuerySet[FulfillmentOption], QuerySet[User]],
@@ -184,7 +183,7 @@ the rest is provided by core:
 The names follow one rule. To **evaluate** is to work out an answer and write nothing. To **sync** is to evaluate
 and then store the result.
 
-**Evaluating an option.** Each sub-type is registered with ``FulfillmentOption.register`` and defines a
+**Evaluating an option.** Each sub-type is registered with ``register_fulfillment_option`` and defines a
 ``type_code``. An **evaluator** function is registered for that type code with ``register_fulfillment_evaluator``.
 Given some options of its type and some learners, the evaluator returns a ``FulfillmentResult`` for each pairing:
 whether the learner meets the option right now, whether they have started, the source string, and whichever of the
@@ -296,7 +295,7 @@ not a specification.
 
 .. code-block:: python
 
-    @FulfillmentOption.register
+    @register_fulfillment_option
     class CompetencyFulfillmentOption(FulfillmentOption):
         """Met by demonstrating one competency."""
 
