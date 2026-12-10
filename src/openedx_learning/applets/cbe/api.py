@@ -1145,7 +1145,7 @@ def _group_to_dict(
     return result
 
 
-def _stale_reason(criterion: CompetencyCriterion, object_ids: frozenset[str]) -> str | None:
+def _left_out_reason(criterion: CompetencyCriterion, object_ids: frozenset[str]) -> str | None:
     """Return why the export leaves ``criterion`` out, or None if it stays."""
     object_tag = criterion.object_tag
     if object_tag.archived:
@@ -1199,7 +1199,7 @@ def _collect_live_criteria(
     for criterion in CompetencyCriterion.objects.filter(
         group_id__in=[group.id for group in active_groups], archived=False,
     ).select_related("object_tag__tag", "object_tag__taxonomy", "rule_profile"):
-        reason = _stale_reason(criterion, object_ids)
+        reason = _left_out_reason(criterion, object_ids)
         if reason:
             object_tag = criterion.object_tag
             log.info(
@@ -1216,16 +1216,18 @@ def export_competency_criteria_for_course(course_key: CourseKey, object_ids: Ite
     Return the live competency criteria of a course run as the text of a versioned JSON file.
 
     UNSTABLE: the criteria-authoring family is incomplete, so this function's signature may change
-    without a deprecation cycle. The ``version`` in the file is the stable contract.
+    without a deprecation cycle. The file's ``version`` becomes the stable contract once openedx-platform's course
+    export change is merged to its ``master`` branch; until then, version 1 may still change.
 
     Only criteria whose tagged object is in ``object_ids`` are written; archived groups and
     criteria are left out, as are criteria whose tag association, tag, or taxonomy is archived, and
-    so is any group left with nothing under it. Each skipped criterion is logged at info level.
+    so is any group left with nothing under it. Each left-out criterion is logged at info level.
     The file holds no database ids of groups or rules. This function does no permission check.
 
     :param course_key: the course run to export.
-    :param object_ids: the ids of the objects in the export: the course key and the blocks' usage keys.
-        Any iterable of strings works; it is read once.
+    :param object_ids: the ``ObjectTag.object_id`` strings of the objects in the export, as tagging stores them
+        (``str(usage_key)`` for a block). Ids that are not usage keys, such as the course key, are ignored.
+        Any iterable of strings works, and it is read once.
     :return: the file text, or None if the course run is unknown or nothing is left to record.
     """
     object_ids = frozenset(object_ids)

@@ -24,7 +24,7 @@ from openedx_learning.models import (
 )
 from openedx_tagging.models import ObjectTag, Tag, Taxonomy
 
-from .utils import make_course_run, make_tag, usage_key
+from .utils import make_course_run, make_criterion, make_tag, usage_key
 
 pytestmark = pytest.mark.django_db
 
@@ -52,11 +52,7 @@ def _rule(
     object_tag = ObjectTag.objects.create(
         object_id=usage_key(run, block_id), taxonomy=group.tag.taxonomy, tag=group.tag,
     )
-    if override is not None:
-        return CompetencyCriterion.objects.create(
-            group=group, object_tag=object_tag, rule_type_override=override[0], rule_payload_override=override[1],
-        )
-    return CompetencyCriterion.objects.create(group=group, object_tag=object_tag, rule_profile=profile)
+    return make_criterion(group=group, object_tag=object_tag, rule_profile=profile, override=override)
 
 
 def _skip_records(caplog) -> list[logging.LogRecord]:
@@ -74,7 +70,7 @@ def test_single_tree_exports_expected_document(tag, course_run, default_rule_pro
     tag.save()
     leaf = _bottom_tier(tag, course_run, operator="AND", name="Essays", ordering=0)
     _rule(leaf, course_run, "s1", profile=default_rule_profile)
-    course_group = leaf.parent
+    CompetencyCriteriaGroup.objects.filter(pk=leaf.parent.parent_id).update(logic_operator=LogicOperator.OR)
     text = export_competency_criteria_for_course(course_run.course_key, _ids(course_run, "s1"))
     assert json.loads(text) == {
         "version": 1,
@@ -82,16 +78,15 @@ def test_single_tree_exports_expected_document(tag, course_run, default_rule_pro
             "taxonomy_export_id": "nursing-v1",
             "tag_external_id": "writing-poetry",
             "tag_value": "Writing Poetry",
-            "root_logic_operator": course_group.parent.logic_operator,
+            "root_logic_operator": "OR",
             "course_group": {
-                "name": course_group.name, "ordering": course_group.ordering,
-                "logic_operator": course_group.logic_operator,
+                "name": "Writing Poetry \u2014 Python100", "ordering": 0, "logic_operator": None,
                 "groups": [{
                     "name": "Essays", "ordering": 0, "logic_operator": "AND",
                     "criteria": [{
                         "block_type": "sequential", "block_id": "s1",
-                        "rule": {"source": "rule_profile", "rule_type": default_rule_profile.rule_type,
-                                 "rule_payload": default_rule_profile.rule_payload},
+                        "rule": {"source": "rule_profile", "rule_type": "Grade",
+                                 "rule_payload": {"op": "gte", "scale": "percent", "value": 0.8}},
                     }],
                 }],
             },
@@ -228,7 +223,7 @@ def test_criterion_with_archived_object_tag_is_left_out(tag, course_run, default
     message = record.getMessage()
     assert f"{tag.taxonomy.export_id}={tag.value}" in message
     assert usage_key(course_run, "s2") in message
-    assert "object tag is archived" in message
+    assert ": object tag is archived." in message
 
 
 def test_competency_with_archived_tag_is_left_out(
@@ -245,7 +240,7 @@ def test_competency_with_archived_tag_is_left_out(
     message = record.getMessage()
     assert f"{tag.taxonomy.export_id}={tag.value}" in message
     assert usage_key(course_run, "s1") in message
-    assert "tag is archived" in message
+    assert ": tag is archived." in message
 
 
 def test_competency_with_archived_taxonomy_is_left_out(tag, course_run, default_rule_profile, caplog):
@@ -261,19 +256,37 @@ def test_competency_with_archived_taxonomy_is_left_out(tag, course_run, default_
     message = record.getMessage()
     assert f"{tag.taxonomy.export_id}={tag.value}" in message
     assert usage_key(course_run, "s1") in message
-    assert "taxonomy is archived" in message
+    assert ": taxonomy is archived." in message
 
 
-def test_only_exported_runs_groups_are_written(tag, course_run, organization, default_rule_profile):
+def test_only_exported_runs_groups_are_written(
+    tag, course_run, organization, competency_taxonomy, default_rule_profile,
+):
     other_run = make_course_run(organization, "Python200", "Spring2027")
+    other_tag = make_tag(competency_taxonomy, "Reading")
     _rule(_bottom_tier(tag, course_run), course_run, "s1", profile=default_rule_profile)
     _rule(_bottom_tier(tag, other_run), other_run, "s9", profile=default_rule_profile)
-    text = export_competency_criteria_for_course(course_run.course_key, _ids(course_run, "s1") | _ids(other_run, "s9"))
+    _rule(_bottom_tier(other_tag, course_run), course_run, "s2", profile=default_rule_profile)
+    _rule(_bottom_tier(other_tag, other_run), other_run, "s8", profile=default_rule_profile)
+    text = export_competency_criteria_for_course(
+        course_run.course_key, _ids(course_run, "s1", "s2") | _ids(other_run, "s8", "s9"),
+    )
     assert text is not None
     doc = json.loads(text)
-    assert len(doc["competencies"]) == 1
-    groups = doc["competencies"][0]["course_group"]["groups"]
-    assert [c["block_id"] for g in groups for c in g["criteria"]] == ["s1"]
+    found = {}
+    for competency in doc["competencies"]:
+        groups = competency["course_group"]["groups"]
+        found[competency["tag_value"]] = [c["block_id"] for g in groups for c in g["criteria"]]
+    assert found == {"Writing Poetry": ["s1"], "Reading": ["s2"]}
+
+
+def test_file_text_is_ascii(tag, course_run, default_rule_profile):
+    _rule(_bottom_tier(tag, course_run, name="\u00c9criture cr\u00e9ative"), course_run, "s1",
+          profile=default_rule_profile)
+    text = export_competency_criteria_for_course(course_run.course_key, _ids(course_run, "s1"))
+    assert text is not None
+    assert text.isascii()
+    assert json.loads(text)["competencies"][0]["course_group"]["groups"][0]["name"] == "\u00c9criture cr\u00e9ative"
 
 
 def test_block_not_in_object_ids_is_skipped(tag, course_run, default_rule_profile, caplog):
@@ -363,6 +376,8 @@ def test_no_ids_learner_data_or_history_in_file(tag, course_run, default_rule_pr
     _rule(group.parent, course_run, "s2", profile=default_rule_profile)
     text = export_competency_criteria_for_course(course_run.course_key, _ids(course_run, "s1", "s2")) or ""
     assert text
+    for record in (group, group.parent, criterion):
+        assert str(record.uuid) not in text
     criterion_shape = {
         "block_type": ..., "block_id": ...,
         "rule": {"source": ..., "rule_type": ..., "rule_payload": {"op": ..., "value": ..., "scale": ...}},
@@ -378,8 +393,6 @@ def test_no_ids_learner_data_or_history_in_file(tag, course_run, default_rule_pr
             },
         }],
     }
-    for record in (group, group.parent, criterion):
-        assert str(record.uuid) not in text
 
 
 def test_competencies_sorted_by_taxonomy_then_external_id(course_run, default_rule_profile):
