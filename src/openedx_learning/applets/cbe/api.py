@@ -650,14 +650,14 @@ def get_course_competency_criteria(course_key: CourseKey) -> LearnerCourseCriter
 
     learner_criteria = []
     for criterion in criteria:
-        rule_type, rule_payload = _effective_rule(criterion)
+        rule = get_effective_competency_rule(criterion)
         learner_criteria.append(
             LearnerCriterion(
                 id=criterion.id,
                 group_id=criterion.group_id,
                 object_id=criterion.object_tag.object_id,
-                rule_type=rule_type,
-                rule_payload=rule_payload,
+                rule_type=rule.rule_type,
+                rule_payload=rule.rule_payload,
             )
         )
 

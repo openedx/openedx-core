@@ -161,7 +161,7 @@ class LearnerCriterion:
     group_id: int
     object_id: str
     rule_type: str
-    rule_payload: dict
+    rule_payload: Mapping[str, Any]
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
