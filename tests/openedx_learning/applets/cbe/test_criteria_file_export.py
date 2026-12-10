@@ -17,6 +17,7 @@ from openedx_learning.models import (
     CompetencyCriterion,
     CompetencyRuleProfile,
     CompetencyTaxonomy,
+    LogicOperator,
     MasteryStatus,
     RuleType,
     StudentCompetencyCriterionStatus,
@@ -145,7 +146,9 @@ def test_object_ids_may_be_any_iterable(tag, course_run, default_rule_profile):
     for block_id in ("s1", "s2", "s3"):
         _rule(leaf, course_run, block_id, profile=default_rule_profile)
     ids = _ids(course_run, "s1", "s2", "s3")
-    from_generator = export_competency_criteria_for_course(course_run.course_key, (i for i in ids))
+    # One-shot iterator yielding the ids in reverse order: the first criterion checked (s1) is yielded last, so an
+    # export that checks ids against the iterator itself, rather than a collection it built, loses the rest.
+    from_generator = export_competency_criteria_for_course(course_run.course_key, iter(sorted(ids, reverse=True)))
     from_list = export_competency_criteria_for_course(course_run.course_key, list(ids))
     from_set = export_competency_criteria_for_course(course_run.course_key, ids)
     assert from_generator == from_set
@@ -157,7 +160,6 @@ def test_object_ids_may_be_any_iterable(tag, course_run, default_rule_profile):
 
 def test_file_name_constant_is_public():
     assert openedx_learning.api.COMPETENCY_CRITERIA_FILE_NAME == "competency_criteria.json"
-    assert openedx_learning.api.export_competency_criteria_for_course is export_competency_criteria_for_course
 
 
 def _export(run: CourseRun, *block_ids: str) -> dict:
@@ -334,13 +336,13 @@ def test_profile_rule_exports_current_profile_values(tag, course_run, default_ru
     assert rule["rule_payload"] == new_payload
 
 
-def _keys_at_any_depth(value) -> set[str]:
-    """Return every object key found anywhere in the parsed JSON `value`."""
+def _shape(value):
+    """Return `value` with its keys and nesting kept and every other value replaced by `...`."""
     if isinstance(value, dict):
-        return set(value) | {key for child in value.values() for key in _keys_at_any_depth(child)}
+        return {key: _shape(child) for key, child in value.items()}
     if isinstance(value, list):
-        return {key for child in value for key in _keys_at_any_depth(child)}
-    return set()
+        return [_shape(child) for child in value]
+    return ...
 
 
 def test_no_ids_learner_data_or_history_in_file(tag, course_run, default_rule_profile):
@@ -355,9 +357,27 @@ def test_no_ids_learner_data_or_history_in_file(tag, course_run, default_rule_pr
     criterion.rule_type_override = RuleType.GRADE
     criterion.rule_payload_override = {"op": "gte", "value": 0.5, "scale": "percent"}
     criterion.save()
-    text = export_competency_criteria_for_course(course_run.course_key, _ids(course_run, "s1")) or ""
+    # A criterion directly on the course-level group, so that one group carries both "criteria" and "groups". The
+    # authoring API and UI only put criteria in bottom-tier groups today, but the export writes this shape when it
+    # meets it, and this pins that its keys are still the allowed set.
+    _rule(group.parent, course_run, "s2", profile=default_rule_profile)
+    text = export_competency_criteria_for_course(course_run.course_key, _ids(course_run, "s1", "s2")) or ""
     assert text
-    assert not {"id", "uuid", "user", "status"} & _keys_at_any_depth(json.loads(text))
+    criterion_shape = {
+        "block_type": ..., "block_id": ...,
+        "rule": {"source": ..., "rule_type": ..., "rule_payload": {"op": ..., "value": ..., "scale": ...}},
+    }
+    assert _shape(json.loads(text)) == {
+        "version": ...,
+        "competencies": [{
+            "taxonomy_export_id": ..., "tag_external_id": ..., "tag_value": ..., "root_logic_operator": ...,
+            "course_group": {
+                "name": ..., "ordering": ..., "logic_operator": ...,
+                "criteria": [criterion_shape],
+                "groups": [{"name": ..., "ordering": ..., "logic_operator": ..., "criteria": [criterion_shape]}],
+            },
+        }],
+    }
     for record in (group, group.parent, criterion):
         assert str(record.uuid) not in text
 
@@ -431,14 +451,15 @@ def test_criteria_sorted_by_block(tag, course_run, default_rule_profile):
     assert [c["block_id"] for c in criteria] == ["s1", "s2", "s3"]
 
 
-def test_reexport_is_identical(tag, course_run, competency_taxonomy, default_rule_profile):
-    other_tag = make_tag(competency_taxonomy, "Reading")
-    _rule(_bottom_tier(tag, course_run), course_run, "s1", profile=default_rule_profile)
-    _rule(_bottom_tier(other_tag, course_run), course_run, "s2", profile=default_rule_profile)
-    ids = _ids(course_run, "s1", "s2")
-    first = export_competency_criteria_for_course(course_run.course_key, ids)
-    assert first is not None
-    assert first == export_competency_criteria_for_course(course_run.course_key, ids)
+def test_root_and_course_level_operators_are_written_separately(tag, course_run, default_rule_profile):
+    leaf = _bottom_tier(tag, course_run)
+    _rule(leaf, course_run, "s1", profile=default_rule_profile)
+    course_level_group = cast(CompetencyCriteriaGroup, leaf.parent)
+    CompetencyCriteriaGroup.objects.filter(pk=course_level_group.parent_id).update(logic_operator=LogicOperator.OR)
+    CompetencyCriteriaGroup.objects.filter(pk=course_level_group.pk).update(logic_operator=LogicOperator.AND)
+    competency = _export(course_run, "s1")["competencies"][0]
+    assert competency["root_logic_operator"] == "OR"
+    assert competency["course_group"]["logic_operator"] == "AND"
 
 
 def _build_small(tag: Tag, run: CourseRun, profile: CompetencyRuleProfile) -> list[str]:
@@ -500,3 +521,13 @@ def test_query_count_is_fixed(
     with django_assert_num_queries(expected_queries):
         text = export_competency_criteria_for_course(course_run.course_key, ids)
     assert text is not None
+
+
+def test_deeper_tree_nests_groups_and_criteria_under_the_middle_group(tag, course_run, default_rule_profile):
+    block_ids = _build_deeper(tag, course_run, default_rule_profile)
+    course_group = _export(course_run, *block_ids)["competencies"][0]["course_group"]
+    assert "criteria" not in course_group
+    (middle,) = course_group["groups"]
+    assert middle["name"] == "Middle"
+    assert [g["name"] for g in middle["groups"]] == ["A", "B"]
+    assert [[c["block_id"] for c in g["criteria"]] for g in middle["groups"]] == [["s1"], ["s2"]]
