@@ -27,10 +27,11 @@ Where the file comes from
 
 ``export_competency_criteria_for_course(course_key, object_ids)`` in ``openedx_learning.api`` builds the file's
 text. ``object_ids`` is any iterable of id strings: the course key and the usage keys of the blocks in the export.
-The function returns ``None`` when the course run has no criteria to export, and the caller then writes no file.
+The function returns ``None`` when the course run is unknown, or when nothing is left to record once the items
+listed under `Decisions`_ are left out. The caller then writes no file.
 
-The file is named ``competency_criteria.json`` (``COMPETENCY_CRITERIA_FILE_NAME``). The plan is for openedx-platform
-to write it next to ``tags.csv`` in the course export archive. That change is not yet written.
+The file is named ``competency_criteria.json`` (``COMPETENCY_CRITERIA_FILE_NAME``). openedx-platform's course export
+is meant to write it next to ``tags.csv`` in the archive.
 
 The text is ASCII JSON, written with ``json.dumps(document, indent=2, sort_keys=True)``, so non-ASCII characters
 appear as ``\uXXXX`` escapes.
@@ -74,8 +75,9 @@ Group
 ~~~~~
 
 ``name``
-   String. For the course-level group, a label generated from the course run's title; an importer names that
-   group the way authoring does. For a group below it, a real name, which the importer planned in
+   String, and it may be empty. For the course-level group, a label generated from the course run's title and cut
+   to the length of the name column (255 characters). An importer ignores that name and names the group the way
+   authoring does. For a group below it, a real name, which the importer planned in
    `openedx-core#696 <https://github.com/openedx/openedx-core/issues/696>`_ restores as written. The root's name
    is not in the file.
 
@@ -109,7 +111,48 @@ Versioning
 ----------
 
 ``version`` is bumped for any change that an older importer would misread. Every importer reads every older
-version, and skips a newer one whole.
+version, and skips a newer one whole. The file name never changes between versions, so an importer finds the file
+by name and then reads ``version``.
+
+Decisions
+---------
+
+Identifiers
+   The file holds only references that an importer can resolve on another instance. A competency is identified the
+   way the taxonomy export identifies it: the taxonomy ``export_id`` plus the tag's ``external_id``. A block is
+   identified by ``block_type`` and ``block_id``, the way ``tags.csv`` identifies it. The file holds no database
+   ids of groups, criteria, or rule profiles. The one database id it can hold is a tag's id, written when the tag
+   has no ``external_id``, because the taxonomy export writes the same value in its place.
+
+What is left out
+   The export leaves out:
+
+   - archived groups and everything under them;
+   - archived criteria;
+   - criteria whose tag association (``ObjectTag``), tag, or taxonomy is archived, by the same rule as tagging's
+     ``ObjectTag.objects.unarchived()``;
+   - criteria whose block is not in ``object_ids``, or whose object id is not a usage key;
+   - any group or competency left with nothing under it.
+
+   Each left-out criterion is logged at info level, because the export page cannot show it to the author. The
+   taxonomy export leaves out archived tags and taxonomies, so an importer could not resolve a competency that
+   uses one. Leaving out criteria on an archived tag association is a product decision for this format: such an
+   association was removed from its block and is kept only because learner statuses depend on it.
+
+Rule profiles
+   ``"rule_profile"`` means the criterion uses the instance-wide default rule profile, the only rule profile in
+   the MVP. The file carries that profile's values, so an importer can compare them with the destination's default
+   (planned in `openedx-core#696 <https://github.com/openedx/openedx-core/issues/696>`__). No profile identifier is
+   written. Supporting more than one profile would be a new version.
+
+Depth
+   The export writes groups at any depth below the course-level group. Authoring in the MVP creates only one tier
+   of groups below it. How an importer handles deeper groups is decided in
+   `openedx-core#696 <https://github.com/openedx/openedx-core/issues/696>`__.
+
+Core returns text
+   The function returns the file text, and the caller writes it into the archive. The course export and its
+   archive live in openedx-platform, which openedx-core never imports.
 
 Example
 -------

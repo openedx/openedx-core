@@ -8,6 +8,7 @@ import json
 from typing import Any
 
 CRITERIA_FILE_VERSION: int = 1
+# The name never changes between format versions, because importers find the file by name.
 COMPETENCY_CRITERIA_FILE_NAME: str = "competency_criteria.json"
 
 
