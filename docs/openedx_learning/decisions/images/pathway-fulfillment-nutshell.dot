@@ -10,9 +10,9 @@ digraph pathway_fulfillment_nutshell {
     subgraph cluster_push {
         label=<<B>This ADR: plugins push fulfillment into core.</B> Core stores it, and pages read what is stored.>;
         labeljust=l; fontsize=11; style="rounded,filled"; color="#8fbf8f"; fillcolor="#f2faf2";
-        plugin2 [label="plugin code\n(a FulfillmentOption sub-type)"];
-        store [label="core\nstored fulfillment", shape=cylinder, style=""];
-        page2 [label="learner page"];
+        plugin2 [label="🔌 fulfillment plugin"];
+        store [label="🗄️ core\nstored fulfillment", shape=cylinder, style=""];
+        page2 [label="🧑 learner page"];
         plugin2 -> store [label="reports when\nsomething changes"];
         store -> page2 [label="reads", dir=back];
     }
@@ -22,9 +22,9 @@ digraph pathway_fulfillment_nutshell {
         labeljust=l; fontsize=11; style="rounded,dashed"; color="#b3b3b3"; fontcolor="#4d4d4d";
         node [color="#808080", fontcolor="#4d4d4d"];
         edge [color="#b35959", fontcolor="#b35959"];
-        plugin1 [label="plugin code\n(a FulfillmentOption sub-type)"];
-        core1 [label="core"];
-        page1 [label="learner page"];
+        plugin1 [label="🔌 fulfillment plugin"];
+        core1 [label="⚙️ core"];
+        page1 [label="🧑 learner page"];
         plugin1 -> core1 [label="asks, on\nevery read", dir=back];
         core1 -> page1 [label="asks", dir=back];
     }
