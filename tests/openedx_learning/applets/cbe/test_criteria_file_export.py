@@ -103,11 +103,25 @@ def test_course_without_rules_returns_none(course_run):
     assert export_competency_criteria_for_course(course_run.course_key, _ids(course_run)) is None
 
 
-def test_non_competency_taxonomy_tags_only_returns_none(course_run):
+def test_non_competency_taxonomy_tags_only_returns_none(course_run, default_rule_profile):
     taxonomy = Taxonomy.objects.create(name="Plain", export_id="plain")
-    ObjectTag.objects.create(object_id=usage_key(course_run, "s1"), taxonomy=taxonomy,
-                             tag=Tag.objects.create(taxonomy=taxonomy, value="Plain tag"))
+    plain_tag = Tag.objects.create(taxonomy=taxonomy, value="Plain tag")
+    _rule(_bottom_tier(plain_tag, course_run), course_run, "s1", profile=default_rule_profile)
     assert export_competency_criteria_for_course(course_run.course_key, _ids(course_run, "s1")) is None
+
+
+def test_plain_taxonomy_tree_left_out_beside_a_competency(tag, course_run, default_rule_profile):
+    _rule(_bottom_tier(tag, course_run), course_run, "s1", profile=default_rule_profile)
+    taxonomy = Taxonomy.objects.create(name="Plain", export_id="plain")
+    plain_tag = Tag.objects.create(taxonomy=taxonomy, value="Plain tag")
+    _rule(_bottom_tier(plain_tag, course_run), course_run, "s2", profile=default_rule_profile)
+    text = export_competency_criteria_for_course(course_run.course_key, _ids(course_run, "s1", "s2")) or ""
+    assert text
+    competencies = json.loads(text)["competencies"]
+    assert [c["tag_value"] for c in competencies] == ["Writing Poetry"]
+    criteria = competencies[0]["course_group"]["groups"][0]["criteria"]
+    assert [c["block_id"] for c in criteria] == ["s1"]
+    assert '"plain"' not in text
 
 
 def test_override_rule_exported_verbatim(tag, course_run):

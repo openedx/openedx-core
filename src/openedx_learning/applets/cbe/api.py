@@ -1174,6 +1174,7 @@ def _load_course_tree(
     course_groups = list(
         CompetencyCriteriaGroup.objects.filter(
             course=run, parent__isnull=False, parent__parent__isnull=True,
+            tag__taxonomy__competencytaxonomy__isnull=False,
         ).select_related("course", "parent", "tag__taxonomy")
     )
     roots = {group.parent_id: cast(CompetencyCriteriaGroup, group.parent) for group in course_groups}
