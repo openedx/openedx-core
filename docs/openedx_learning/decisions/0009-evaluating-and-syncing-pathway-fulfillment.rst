@@ -3,6 +3,13 @@
 9. Evaluating and Syncing Pathway Fulfillment
 #############################################
 
+.. Run `dot -Tsvg images/pathway-fulfillment-nutshell.dot > images/pathway-fulfillment-nutshell.svg` to regenerate
+   the diagram after making changes to `images/pathway-fulfillment-nutshell.dot`.
+
+.. image:: images/pathway-fulfillment-nutshell.svg
+   :alt: Plugins push fulfillment into core, in place of core pulling fulfillment from plugins
+   :width: 100%
+
 Status
 ******
 
