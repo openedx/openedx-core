@@ -27,7 +27,6 @@ from openedx_tagging.models import ObjectTag, Tag, Taxonomy
 from openedx_tagging.rules import ObjectTagPermissionItem, UserType
 
 from .criteria_file import COMPETENCY_CRITERIA_FILE_NAME, render_criteria_file
-from .data import CriterionDeletionResult, GradedObjectScore, GroupDeletionResult
 from .data import CriterionDeletionResult, EffectiveRule, GradedObjectScore, GroupDeletionResult
 from .models import (
     CompetencyCourseRun,
@@ -1102,6 +1101,10 @@ def get_effective_competency_rule(criterion: CompetencyCriterion) -> EffectiveRu
     )
 
 
+# The criteria file's name for each EffectiveRule.source value.
+_FILE_RULE_SOURCE = {"profile": "rule_profile", "override": "override"}
+
+
 def _group_to_dict(
     group: CompetencyCriteriaGroup,
     children_by_parent_id: dict[int, list[CompetencyCriteriaGroup]],
@@ -1120,14 +1123,14 @@ def _group_to_dict(
     criteria = []
     for criterion in criteria_by_group_id.get(group.id, []):
         usage_key = UsageKey.from_string(criterion.object_tag.object_id)
-        rule_type, rule_payload = _effective_rule(criterion)
+        rule = get_effective_competency_rule(criterion)
         criteria.append({
             "block_type": usage_key.block_type,
             "block_id": usage_key.block_id,
             "rule": {
-                "source": "rule_profile" if criterion.rule_profile_id else "override",
-                "rule_type": rule_type,
-                "rule_payload": rule_payload,
+                "source": _FILE_RULE_SOURCE[rule.source],
+                "rule_type": rule.rule_type,
+                "rule_payload": rule.rule_payload,
             },
         })
     if not child_dicts and not criteria:
