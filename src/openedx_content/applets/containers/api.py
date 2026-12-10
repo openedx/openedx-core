@@ -12,7 +12,6 @@ from enum import Enum
 from django.core.exceptions import ValidationError
 from django.db.models import QuerySet
 from django.db.transaction import atomic
-from django.db.utils import IntegrityError
 from typing_extensions import TypeVar  # for 'default=...'
 
 from ..publishing import api as publishing_api
@@ -24,14 +23,7 @@ from ..publishing.models import (
     PublishableEntityVersion,
     PublishableEntityVersionMixin,
 )
-from .models import (
-    Container,
-    ContainerImplementationMissingError,
-    ContainerType,
-    ContainerVersion,
-    EntityList,
-    EntityListRow,
-)
+from .models import Container, ContainerImplementationMissingError, ContainerVersion, EntityList, EntityListRow
 
 # A few of the APIs in this file are generic and can be used for Containers in
 # general, or e.g. Units (subclass of Container) in particular. These type
@@ -261,14 +253,7 @@ def _create_container_version(
     create_next_container_version().
     """
     # validate entity_list using the type implementation:
-    try:
-        container_subclass = Container.subclass_for_type_code(container.container_type.type_code)
-    except ContainerType.DoesNotExist as exc:
-        raise IntegrityError(
-            "Existing ContainerType is now missing. "
-            "Likely your test case needs to call Container.reset_cache() because the cache contains "
-            "a reference to a row that no longer exists after the test DB has been truncated. "
-        ) from exc
+    container_subclass = Container.subclass_for_type_code(container.container_type.type_code)
     version_type = PublishableContentModelRegistry.get_versioned_model_cls(container_subclass)
     # Load the rows along with their entities and whatever relations this
     # container type's validate_entity() looks at, so that validating the

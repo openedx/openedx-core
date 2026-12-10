@@ -1090,14 +1090,6 @@ class PublishLogTestCase(TestCase):
             created=cls.now,
         )
 
-    def setUp(self) -> None:
-        super().setUp()
-        Container.reset_cache()
-
-    def tearDown(self) -> None:
-        Container.reset_cache()  # <- needed in tests involving Container subclasses
-        super().tearDown()
-
     def test_simple_publish_log(self) -> None:
         """
         Simplest test that multiple writes make it into one PublishLog.
@@ -2139,7 +2131,6 @@ class GetDescendantComponentEntityIdsTestCase(PublishingHistoryMixin, TestCase):
 
     def setUp(self) -> None:
         super().setUp()
-        Container.reset_cache()
         # self.entity from PublishingHistoryMixin has no version — create one so
         # get_entities_in_container can access entity.draft without raising.
         publishing_api.create_publishable_entity_version(
@@ -2258,10 +2249,6 @@ class TestContainerSideEffects(TestCase):
     now: datetime
     learning_package: LearningPackage
 
-    def setUp(self) -> None:
-        super().setUp()
-        Container.reset_cache()
-
     @classmethod
     def setUpTestData(cls) -> None:
         cls.now = datetime(2024, 1, 28, 16, 45, 30, tzinfo=timezone.utc)
@@ -2270,10 +2257,6 @@ class TestContainerSideEffects(TestCase):
             "Container Testing LearningPackage 🔥 1",
             created=cls.now,
         )
-
-    def tearDown(self):
-        Container.reset_cache()  # <- needed in tests involving Container subclasses
-        return super().tearDown()
 
     def test_parent_child_side_effects(self) -> None:
         """Test that modifying a child has side-effects on its parent."""

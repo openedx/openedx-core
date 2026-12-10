@@ -28,6 +28,7 @@ from tests.test_django_app.models import (
     TestEntity,
     TestEntityVersion,
 )
+from tests.utils import abort_transaction
 
 # Note: to test the Publishing applet in isolation, this test suite does not import "Component", "Unit", or other models
 # from applets that build on this one. Since Containers require specific concrete container types, we use
@@ -37,17 +38,6 @@ from tests.test_django_app.models import (
 
 pytestmark = pytest.mark.django_db
 now = datetime(2026, 5, 8, tzinfo=timezone.utc)
-
-
-@pytest.fixture(autouse=True)
-def container_tear_down():
-    """
-    Reset Container's internal type cache after each test.
-    Required because the test runner truncates tables after each test, and that
-    invalidates the cached container types.
-    """
-    yield None  # run the test
-    Container.reset_cache()
 
 
 ########################################################################################################################
@@ -365,6 +355,14 @@ def test_unicode_code(lp: LearningPackage) -> None:
     assert containers_api.get_container_by_code(lp.id, unicode_code).id == container.id
 
 
+def test_container_type_rollback(lp: LearningPackage) -> None:
+    """A ContainerType row created in a rolled-back transaction isn't reused."""
+    assert not ContainerType.objects.filter(type_code=TestContainer.type_code).exists()
+    with abort_transaction():
+        containers_api.create_container(lp.id, "c1", created=now, created_by=None, container_cls=TestContainer)
+    assert ContainerType.objects.filter(id=TestContainer.get_container_type().id).exists()
+
+
 def test_create_container_queries(
     lp: LearningPackage,
     child_entity1: TestEntity,
@@ -383,11 +381,11 @@ def test_create_container_queries(
     with django_assert_num_queries(30):
         containers_api.create_container_and_version(lp.id, container_code="c1", **base_args)
     # And try with a a container that has children:
-    with django_assert_num_queries(32):
+    with django_assert_num_queries(33):
         containers_api.create_container_and_version(lp.id, container_code="c2", **base_args, entities=[child_entity1])
     # The number of queries should not grow with the number of children:
     child_entity3_v1 = child_entity3.versioning.draft
-    with django_assert_num_queries(32):
+    with django_assert_num_queries(33):
         containers_api.create_container_and_version(
             lp.id,
             container_code="c3",
