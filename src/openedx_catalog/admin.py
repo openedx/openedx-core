@@ -93,16 +93,13 @@ class CourseRunAdmin(admin.ModelAdmin):
     # There may be thousands of catalog courses, so don't use <select>
     raw_id_fields = ["catalog_course"]
 
-    def get_queryset(self, request) -> QuerySet[CourseRun]:
-        """Add a lowercased course_key alias, for case-insensitive searching"""
-        return super().get_queryset(request).alias(course_key_lower=Lower("course_key", output_field=CharField()))
-
     def get_search_results(self, request, queryset, search_term):
         """
         Lowercase the search term so it matches 'course_key_lower' on every database.
 
         This makes no difference to the other search fields, which are already case-insensitive.
         """
+        queryset = queryset.alias(course_key_lower=Lower("course_key", output_field=CharField()))
         return super().get_search_results(request, queryset, search_term.lower())
 
     def get_readonly_fields(self, request, obj: CourseRun | None = None):
