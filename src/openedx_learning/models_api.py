@@ -19,7 +19,7 @@ from .models import (
     PathwayItem,
     PathwayItemVersion,
     PathwayVersion,
-    PathwayVersionItem,
+    PathwayVersionRow,
     RuleType,
     StudentCompetencyCriterionStatus,
 )

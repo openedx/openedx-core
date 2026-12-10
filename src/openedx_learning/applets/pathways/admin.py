@@ -19,7 +19,7 @@ from .models import (
     PathwayItem,
     PathwayItemVersion,
     PathwayVersion,
-    PathwayVersionItem,
+    PathwayVersionRow,
 )
 
 __all__ = [
@@ -35,19 +35,19 @@ class PathwayAdmin(ReadOnlyModelAdmin):
     The Pathway model admin.
     """
 
-    list_display = ["catalog_pathway", "learning_package", "created"]
+    list_display = ["catalog_pathway", "publishable_entity__learning_package", "created"]
     list_filter = ["catalog_pathway__category"]
-    list_select_related = ["catalog_pathway__org", "learning_package", "publishable_entity"]
+    list_select_related = ["catalog_pathway__org", "publishable_entity__learning_package"]
     search_fields = ["catalog_pathway__title", "catalog_pathway__pathway_code"]
 
 
 admin.site.register(Pathway, PathwayAdmin)
 
 
-class PathwayVersionItemInline(admin.TabularInline):
+class PathwayVersionRowInline(admin.TabularInline):
     """The ordered list of Items in a Pathway version."""
 
-    model = PathwayVersionItem
+    model = PathwayVersionRow
     fields = ["order_num", "pathway_item"]
     readonly_fields = ["order_num", "pathway_item"]
     can_delete = False
@@ -65,7 +65,7 @@ class PathwayVersionAdmin(ReadOnlyModelAdmin):
     list_display = ["__str__", "pathway", "item_count"]
     list_filter = ["pathway__catalog_pathway__category"]
     list_select_related = ["pathway__catalog_pathway__org", "publishable_entity_version__entity"]
-    inlines = [PathwayVersionItemInline]
+    inlines = [PathwayVersionRowInline]
 
     @admin.display(description=_("Items"))
     def item_count(self, obj: PathwayVersion) -> int:

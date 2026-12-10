@@ -5,9 +5,9 @@ This module manages the *content* half of a Pathway - its Items and the options 
 always course runs to pass. The catalog half (display name, category, description, enrollment) is managed through
 ``openedx_catalog.api``.
 
-Each Pathway implements exactly one Catalog Pathway, and lives in a Learning Package of its own. It owns its Items: each
-Item belongs to exactly one Pathway, and can only be created once that Pathway exists. Course runs, on the other hand,
-are shared: the same run may fulfill Items in several Pathways. Building a Pathway therefore goes:
+Each Pathway implements exactly one Catalog Pathway, and lives in a Learning Package along with its Items. It owns its
+Items: each Item belongs to exactly one Pathway, and can only be created once that Pathway exists. Course runs, on the
+other hand, are shared: the same run may fulfill Items in several Pathways. Building a Pathway therefore goes:
 
 1. `create_pathway_and_version()` creates the Pathway for a Catalog Pathway, with an empty first version;
 2. `create_pathway_item_and_version()` creates each of its Items;
@@ -18,10 +18,10 @@ Pathways through ``openedx_catalog.api``, which is where the org, category and o
 
 Two things this API deliberately does not do:
 
-* It defines no grading. Whether a learner passed a course run is determined by that course's own grading policy, and is
-  read from the course. Nothing here stores a copy.
-* It does not evaluate fulfillment for a learner. See the applet README for the three moments at which that is meant to
-  happen, and where that code belongs.
+* It defines no grading. Whether a learner passed a course run is determined by that course's own grading policy.
+* It does not evaluate or store fulfillment for a learner. It only defines what fulfills each Item.
+
+None of these functions check permissions; that is up to their callers.
 """
 
 from __future__ import annotations
@@ -29,6 +29,7 @@ from __future__ import annotations
 from collections.abc import Iterable
 from dataclasses import dataclass
 from datetime import UTC, datetime
+from uuid import uuid4
 
 from django.core.exceptions import ValidationError
 from django.db.models import QuerySet
@@ -45,7 +46,7 @@ from .models import (
     PathwayItem,
     PathwayItemVersion,
     PathwayVersion,
-    PathwayVersionItem,
+    PathwayVersionRow,
 )
 
 # `create_pathway`, `create_pathway_version`, `create_pathway_item` and `create_pathway_item_version` are deliberately
@@ -154,24 +155,19 @@ def _describe_fulfillment_option(option: FulfillmentOption) -> FulfillingCourseR
     raise TypeError(f"Unsupported fulfillment option type: {type(option).__name__}")
 
 
-def _get_or_create_own_package(catalog_pathway: CatalogPathway, created: datetime) -> LearningPackage:
+def _create_package_for(catalog_pathway: CatalogPathway, created: datetime) -> LearningPackage:
     """
-    Get the Learning Package of the Pathway that implements ``catalog_pathway``, creating it if it doesn't exist yet.
+    Create a new Learning Package for the Pathway that will implement ``catalog_pathway``.
 
-    The package is named after the Catalog Pathway's key, which is unique across the instance, so that it's easy to
-    recognize. The name isn't what keeps Pathways and packages one-to-one, though; the database constraints on
-    `Pathway` are. So an existing package with that name is reused, and creating the Pathway in it fails unless no
-    Pathway lives there yet - as when a deleted Pathway left its package behind.
+    The ``package_ref`` includes the Catalog Pathway's key so that the package is easy to recognize, plus a random
+    suffix, so that it is unique even if an earlier package with that key is still around, and so that nothing comes to
+    rely on finding a Pathway's package by its key. Find it through ``pathway.publishable_entity`` instead.
     """
-    package_ref = catalog_pathway.key_str
-    try:
-        return content_api.get_learning_package_by_ref(package_ref)
-    except LearningPackage.DoesNotExist:
-        return content_api.create_learning_package(
-            package_ref=package_ref,
-            title=catalog_pathway.title,
-            created=created,
-        )
+    return content_api.create_learning_package(
+        package_ref=f"{catalog_pathway.key_str}:{uuid4().hex[:8]}",
+        title=catalog_pathway.title,
+        created=created,
+    )
 
 
 def create_pathway(
@@ -190,14 +186,17 @@ def create_pathway(
     history with the original version numbers and timestamps. It is not part of the public API, because a Pathway with
     no versions is incomplete; use `create_pathway_and_version()` instead.
 
-    The package must not hold another Pathway, and ``catalog_pathway`` must not be implemented by one; the database
-    enforces both. The ``entity_ref`` is conventionally ``"pathway"``, since the package holds only this one, although
-    callers should not assume that this will always be true.
+    ``catalog_pathway`` must not be implemented by another Pathway; the database enforces that. The package may hold
+    other Pathways. The ``entity_ref`` is conventionally ``"pathway:{org_code}:{pathway_code}"``, so that it is unique
+    within the package, although callers should not assume that this will always be true.
+
+    ⚠️ Does not check permissions.
     """
+    entity_ref = f"pathway:{catalog_pathway.org_code}:{catalog_pathway.pathway_code}"
     with atomic():
         publishable_entity = content_api.create_publishable_entity(
             learning_package_id,
-            "pathway",
+            entity_ref,
             created,
             created_by,
             can_stand_alone=can_stand_alone,
@@ -205,7 +204,6 @@ def create_pathway(
         pathway = Pathway.objects.create(
             publishable_entity=publishable_entity,
             catalog_pathway=catalog_pathway,
-            learning_package_id=learning_package_id,
         )
     return pathway
 
@@ -238,6 +236,8 @@ def create_pathway_version(
     an Item registers as a change to the Pathway that contains it.
 
     Raises `ValidationError` if any of the Items belongs to a different Pathway.
+
+    ⚠️ Does not check permissions.
     """
     item_list = list(items)
     foreign_items = [item for item in item_list if item.pathway_id != pathway_id]  # type: ignore
@@ -258,8 +258,8 @@ def create_pathway_version(
             publishable_entity_version=publishable_entity_version,
             pathway_id=pathway_id,
         )
-        PathwayVersionItem.objects.bulk_create(
-            PathwayVersionItem(
+        PathwayVersionRow.objects.bulk_create(
+            PathwayVersionRow(
                 pathway_version=pathway_version,
                 pathway_item=item,
                 order_num=order_num,
@@ -273,6 +273,7 @@ def create_pathway_and_version(
     *,
     catalog_pathway: CatalogPathway,
     title: str,
+    learning_package_id: LearningPackage.ID | None = None,
     created: datetime | None = None,
     created_by: int | None = None,
     can_stand_alone: bool = True,
@@ -280,25 +281,27 @@ def create_pathway_and_version(
     """
     Create the `Pathway` implementing ``catalog_pathway``, with a first `PathwayVersion` that lists no Items yet.
 
-    The Pathway gets a Learning Package of its own, named after the key of ``catalog_pathway``, so that publishing the
-    package publishes exactly this Pathway and its Items.
-
     Items belong to their Pathway, so they can only be created once it exists: create them with
     `create_pathway_item_and_version()`, then list them with `create_next_pathway_version()`.
 
     Args:
         catalog_pathway: The learner-facing Catalog Pathway this Pathway implements, for its whole life.
         title: The Pathway's authoring-side title.
+        learning_package_id: The Learning Package to create the Pathway and, later, its Items in. It may hold other
+            Pathways. By default, a new package is created for this Pathway, named after ``catalog_pathway``.
         created: Defaults to now.
         created_by: The ID of the user creating the Pathway.
 
     Raises `IntegrityError` if ``catalog_pathway`` is already implemented by a Pathway.
+
+    ⚠️ Does not check permissions.
     """
     created = _created_or_now(created)
     with atomic():
-        learning_package = _get_or_create_own_package(catalog_pathway, created)
+        if learning_package_id is None:
+            learning_package_id = _create_package_for(catalog_pathway, created).id
         pathway = create_pathway(
-            learning_package.id,
+            learning_package_id,
             catalog_pathway,
             created,
             created_by,
@@ -333,6 +336,8 @@ def create_next_pathway_version(
     implements can't change at all.
 
     Raises `ValidationError` if any of the Items belongs to a different Pathway.
+
+    ⚠️ Does not check permissions.
     """
     created = _created_or_now(created)
     with atomic():
@@ -362,6 +367,8 @@ def create_next_pathway_version(
 def get_pathway(pathway_id: Pathway.ID, /) -> Pathway:
     """
     Get a `Pathway` by its ID.
+
+    ⚠️ Does not check permissions.
     """
     return Pathway.objects.get(pk=pathway_id)
 
@@ -373,6 +380,8 @@ def get_pathway_for_catalog_pathway(catalog_pathway: CatalogPathway | CatalogPat
     The link isn't versioned, so this doesn't depend on what has been published: a Pathway implements its Catalog
     Pathway from the moment it's created, even while it has no published version, and even if it has been
     soft-deleted. Check ``pathway.versioning`` for that.
+
+    ⚠️ Does not check permissions.
     """
     catalog_pathway_id = catalog_pathway.id if isinstance(catalog_pathway, CatalogPathway) else catalog_pathway
     try:
@@ -396,17 +405,21 @@ def create_pathway_item(
     This is a low-level building block for import/restore flows, and is not part of the public API, because an Item
     with no versions is incomplete. Use `create_pathway_item_and_version()` instead.
 
-    The Item is created in the Pathway's Learning Package. Its ``entity_ref`` is conventionally derived as
-    ``"pathway-item:{item_code}"``, although callers should not assume that this will always be true.
+    The Item is created in the Pathway's Learning Package. Its ``entity_ref`` is conventionally the Pathway's, followed
+    by ``":item:{item_code}"``, so that it is unique within a package that holds several Pathways, although callers
+    should not assume that this will always be true.
 
     ``can_stand_alone`` defaults to `False` because an Item only makes sense as part of its Pathway.
+
+    ⚠️ Does not check permissions.
     """
     if isinstance(pathway, int):
         pathway = get_pathway(pathway)
-    entity_ref = f"pathway-item:{item_code}"
+    pathway_entity = pathway.publishable_entity
+    entity_ref = f"{pathway_entity.entity_ref}:item:{item_code}"
     with atomic():
         publishable_entity = content_api.create_publishable_entity(
-            pathway.learning_package_id,
+            pathway_entity.learning_package_id,
             entity_ref,
             created,
             created_by,
@@ -447,6 +460,8 @@ def create_pathway_item_version(
         created_by: The ID of the user who created this version.
 
     Raises `ValidationError` if a run is listed twice.
+
+    ⚠️ Does not check permissions.
     """
     options = [
         option if isinstance(option, FulfillingCourseRun) else FulfillingCourseRun(course_run=option)
@@ -493,6 +508,8 @@ def create_pathway_item_and_version(
     The Item belongs to ``pathway`` for good, but creating it doesn't list it in the Pathway yet; do that with
     `create_next_pathway_version()`. ``created`` defaults to now. See `create_pathway_item_version()` for
     ``fulfillment_options``.
+
+    ⚠️ Does not check permissions.
     """
     created = _created_or_now(created)
     with atomic():
@@ -528,8 +545,13 @@ def create_next_pathway_item_version(
 
     Pass `None` for ``title`` or ``fulfillment_options`` to keep it as-is. ``created`` defaults to now.
 
-    Note that narrowing an Item - dropping an option that used to fulfill it - is not meant to take a credential away
-    from a learner who has already earned one. Retroactive evaluation only ever grants.
+    Dropping an option only changes what fulfills the Item from now on. What that means for learners who had already
+    fulfilled the Item through it is up to fulfillment evaluation, not to this function.
+
+    Raises `TypeError` if ``fulfillment_options`` is `None` and the latest version has an option of a type this API
+    can't create, rather than silently leaving it out of the new version.
+
+    ⚠️ Does not check permissions.
     """
     created = _created_or_now(created)
     with atomic():
@@ -563,6 +585,8 @@ def create_next_pathway_item_version(
 def get_pathway_item(pathway_item_id: PathwayItem.ID, /) -> PathwayItem:
     """
     Get a `PathwayItem` by its ID.
+
+    ⚠️ Does not check permissions.
     """
     return PathwayItem.objects.get(pk=pathway_item_id)
 
@@ -570,6 +594,8 @@ def get_pathway_item(pathway_item_id: PathwayItem.ID, /) -> PathwayItem:
 def get_pathway_item_by_code(pathway: Pathway | Pathway.ID, /, item_code: str) -> PathwayItem:
     """
     Get a `PathwayItem` by its code, within the Pathway it belongs to.
+
+    ⚠️ Does not check permissions.
     """
     pathway_id = pathway.id if isinstance(pathway, Pathway) else pathway
     return PathwayItem.objects.get(pathway_id=pathway_id, item_code=item_code)
@@ -584,6 +610,8 @@ def get_items_in_pathway(pathway: Pathway, *, published: bool) -> list[PathwayIt
     so the returned list can be shorter than the Pathway's list of Items.
 
     Raises `PathwayVersion.DoesNotExist` if the Pathway itself has no version in the requested state.
+
+    ⚠️ Does not check permissions.
     """
     pathway_version = pathway.versioning.published if published else pathway.versioning.draft
     if pathway_version is None:
@@ -591,9 +619,11 @@ def get_items_in_pathway(pathway: Pathway, *, published: bool) -> list[PathwayIt
     assert isinstance(pathway_version, PathwayVersion)
 
     entries = []
+    # Down to each Item's version of the requested state, and the Item that `PathwayItemListEntry` reads from it, so
+    # that the list costs one query however many Items there are.
+    state = "published" if published else "draft"
     rows = pathway_version.item_rows.select_related(  # type: ignore
-        "pathway_item__publishable_entity__draft__version",
-        "pathway_item__publishable_entity__published__version",
+        f"pathway_item__publishable_entity__{state}__version__pathwayitemversion__pathway_item",
     )
     for row in rows:
         item_version = row.pathway_item.versioning.published if published else row.pathway_item.versioning.draft
@@ -611,6 +641,8 @@ def get_fulfillment_options_for_item(pathway_item: PathwayItem, *, published: bo
     Each option comes as its concrete type, e.g. `CourseRunFulfillmentOption`, so check the type before reading what it
     requires: don't assume that every option is a course run. Fulfilling any one of them fulfills the Item, whatever its
     priority. Returns an empty list if the Item has no version in the requested state.
+
+    ⚠️ Does not check permissions.
     """
     item_version = pathway_item.versioning.published if published else pathway_item.versioning.draft
     if item_version is None:
@@ -629,6 +661,8 @@ def get_pathway_items_fulfilled_by_course_run(
 
     This is the "which Items does this run count towards" query that a course passing-status signal needs in order to
     know what to re-evaluate. It answers for the whole site; narrowing to one learner's Pathways is the caller's job.
+
+    ⚠️ Does not check permissions.
     """
     course_run_id = course_run.id if isinstance(course_run, CourseRun) else course_run
     state = "published" if published else "draft"
@@ -655,6 +689,8 @@ def get_pathways_containing_course_run(
     Both the Pathway and its Items are resolved in the requested state, so an Item that is no longer listed in the
     Pathway's version, or whose version no longer lists the run, doesn't count, even though the Item still belongs to
     the Pathway.
+
+    ⚠️ Does not check permissions.
     """
     course_run_id = course_run.id if isinstance(course_run, CourseRun) else course_run
     state = "published" if published else "draft"

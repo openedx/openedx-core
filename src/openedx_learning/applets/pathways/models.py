@@ -1,7 +1,7 @@
 """
 Models for Pathways: the versioned definition of what a learner must complete.
 
-The model hierarchy is :class:`Pathway` → :class:`PathwayVersion` → :class:`PathwayVersionItem` → :class:`PathwayItem` →
+The model hierarchy is :class:`Pathway` → :class:`PathwayVersion` → :class:`PathwayVersionRow` → :class:`PathwayItem` →
 :class:`PathwayItemVersion` → :class:`FulfillmentOption` (e.g. :class:`CourseRunFulfillmentOption`).
 
 A Pathway is split in two (see the ``openedx_learning`` ADR 0007). The catalog half - display name, category,
@@ -20,19 +20,13 @@ to :class:`FulfillmentOption` and its concrete types, which are the natural exte
 
 from __future__ import annotations
 
-from typing import NewType, cast
+from typing import ClassVar, NewType, cast
 
-from django.core.exceptions import ObjectDoesNotExist
 from django.db import models
 from django.utils.translation import gettext_lazy as _
 
 from openedx_catalog.models_api import CatalogPathway, CourseRun
-from openedx_content.models_api import (
-    LearningPackage,
-    PublishableEntity,
-    PublishableEntityMixin,
-    PublishableEntityVersionMixin,
-)
+from openedx_content.models_api import PublishableEntity, PublishableEntityMixin, PublishableEntityVersionMixin
 from openedx_django_lib.fields import TypedBigAutoField, case_sensitive_char_field, code_field, code_field_check
 
 __all__ = [
@@ -42,7 +36,7 @@ __all__ = [
     "PathwayItem",
     "PathwayItemVersion",
     "PathwayVersion",
-    "PathwayVersionItem",
+    "PathwayVersionRow",
 ]
 
 
@@ -55,7 +49,7 @@ class Pathway(PublishableEntityMixin):
 
     A Pathway is *not* a :class:`~openedx_content.models_api.Container`. The parent-child relation here breaks no new
     ground structurally, but Pathways don't need Container's full complexity - pinning children to specific versions,
-    dynamic membership, OLX serialization - so they use their own simple through-model, :class:`PathwayVersionItem`.
+    dynamic membership, OLX serialization - so they use their own simple through-model, :class:`PathwayVersionRow`.
 
     Completion: in the MVP, a Pathway is complete when *all* of its Items are complete. That isn't configurable yet.
     Configurable criteria are expected later, and are meant to be expressed in terms of Item completion rather than
@@ -63,6 +57,10 @@ class Pathway(PublishableEntityMixin):
 
     A Pathway owns its Items (:attr:`PathwayItem.pathway`); they are never shared with another Pathway. What Pathways
     do share is course runs: the same run may fulfill Items in several of them.
+
+    A Pathway and its Items live in one Learning Package, reachable as ``pathway.publishable_entity.learning_package``.
+    By convention, each Pathway gets a package of its own, but nothing may rely on that: a package can hold several
+    Pathways (``openedx_content`` ADR 0012, "no 1:1 assumptions between contexts and packages").
 
     .. no_pii:
     """
@@ -87,23 +85,11 @@ class Pathway(PublishableEntityMixin):
     looks that up from this side.
     """
 
-    learning_package = models.OneToOneField(
-        LearningPackage,
-        on_delete=models.CASCADE,
-        related_name="+",
-    )
-    """
-    The Learning Package holding this Pathway and its Items, and nothing else. It's also reachable through
-    ``publishable_entity``; having it here, one-to-one, is what guarantees that no other Pathway shares it, so that
-    publishing, backing up or deleting the package does exactly that to this Pathway.
-    """
-
     @property
     def id(self) -> ID:
         return cast(Pathway.ID, self.publishable_entity_id)  # type: ignore
 
     def __str__(self) -> str:
-        # The entity_ref is the same for every Pathway (each has a package of its own), so it can't identify one.
         return f"Pathway for {self.catalog_pathway}"
 
     class Meta:  # type: ignore
@@ -128,9 +114,9 @@ class PathwayVersion(PublishableEntityVersionMixin):
         related_name="versions",
     )
 
-    items: models.ManyToManyField[PathwayItem, PathwayVersionItem] = models.ManyToManyField(
+    items: models.ManyToManyField[PathwayItem, PathwayVersionRow] = models.ManyToManyField(
         "PathwayItem",
-        through="PathwayVersionItem",
+        through="PathwayVersionRow",
         related_name="pathway_versions",
     )
     """
@@ -143,7 +129,7 @@ class PathwayVersion(PublishableEntityVersionMixin):
         verbose_name_plural = _("Pathway Versions")
 
 
-class PathwayVersionItem(models.Model):
+class PathwayVersionRow(models.Model):
     """
     One :class:`PathwayItem`'s place in the ordered list of a :class:`PathwayVersion`.
 
@@ -183,19 +169,19 @@ class PathwayVersionItem(models.Model):
         return f"{self.pathway_version} #{self.order_num}: {self.pathway_item}"
 
     class Meta:
-        verbose_name = _("Pathway Version Item")
-        verbose_name_plural = _("Pathway Version Items")
+        verbose_name = _("Pathway Version Row")
+        verbose_name_plural = _("Pathway Version Rows")
         ordering = ["order_num"]
         constraints = [
             models.UniqueConstraint(
                 fields=["pathway_version", "order_num"],
-                name="oel_pathways_pvi_uniq_version_order",
+                name="oel_pathways_pvr_uniq_version_order",
             ),
             # An Item appears at most once in a given version of a Pathway. Listing it twice would make "3 of 6 Items
             # complete" ambiguous for no benefit.
             models.UniqueConstraint(
                 fields=["pathway_version", "pathway_item"],
-                name="oel_pathways_pvi_uniq_version_item",
+                name="oel_pathways_pvr_uniq_version_item",
             ),
         ]
 
@@ -261,8 +247,8 @@ class PathwayItemVersion(PublishableEntityVersionMixin):
     This is where fulfillment is defined: the ways to fulfill the Item, held as :class:`FulfillmentOption` rows in
     ``pathway_item_version.fulfillment_options``. A version has no direct relationship to any concrete type of option,
     such as a course run, so nothing that reads an Item has to assume what fulfills it. Versioning the options here is
-    what makes "publishing changes to a Pathway Item" a meaningful event - the third moment at which fulfillment is
-    evaluated (ADR 0006, decision 5).
+    what makes "publishing changes to a Pathway Item" a meaningful event, after which fulfillment may need to be
+    re-evaluated.
 
     .. no_pii:
     """
@@ -292,16 +278,23 @@ class PathwayItemVersion(PublishableEntityVersionMixin):
         verbose_name_plural = _("Pathway Item Versions")
 
 
+_registered_fulfillment_option_types: dict[str, type[FulfillmentOption]] = {}
+
+
 class FulfillmentOption(models.Model):
     """
     One way to fulfill a :class:`PathwayItemVersion`.
 
-    This is the generic half of an option: the Item version it belongs to and its priority. What the option requires
-    lives in a concrete subclass, through multi-table inheritance - for now only :class:`CourseRunFulfillmentOption`,
-    with types such as section completion or a nested Pathway expected later. Every option has exactly one concrete
-    type, so never create a bare ``FulfillmentOption``; querying this model returns the generic half only, and
-    `get_concrete_option()` gets the rest. A new type is a new subclass and nothing else: this model finds its
-    subclasses by itself.
+    This is the generic half of an option: the Item version it belongs to, its priority, and its type. What the option
+    requires lives in a concrete subclass, through multi-table inheritance - for now only
+    :class:`CourseRunFulfillmentOption`, with types such as section completion or a nested Pathway expected later.
+    Every option has exactly one concrete type, so never create a bare ``FulfillmentOption``; querying this model
+    returns the generic half only, and `get_concrete_option()` gets the rest.
+
+    A concrete type sets ``type_code`` and is registered with ``@FulfillmentOption.register_subclass``, as
+    :class:`~openedx_content.models_api.Container` subtypes are. Each option stores its type's code in
+    ``fulfillment_type_code``, so it can still be told apart, and counted, if the code that defines the type is
+    uninstalled; it just can't be read as its concrete type until that code is back.
 
     Fulfilling *any one* of an Item's options fulfills it. The options are **ordered by priority**, and that order
     matters only outside fulfillment: it picks the option a learner starts on when they begin the Item - for a course
@@ -312,7 +305,7 @@ class FulfillmentOption(models.Model):
     the Item is fulfilled, and one passed course run listed in several Items means each of those Items is fulfilled
     independently.
 
-    This layer is what ADR 0006 expects to iterate on, so it is expected that these models will change. Future
+    This is the part of the model we expect to iterate on, so these models are likely to change. Future
     fulfillment types plug in as new concrete subclasses, without touching Item identity, Pathway structure, or Pathway
     completion criteria. And because every option has a row here whatever its type, a record of how a learner fulfilled
     an Item can point at the option they took.
@@ -322,6 +315,8 @@ class FulfillmentOption(models.Model):
 
     FulfillmentOptionID = NewType("FulfillmentOptionID", int)
     type ID = FulfillmentOptionID
+
+    type_code: ClassVar[str]  # Subclasses must override this, e.g. "course_run".
 
     class IDField(TypedBigAutoField[ID]):  # Boilerplate for fully-typed ID field.
         pass
@@ -340,36 +335,63 @@ class FulfillmentOption(models.Model):
     :class:`PathwayItemVersion`, like any other change to a version.
     """
 
+    fulfillment_type_code = case_sensitive_char_field(max_length=100, blank=False, editable=False)
+    """
+    The ``type_code`` of this option's concrete type, set when the option is saved. It can't change afterwards.
+    """
+
+    @staticmethod
+    def register_subclass(sub_type: type[FulfillmentOption]) -> type[FulfillmentOption]:
+        """
+        Register a concrete type of option, by its ``type_code``. Use it as a class decorator.
+
+        Only registered types can be saved, and read back as their concrete type.
+        """
+        type_code = getattr(sub_type, "type_code", "")
+        assert type_code, f"FulfillmentOption subclasses like {sub_type.__name__} must set type_code"
+        assert type_code not in _registered_fulfillment_option_types, f'"{type_code}" is already registered'
+        _registered_fulfillment_option_types[type_code] = sub_type
+        return sub_type
+
     @staticmethod
     def concrete_type_relations() -> list[str]:
         """
-        Get the names of the relations leading from an option to each of its concrete types, e.g. ``course_run_option``.
+        Get the names of the relations leading from an option to each registered concrete type, e.g.
+        ``course_run_option``.
 
         Pass them to ``select_related()`` to fetch options along with their concrete halves in one query.
         """
-        # Each concrete type links back to this model with a parent link.
-        relations = FulfillmentOption._meta.related_objects
-        return [name for relation in relations if relation.parent_link and (name := relation.get_accessor_name())]
+        return [_relation_to(sub_type) for sub_type in _registered_fulfillment_option_types.values()]
 
     def get_concrete_option(self) -> FulfillmentOption:
         """
         Get this option as an instance of its concrete type, e.g. :class:`CourseRunFulfillmentOption`.
 
-        Costs a query per concrete type unless the option was fetched with ``select_related()`` on
-        `concrete_type_relations()`, as `get_fulfillment_options_for_item()` does.
+        Costs a query unless the option was fetched with ``select_related()`` on `concrete_type_relations()`, as
+        `get_fulfillment_options_for_item()` does.
 
-        An option with no concrete half comes back as it is. That can't be created through the API; it would be a bare
-        ``FulfillmentOption``, or an option of a type whose code is no longer installed. Callers have to check the type
-        of what they get anyway, and can't do anything with this one.
+        An option whose type isn't registered - because the code that defines it was uninstalled - comes back as it is.
+        Callers have to check the type of what they get anyway, and can't do anything with this one.
         """
         if type(self) is not FulfillmentOption:  # pylint: disable=unidiomatic-typecheck
             return self  # Already concrete.
-        for relation in self.concrete_type_relations():
-            try:
-                return getattr(self, relation)
-            except ObjectDoesNotExist:
-                continue
-        return self
+        sub_type = _registered_fulfillment_option_types.get(self.fulfillment_type_code)
+        if sub_type is None:
+            return self
+        return getattr(self, _relation_to(sub_type))
+
+    def save(self, *args, **kwargs) -> None:
+        """
+        Record the concrete type of a new option.
+
+        Raises `TypeError` for a bare ``FulfillmentOption`` or an unregistered subclass, which could never be read back.
+        """
+        if not self.fulfillment_type_code:
+            sub_type = type(self)
+            if _registered_fulfillment_option_types.get(getattr(sub_type, "type_code", "")) is not sub_type:
+                raise TypeError(f"{sub_type.__name__} is not a registered type of FulfillmentOption.")
+            self.fulfillment_type_code = sub_type.type_code
+        super().save(*args, **kwargs)
 
     def __str__(self) -> str:
         return f"{self.pathway_item_version} option #{self.order_num}"
@@ -384,9 +406,24 @@ class FulfillmentOption(models.Model):
                 fields=["pathway_item_version", "order_num"],
                 name="oel_pathways_fo_uniq_version_order",
             ),
+            # Same format as ContainerType.type_code: no whitespace, uppercase, or special characters.
+            models.CheckConstraint(
+                condition=models.lookups.Regex(models.F("fulfillment_type_code"), r"^[a-z0-9\-_\.]+$"),
+                name="oel_pathways_fo_type_code_regex",
+            ),
         ]
 
 
+def _relation_to(sub_type: type[FulfillmentOption]) -> str:
+    """
+    Get the name of the relation from a `FulfillmentOption` to its half of concrete type ``sub_type``.
+    """
+    parent_link = sub_type._meta.get_ancestor_link(FulfillmentOption)
+    assert parent_link is not None, f"{sub_type.__name__} is not a FulfillmentOption subclass"
+    return parent_link.remote_field.get_accessor_name()  # type: ignore
+
+
+@FulfillmentOption.register_subclass
 class CourseRunFulfillmentOption(FulfillmentOption):
     """
     A :class:`FulfillmentOption` met by passing a course run.
@@ -404,6 +441,8 @@ class CourseRunFulfillmentOption(FulfillmentOption):
 
     .. no_pii:
     """
+
+    type_code = "course_run"
 
     fulfillment_option = models.OneToOneField(
         FulfillmentOption,

@@ -114,13 +114,14 @@ class PathwaysTestCase(TestCase):
         return learning_api.create_next_pathway_version(pathway or self.pathway, items=items, created=self.now)
 
     def publish(self, pathway: Pathway | None = None) -> None:
-        """Publish every draft of ``pathway`` (by default, of ``self.pathway``), which has a package of its own."""
-        publishing_api.publish_all_drafts((pathway or self.pathway).learning_package_id, published_at=self.now)
+        """Publish every draft in the package of ``pathway`` (by default, of ``self.pathway``)."""
+        package_id = (pathway or self.pathway).publishable_entity.learning_package_id
+        publishing_api.publish_all_drafts(package_id, published_at=self.now)
 
 
 class PathwayCreationTest(PathwaysTestCase):
     """
-    Creating a Pathway: its first version, its own Learning Package, and the default timestamp.
+    Creating a Pathway: its first version, its Learning Package, and the default timestamp.
     """
 
     def test_create_pathway_and_version(self):
@@ -141,25 +142,46 @@ class PathwayCreationTest(PathwaysTestCase):
         assert pathway.versioning.has_unpublished_changes
         assert not version.item_rows.exists()
 
-    def test_a_pathway_gets_a_learning_package_of_its_own(self):
-        """Named after the Catalog Pathway, whose key is unique across the instance, so it's easy to recognize."""
+    def test_by_default_a_pathway_gets_a_new_learning_package(self):
+        """Named after the Catalog Pathway, so it's easy to recognize."""
         statistics = catalog_api.create_catalog_pathway(
             org_code="Org1", pathway_code="Stats", category=self.category, title="Statistics"
         )
         pathway, _version = learning_api.create_pathway_and_version(catalog_pathway=statistics, title="Statistics")
 
-        assert pathway.learning_package != self.pathway.learning_package
-        assert pathway.learning_package.package_ref == statistics.key_str
-        assert pathway.learning_package.title == "Statistics"
+        package = pathway.publishable_entity.learning_package
+        assert package != self.pathway.publishable_entity.learning_package
+        assert package.package_ref.startswith(f"{statistics.key_str}:")
+        assert package.title == "Statistics"
 
-    def test_a_package_left_behind_by_a_deleted_pathway_is_reused(self):
+    def test_a_package_that_happens_to_share_the_name_is_left_alone(self):
+        """
+        Packages aren't looked up by their ref, so one that some other app named after the Catalog Pathway isn't taken
+        over (openedx_content ADR 0012).
+        """
         statistics = catalog_api.create_catalog_pathway(
             org_code="Org1", pathway_code="Stats", category=self.category, title="Statistics"
         )
-        package = publishing_api.create_learning_package(package_ref=statistics.key_str, title="Left behind")
+        unrelated = publishing_api.create_learning_package(package_ref=statistics.key_str, title="Unrelated")
 
         pathway, _version = learning_api.create_pathway_and_version(catalog_pathway=statistics, title="Statistics")
-        assert pathway.learning_package == package
+        assert pathway.publishable_entity.learning_package != unrelated
+
+    def test_a_pathway_can_be_created_in_a_given_package(self):
+        """
+        Nothing ties a Pathway to a package of its own: one package can hold several, alongside other content.
+        """
+        package = self.pathway.publishable_entity.learning_package
+        statistics = catalog_api.create_catalog_pathway(org_code="Org1", pathway_code="Stats", category=self.category)
+
+        pathway, _version = learning_api.create_pathway_and_version(
+            catalog_pathway=statistics, title="Statistics", learning_package_id=package.id
+        )
+        item, _item_version = self.create_item("item-1", pathway=pathway)
+
+        assert pathway.publishable_entity.learning_package == package
+        assert item.publishable_entity.learning_package == package
+        assert set(Pathway.objects.filter(publishable_entity__learning_package=package)) == {self.pathway, pathway}
 
     def test_a_catalog_pathway_cannot_get_a_second_pathway(self):
         """To change what a Catalog Pathway requires, create a new version of its Pathway instead."""
@@ -265,7 +287,7 @@ class PathwayItemOwnershipTest(PathwaysTestCase):
         item_1, _ = self.create_item("item-1")
 
         assert item_1.pathway == self.pathway
-        assert item_1.publishable_entity.learning_package_id == self.pathway.learning_package_id
+        assert item_1.publishable_entity.learning_package_id == self.pathway.publishable_entity.learning_package_id
         assert learning_api.get_pathway_item_by_code(self.pathway, "item-1") == item_1
 
     def test_a_version_cannot_list_another_pathways_item(self):
@@ -384,8 +406,8 @@ class PathwayPublishingTest(PathwaysTestCase):
         assert learning_api.get_pathway_item(item_2.id).versioning.published is None
 
         publishing_api.publish_from_drafts(
-            self.pathway.learning_package_id,
-            draft_qset=publishing_api.get_all_drafts(self.pathway.learning_package_id).filter(
+            self.pathway.publishable_entity.learning_package_id,
+            draft_qset=publishing_api.get_all_drafts(self.pathway.publishable_entity.learning_package_id).filter(
                 entity=self.pathway.publishable_entity,
             ),
         )
@@ -411,6 +433,21 @@ class PathwayPublishingTest(PathwaysTestCase):
     def test_pathway_with_no_published_version(self):
         with pytest.raises(PathwayVersion.DoesNotExist):
             learning_api.get_items_in_pathway(self.pathway, published=True)
+
+    def test_listing_items_costs_one_query(self):
+        """Each Item's version, and the Item itself, come along with the list, rather than with a query per Item."""
+        items = [self.create_item(f"item-{num}")[0] for num in range(3)]
+        self.set_items(items)
+        self.publish()
+
+        for published in (False, True):
+            pathway = learning_api.get_pathway(self.pathway.id)
+            _version = pathway.versioning.published if published else pathway.versioning.draft  # Not under test.
+
+            with self.assertNumQueries(1):
+                entries = learning_api.get_items_in_pathway(pathway, published=published)
+                assert [entry.pathway_item.item_code for entry in entries] == ["item-0", "item-1", "item-2"]
+                assert [entry.pathway_item_version.title for entry in entries] == ["Item"] * 3
 
 
 class PathwayItemFulfillmentTest(PathwaysTestCase):
@@ -463,19 +500,32 @@ class PathwayItemFulfillmentTest(PathwaysTestCase):
         assert concrete.course_run == self.run_a1
         assert concrete.get_concrete_option() is concrete
 
-    def test_concrete_types_are_discovered(self):
-        """Adding a type of option means adding a subclass; nothing has to be told about it."""
+    def test_registered_types_are_discovered(self):
+        """Adding a type of option means registering a subclass; nothing else has to be told about it."""
         assert FulfillmentOption.concrete_type_relations() == ["course_run_option"]
 
-    def test_an_option_with_no_concrete_type_is_not_carried_forward_silently(self):
-        """
-        The API can't create one, but an option of a type it doesn't know - here a bare one - reads as generic rather
-        than breaking the Item, and blocks the next version from quietly leaving it out.
-        """
-        item, version = self.create_item("item-1", fulfillment_options=[self.run_a1])
-        bare = FulfillmentOption.objects.create(pathway_item_version=version, order_num=1)
+    def test_an_option_records_its_type(self):
+        """So that an option whose type is no longer installed can still be recognized."""
+        _item, version = self.create_item("item-1", fulfillment_options=[self.run_a1])
+        assert version.fulfillment_options.get().fulfillment_type_code == "course_run"
 
-        assert bare.get_concrete_option() == bare
+    def test_only_registered_types_can_be_saved(self):
+        """A bare option has no type, so it couldn't fulfill anything."""
+        _item, version = self.create_item("item-1")
+        with pytest.raises(TypeError):
+            FulfillmentOption.objects.create(pathway_item_version=version, order_num=0)
+
+    def test_an_option_of_an_uninstalled_type_is_not_carried_forward_silently(self):
+        """
+        An option of a type that is no longer registered, e.g. because the plugin providing it was uninstalled, reads
+        as generic rather than breaking the Item, and blocks the next version from quietly leaving it out.
+        """
+        item, version = self.create_item("item-1", fulfillment_options=[self.run_a1, self.run_a2])
+        orphan = version.fulfillment_options.get(order_num=1)
+        FulfillmentOption.objects.filter(id=orphan.id).update(fulfillment_type_code="uninstalled")
+        orphan.refresh_from_db()
+
+        assert orphan.get_concrete_option() == orphan
         options = learning_api.get_fulfillment_options_for_item(item, published=False)
         assert [type(option) for option in options] == [CourseRunFulfillmentOption, FulfillmentOption]
 
