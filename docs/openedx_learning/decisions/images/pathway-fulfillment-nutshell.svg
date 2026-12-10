@@ -85,9 +85,9 @@
 <!-- core1&#45;&gt;page1 -->
 <g id="edge4" class="edge">
 <title>core1&#45;&gt;page1</title>
-<path fill="none" stroke="#b35959" d="M329.22,-130C349.86,-130 375.57,-130 397.23,-130"/>
-<polygon fill="#b35959" stroke="#b35959" points="329.23,-126.5 319.23,-130 329.23,-133.5 329.23,-126.5"/>
-<text xml:space="preserve" text-anchor="middle" x="367.5" y="-131.75" font-family="Helvetica,sans-Serif" font-size="10.00" fill="#b35959">asks</text>
+<path fill="none" stroke="black" d="M329.22,-130C349.86,-130 375.57,-130 397.23,-130"/>
+<polygon fill="black" stroke="black" points="329.23,-126.5 319.23,-130 329.23,-133.5 329.23,-126.5"/>
+<text xml:space="preserve" text-anchor="middle" x="367.5" y="-131.75" font-family="Helvetica,sans-Serif" font-size="10.00">reads</text>
 </g>
 </g>
 </svg>

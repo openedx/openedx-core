@@ -21,11 +21,10 @@ digraph pathway_fulfillment_nutshell {
         label=<<B>Not this: core pulls fulfillment from plugins.</B> Every page load waits on plugin code.>;
         labeljust=l; fontsize=11; style="rounded,dashed"; color="#b3b3b3"; fontcolor="#4d4d4d";
         node [color="#808080", fontcolor="#4d4d4d"];
-        edge [color="#b35959", fontcolor="#b35959"];
         plugin1 [label="🔌 fulfillment plugin"];
         core1 [label="⚙️ core"];
         page1 [label="🧑 learner page"];
-        plugin1 -> core1 [label="asks, on\nevery read", dir=back];
-        core1 -> page1 [label="asks", dir=back];
+        plugin1 -> core1 [label="asks, on\nevery read", dir=back, color="#b35959", fontcolor="#b35959"];
+        core1 -> page1 [label="reads", dir=back];
     }
 }
