@@ -1145,6 +1145,20 @@ def _group_to_dict(
     return result
 
 
+def _stale_reason(criterion: CompetencyCriterion, object_ids: frozenset[str]) -> str | None:
+    """Return why the export leaves ``criterion`` out, or None if it stays."""
+    object_tag = criterion.object_tag
+    if object_tag.archived:
+        return "object tag is archived"
+    if object_tag.tag is not None and object_tag.tag.archived:
+        return "tag is archived"
+    if object_tag.taxonomy is not None and object_tag.taxonomy.archived:
+        return "taxonomy is archived"
+    if object_tag.object_id not in object_ids:
+        return "object is not in the export"
+    return None
+
+
 def export_competency_criteria_for_course(course_key: CourseKey, object_ids: Iterable[str]) -> str | None:
     """
     Return the live competency criteria of a course run as the text of a versioned JSON file.
@@ -1153,8 +1167,9 @@ def export_competency_criteria_for_course(course_key: CourseKey, object_ids: Ite
     without a deprecation cycle. The ``version`` in the file is the stable contract.
 
     Only criteria whose tagged object is in ``object_ids`` are written; archived groups and
-    criteria are left out, and so is any group left with nothing under it. The file holds no
-    database ids of groups or rules. This function does no permission check.
+    criteria are left out, as are criteria whose tag association, tag, or taxonomy is archived, and
+    so is any group left with nothing under it. Each skipped criterion is logged at info level.
+    The file holds no database ids of groups or rules. This function does no permission check.
 
     :param course_key: the course run to export.
     :param object_ids: the ids of the objects in the export: the course key and the blocks' usage keys.
@@ -1184,9 +1199,16 @@ def export_competency_criteria_for_course(course_key: CourseKey, object_ids: Ite
     criteria_by_group_id: dict[int, list[CompetencyCriterion]] = {}
     for criterion in CompetencyCriterion.objects.filter(
         group_id__in=[group.id for group in active_groups], archived=False,
-    ).select_related("object_tag", "rule_profile"):
-        if criterion.object_tag.object_id in object_ids:
-            criteria_by_group_id.setdefault(criterion.group_id, []).append(criterion)
+    ).select_related("object_tag__tag", "object_tag__taxonomy", "rule_profile"):
+        reason = _stale_reason(criterion, object_ids)
+        if reason:
+            object_tag = criterion.object_tag
+            log.info(
+                "Competency criteria export: left out the criterion on %s for competency %s=%s: %s.",
+                object_tag.object_id, object_tag.export_id, object_tag.value, reason,
+            )
+            continue
+        criteria_by_group_id.setdefault(criterion.group_id, []).append(criterion)
 
     children_by_parent_id: dict[int, list[CompetencyCriteriaGroup]] = {}
     for group in active_groups:

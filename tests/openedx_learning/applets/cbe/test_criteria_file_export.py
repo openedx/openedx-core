@@ -1,5 +1,6 @@
 """Tests for export_competency_criteria_for_course: a course run's live competency criteria as versioned JSON."""
 import json
+import logging
 from datetime import datetime, timezone
 from typing import cast
 
@@ -55,6 +56,11 @@ def _rule(
             group=group, object_tag=object_tag, rule_type_override=override[0], rule_payload_override=override[1],
         )
     return CompetencyCriterion.objects.create(group=group, object_tag=object_tag, rule_profile=profile)
+
+
+def _skip_records(caplog) -> list[logging.LogRecord]:
+    """Return the info records the export logged for skipped criteria."""
+    return [r for r in caplog.records if r.name == "openedx_learning.applets.cbe.api" and r.levelno == logging.INFO]
 
 
 def _ids(run: CourseRun, *block_ids: str) -> set[str]:
@@ -207,6 +213,55 @@ def test_all_rules_archived_returns_none(tag, course_run, default_rule_profile):
     assert export_competency_criteria_for_course(course_run.course_key, _ids(course_run, "s1", "s2")) is None
 
 
+def test_criterion_with_archived_object_tag_is_left_out(tag, course_run, default_rule_profile, caplog):
+    caplog.set_level(logging.INFO, logger="openedx_learning.applets.cbe.api")
+    group = _bottom_tier(tag, course_run)
+    _rule(group, course_run, "s1", profile=default_rule_profile)
+    stale = _rule(group, course_run, "s2", profile=default_rule_profile)
+    ObjectTag.objects.filter(pk=stale.object_tag_id).update(archived=True)
+    doc = _export(course_run, "s1", "s2")
+    criteria = doc["competencies"][0]["course_group"]["groups"][0]["criteria"]
+    assert [c["block_id"] for c in criteria] == ["s1"]
+    (record,) = _skip_records(caplog)
+    message = record.getMessage()
+    assert f"{tag.taxonomy.export_id}={tag.value}" in message
+    assert usage_key(course_run, "s2") in message
+    assert "object tag is archived" in message
+
+
+def test_competency_with_archived_tag_is_left_out(
+    tag, course_run, competency_taxonomy, default_rule_profile, caplog,
+):
+    caplog.set_level(logging.INFO, logger="openedx_learning.applets.cbe.api")
+    other_tag = make_tag(competency_taxonomy, "Reading")
+    _rule(_bottom_tier(tag, course_run), course_run, "s1", profile=default_rule_profile)
+    _rule(_bottom_tier(other_tag, course_run), course_run, "s2", profile=default_rule_profile)
+    Tag.objects.filter(pk=tag.pk).update(archived=True)
+    doc = _export(course_run, "s1", "s2")
+    assert [c["tag_value"] for c in doc["competencies"]] == ["Reading"]
+    (record,) = _skip_records(caplog)
+    message = record.getMessage()
+    assert f"{tag.taxonomy.export_id}={tag.value}" in message
+    assert usage_key(course_run, "s1") in message
+    assert "tag is archived" in message
+
+
+def test_competency_with_archived_taxonomy_is_left_out(tag, course_run, default_rule_profile, caplog):
+    caplog.set_level(logging.INFO, logger="openedx_learning.applets.cbe.api")
+    other_taxonomy = CompetencyTaxonomy.objects.create(name="Other", export_id="other-tax")
+    other_tag = Tag.objects.create(taxonomy=other_taxonomy, value="Listening", external_id="listening")
+    _rule(_bottom_tier(tag, course_run), course_run, "s1", profile=default_rule_profile)
+    _rule(_bottom_tier(other_tag, course_run), course_run, "s2", profile=default_rule_profile)
+    Taxonomy.objects.filter(pk=tag.taxonomy_id).update(archived=True)
+    doc = _export(course_run, "s1", "s2")
+    assert [c["tag_value"] for c in doc["competencies"]] == ["Listening"]
+    (record,) = _skip_records(caplog)
+    message = record.getMessage()
+    assert f"{tag.taxonomy.export_id}={tag.value}" in message
+    assert usage_key(course_run, "s1") in message
+    assert "taxonomy is archived" in message
+
+
 def test_only_exported_runs_groups_are_written(tag, course_run, organization, default_rule_profile):
     other_run = make_course_run(organization, "Python200", "Spring2027")
     _rule(_bottom_tier(tag, course_run), course_run, "s1", profile=default_rule_profile)
@@ -219,13 +274,19 @@ def test_only_exported_runs_groups_are_written(tag, course_run, organization, de
     assert [c["block_id"] for g in groups for c in g["criteria"]] == ["s1"]
 
 
-def test_block_not_in_object_ids_is_skipped(tag, course_run, default_rule_profile):
+def test_block_not_in_object_ids_is_skipped(tag, course_run, default_rule_profile, caplog):
+    caplog.set_level(logging.INFO, logger="openedx_learning.applets.cbe.api")
     group = _bottom_tier(tag, course_run)
     _rule(group, course_run, "s1", profile=default_rule_profile)
     _rule(group, course_run, "s2", profile=default_rule_profile)
     doc = _export(course_run, "s1")
     criteria = doc["competencies"][0]["course_group"]["groups"][0]["criteria"]
     assert [c["block_id"] for c in criteria] == ["s1"]
+    (record,) = _skip_records(caplog)
+    message = record.getMessage()
+    assert f"{tag.taxonomy.export_id}={tag.value}" in message
+    assert usage_key(course_run, "s2") in message
+    assert "not in the export" in message
 
 
 def test_group_left_empty_is_dropped(tag, course_run, default_rule_profile):
