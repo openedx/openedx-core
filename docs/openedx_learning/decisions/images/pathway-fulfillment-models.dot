@@ -1,0 +1,23 @@
+digraph pathway_fulfillment_models {
+    rankdir=LR;
+    fontname="Helvetica";
+    node [shape=box, style=rounded, fontname="Helvetica", fontsize=11];
+    edge [fontname="Helvetica", fontsize=10];
+
+    user [label="User"];
+    item [label="Pathway Item"];
+    option [label="Fulfillment option\n(on an Item version)"];
+
+    status [label=<PathwayItemStatus<BR/><BR/><B>is_fulfilled: bool</B><BR/>is_started: bool>];
+    update [label=<PathwayItemStatusUpdate<BR/>(append-only)<BR/><BR/>is_fulfilled, is_started<BR/>fulfillment_type_code<BR/>fulfillment_source<BR/>dates, for display<BR/>cause, and who and why if staff>];
+    plugin [label="extra detail,\ndefined by a plugin", style="rounded,dashed"];
+
+    status -> user [label="learner"];
+    status -> item [label="status for"];
+    status -> update [label="decided by"];
+    update -> status [label="history of", style=dashed];
+    update -> option [label="through\n(empty for a waiver)", style=dashed];
+    item -> option [label="offers"];
+
+    plugin -> update [label="extends", arrowhead=onormal, style=dashed];
+}

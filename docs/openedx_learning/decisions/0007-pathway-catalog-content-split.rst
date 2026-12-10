@@ -59,7 +59,8 @@ Decisions
 
 5. **Enrollment** ties a learner to a Catalog Pathway. Progress is evaluated against the currently published
    content version, not against a version frozen at enrollment time, so that authoring changes reach learners who
-   are already enrolled.
+   are already enrolled. The one exception is in :ref:`openedx-learning-adr-0009`: an Item that a learner fulfilled
+   through an option which a later version removes stays fulfilled.
 
 Example content of each model:
 
@@ -89,3 +90,10 @@ Consequences
 - The unversioned Catalog Pathway can be long-lived even if its content definition is changed significantly over time.
 - The dependency direction means a Catalog Pathway cannot, on its own, tell which content implements it. Queries in
   that direction start from the content side.
+
+Changelog
+---------
+
+2026-12-08:
+
+* Decision 5 notes the exception made by :ref:`openedx-learning-adr-0009` for fulfillment options that are removed.
