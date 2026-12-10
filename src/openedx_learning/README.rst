@@ -6,13 +6,15 @@ and how they get there. Its sibling ``openedx_content`` holds the material itsel
 
 Like ``openedx_content``, it is one Django app split into applets. ``cbe`` covers
 Competency-Based Education; ``pathways`` covers Pathways - the versioned definition
-of what a learner must complete to earn a larger achievement.
+of what a learner must complete to earn a larger achievement; and ``pathway_course_runs``
+makes passing a course run one way to fulfill a Pathway Item.
 
 In the layering that ``.importlinter`` enforces, this app sits above ``openedx_content``,
 ``openedx_catalog``, and ``openedx_tagging``. It may build on any of them; none of them may
 import it. ``pathways`` uses that in both directions: it builds on ``openedx_content``'s
 publishing primitives to version Pathway definitions, and references ``openedx_catalog``'s
-``CourseRun`` and ``CatalogPathway`` - a dependency that only ever points this way.
+``CatalogPathway`` (and, from ``pathway_course_runs``, its ``CourseRun``) - a dependency that only
+ever points this way.
 
 Setting up a consuming project
 ------------------------------

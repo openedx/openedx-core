@@ -13,14 +13,7 @@ from django.utils.translation import gettext_lazy as _
 
 from openedx_django_lib.admin_utils import ReadOnlyModelAdmin
 
-from .models import (
-    CourseRunFulfillmentOption,
-    Pathway,
-    PathwayItem,
-    PathwayItemVersion,
-    PathwayVersion,
-    PathwayVersionRow,
-)
+from .models import FulfillmentOption, Pathway, PathwayItem, PathwayItemVersion, PathwayVersion, PathwayVersionRow
 
 __all__ = [
     "PathwayAdmin",
@@ -90,22 +83,30 @@ class PathwayItemAdmin(ReadOnlyModelAdmin):
 admin.site.register(PathwayItem, PathwayItemAdmin)
 
 
-class CourseRunFulfillmentOptionInline(admin.TabularInline):
+class FulfillmentOptionInline(admin.TabularInline):
     """
-    The course-run options that fulfill a version of a Pathway Item.
-
-    Each concrete type of option gets an inline of its own. Priorities are shared between them, so read ``order_num``
-    across all of a version's inlines.
+    The options that fulfill a version of a Pathway Item, of every type, in priority order.
     """
 
-    model = CourseRunFulfillmentOption
-    fields = ["order_num", "course_run", "enrollment_track"]
-    readonly_fields = ["order_num", "course_run", "enrollment_track"]
+    model = FulfillmentOption
+    fields = ["order_num", "fulfillment_type_code", "requirement"]
+    readonly_fields = ["order_num", "fulfillment_type_code", "requirement"]
     can_delete = False
     extra = 0
 
     def has_add_permission(self, request, obj=None) -> bool:
         return False
+
+    def get_queryset(self, request):
+        return super().get_queryset(request).select_related(*FulfillmentOption.select_related_paths())
+
+    @admin.display(description=_("Requirement"))
+    def requirement(self, obj: FulfillmentOption) -> str:
+        """What the option requires, as its concrete type describes it"""
+        concrete = obj.get_concrete_option()
+        if concrete is obj:
+            return str(_("(type not installed)"))
+        return str(concrete)
 
 
 class PathwayItemVersionAdmin(ReadOnlyModelAdmin):
@@ -114,7 +115,7 @@ class PathwayItemVersionAdmin(ReadOnlyModelAdmin):
     """
 
     list_display = ["__str__", "pathway_item", "fulfillment_option_count"]
-    inlines = [CourseRunFulfillmentOptionInline]
+    inlines = [FulfillmentOptionInline]
 
     @admin.display(description=_("Fulfillment options"))
     def fulfillment_option_count(self, obj: PathwayItemVersion) -> int:

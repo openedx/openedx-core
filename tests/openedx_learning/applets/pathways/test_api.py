@@ -1,12 +1,13 @@
 """
 Tests of the Pathways API: the versioned content half of a Pathway.
+
+The Pathways API is generic, so these tests use a test-only type of fulfillment option, ``TestFulfillmentOption``,
+registered the same way any other type is. Course runs are tested with their own applet.
 """
-# mypy: disable-error-code="misc"
-# (Ignore 'Unexpected attribute "org_code" for model "CatalogCourse"' until
-#  https://github.com/typeddjango/django-stubs/issues/1034 is fixed.)
 
 from __future__ import annotations
 
+from collections.abc import Iterable
 from datetime import UTC, datetime
 
 import pytest
@@ -14,36 +15,41 @@ from django.core.exceptions import ValidationError
 from django.db import IntegrityError, transaction
 from django.test import TestCase
 from freezegun import freeze_time
-from opaque_keys.edx.locator import CourseLocator
 from organizations.api import ensure_organization  # type: ignore[import]
 
 from openedx_catalog import api as catalog_api
-from openedx_catalog.models import CatalogCourse, CatalogPathway, CourseRun, PathwayCategory
+from openedx_catalog.models import CatalogPathway, PathwayCategory
 from openedx_content.applets.publishing import api as publishing_api
 from openedx_learning import api as learning_api
 from openedx_learning.applets.pathways import api as pathways_api  # For the import/restore building blocks.
-from openedx_learning.models_api import (
-    CourseRunFulfillmentOption,
-    FulfillmentOption,
-    Pathway,
-    PathwayItem,
-    PathwayItemVersion,
-    PathwayVersion,
-)
+from openedx_learning.models_api import FulfillmentOption, Pathway, PathwayItem, PathwayItemVersion, PathwayVersion
+from tests.test_django_app.models import TestFulfillmentOption
+
+
+def labels(*option_labels: str) -> list[TestFulfillmentOption]:
+    """Unsaved test options requiring each of ``option_labels``, in priority order."""
+    return [TestFulfillmentOption(label=label) for label in option_labels]
+
+
+def labels_of(item_version: PathwayItemVersion) -> list[str]:
+    """The labels of an Item version's options, in priority order. Every option is a test option here."""
+    result = []
+    for option in item_version.fulfillment_options.all():  # type: ignore
+        concrete = option.get_concrete_option()
+        assert isinstance(concrete, TestFulfillmentOption)
+        result.append(concrete.label)
+    return result
 
 
 class PathwaysTestCase(TestCase):
     """
-    Base class holding a Catalog Pathway, an empty Pathway implementing it, and some course runs.
+    Base class holding a Catalog Pathway and an empty Pathway implementing it.
     """
 
     category: PathwayCategory
     catalog_pathway: CatalogPathway
     pathway: Pathway
     now: datetime
-    run_a1: CourseRun
-    run_a2: CourseRun
-    run_b1: CourseRun
 
     @classmethod
     def setUpTestData(cls) -> None:
@@ -60,24 +66,6 @@ class PathwaysTestCase(TestCase):
             catalog_pathway=cls.catalog_pathway,
             title="Pathway",
             created=cls.now,
-        )
-        course_a = CatalogCourse.objects.create(org_code="Org1", course_code="CourseA")
-        course_b = CatalogCourse.objects.create(org_code="Org1", course_code="CourseB")
-        cls.run_a1 = cls._make_run(course_a, "2026")
-        cls.run_a2 = cls._make_run(course_a, "2025")
-        cls.run_b1 = cls._make_run(course_b, "2026")
-
-    @classmethod
-    def _make_run(cls, catalog_course: CatalogCourse, run_code: str) -> CourseRun:
-        """Create a CourseRun of the given catalog course."""
-        return CourseRun.objects.create(
-            catalog_course=catalog_course,
-            run_code=run_code,
-            course_key=CourseLocator(
-                org=catalog_course.org_code,
-                course=catalog_course.course_code,
-                run=run_code,
-            ),
         )
 
     def create_pathway(self, catalog_pathway_code: str) -> Pathway:
@@ -97,7 +85,7 @@ class PathwaysTestCase(TestCase):
         item_code: str,
         *,
         title: str = "Item",
-        fulfillment_options=(),
+        fulfillment_options: Iterable[FulfillmentOption] = (),
         pathway: Pathway | None = None,
     ) -> tuple[PathwayItem, PathwayItemVersion]:
         """Helper to create an Item of ``pathway`` (by default, of ``self.pathway``) and its first version."""
@@ -452,161 +440,140 @@ class PathwayPublishingTest(PathwaysTestCase):
 
 class PathwayItemFulfillmentTest(PathwaysTestCase):
     """
-    Mapping Items to the options that fulfill them, which for now are course runs (ADR 0006, decisions 1-3).
+    Mapping Items to the options that fulfill them, whatever their type.
     """
 
-    @staticmethod
-    def course_runs(item_version: PathwayItemVersion) -> list[CourseRun]:
-        """The runs of an Item version's options, in priority order. Every option is a course run so far."""
-        runs = []
-        for option in item_version.fulfillment_options.all():  # type: ignore
-            concrete = option.get_concrete_option()
-            assert isinstance(concrete, CourseRunFulfillmentOption)
-            runs.append(concrete.course_run)
-        return runs
+    def test_options_come_back_in_priority_order_as_their_concrete_type(self):
+        item, _version = self.create_item("item-1", fulfillment_options=labels("b", "a", "c"))
 
-    def test_an_item_can_list_runs_of_different_catalog_courses(self):
-        """
-        Passing any one of the listed runs fulfills the Item, and the list is explicit rather than "any run of this
-        catalog course".
-        """
-        _item, _version = self.create_item(
-            "item-1",
-            fulfillment_options=[
-                learning_api.FulfillingCourseRun(course_run=self.run_a1, enrollment_track="verified"),
-                self.run_a2,
-                self.run_b1,
-            ],
-        )
-        item = learning_api.get_pathway_item_by_code(self.pathway, "item-1")
         options = learning_api.get_fulfillment_options_for_item(item, published=False)
-        assert all(isinstance(option, CourseRunFulfillmentOption) for option in options)
-        assert [option.course_run for option in options] == [self.run_a1, self.run_a2, self.run_b1]
+        assert all(isinstance(option, TestFulfillmentOption) for option in options)
+        assert [option.label for option in options] == ["b", "a", "c"]
         assert [option.order_num for option in options] == [0, 1, 2]
-        assert options[0].enrollment_track == "verified"
 
     def test_an_item_version_knows_only_its_generic_options(self):
         """
-        An Item version has no direct relationship to course runs. Its options come back generic, and each resolves to
-        its concrete type.
+        An Item version has no direct relationship to any concrete type. Its options come back generic, and each
+        resolves to its concrete type.
         """
-        _item, version = self.create_item("item-1", fulfillment_options=[self.run_a1])
+        _item, version = self.create_item("item-1", fulfillment_options=labels("a"))
 
         option = version.fulfillment_options.get()
         assert type(option) is FulfillmentOption  # pylint: disable=unidiomatic-typecheck
         concrete = option.get_concrete_option()
-        assert isinstance(concrete, CourseRunFulfillmentOption)
+        assert isinstance(concrete, TestFulfillmentOption)
         assert concrete.id == option.id
-        assert concrete.course_run == self.run_a1
+        assert concrete.label == "a"
         assert concrete.get_concrete_option() is concrete
 
     def test_registered_types_are_discovered(self):
         """Adding a type of option means registering a subclass; nothing else has to be told about it."""
-        assert FulfillmentOption.concrete_type_relations() == ["course_run_option"]
+        assert "test_label_option" in FulfillmentOption.concrete_type_relations()
 
     def test_an_option_records_its_type(self):
         """So that an option whose type is no longer installed can still be recognized."""
-        _item, version = self.create_item("item-1", fulfillment_options=[self.run_a1])
-        assert version.fulfillment_options.get().fulfillment_type_code == "course_run"
+        _item, version = self.create_item("item-1", fulfillment_options=labels("a"))
+        assert version.fulfillment_options.get().fulfillment_type_code == "test_label"
 
     def test_only_registered_types_can_be_saved(self):
         """A bare option has no type, so it couldn't fulfill anything."""
-        _item, version = self.create_item("item-1")
+        item, version = self.create_item("item-1")
         with pytest.raises(TypeError):
             FulfillmentOption.objects.create(pathway_item_version=version, order_num=0)
+        with pytest.raises(TypeError):
+            learning_api.create_next_pathway_item_version(item, fulfillment_options=[FulfillmentOption()])
+        assert learning_api.get_pathway_item(item.id).versioning.latest == version
 
     def test_an_option_of_an_uninstalled_type_is_not_carried_forward_silently(self):
         """
         An option of a type that is no longer registered, e.g. because the plugin providing it was uninstalled, reads
         as generic rather than breaking the Item, and blocks the next version from quietly leaving it out.
         """
-        item, version = self.create_item("item-1", fulfillment_options=[self.run_a1, self.run_a2])
+        item, version = self.create_item("item-1", fulfillment_options=labels("a", "b"))
         orphan = version.fulfillment_options.get(order_num=1)
         FulfillmentOption.objects.filter(id=orphan.id).update(fulfillment_type_code="uninstalled")
         orphan.refresh_from_db()
 
         assert orphan.get_concrete_option() == orphan
         options = learning_api.get_fulfillment_options_for_item(item, published=False)
-        assert [type(option) for option in options] == [CourseRunFulfillmentOption, FulfillmentOption]
+        assert [type(option) for option in options] == [TestFulfillmentOption, FulfillmentOption]
 
         with pytest.raises(TypeError):
             learning_api.create_next_pathway_item_version(item, title="Renamed", created=self.now)
         assert learning_api.get_pathway_item(item.id).versioning.latest == version
 
+    def test_a_type_can_reject_its_options_together(self):
+        """What the database can't check across options, such as a duplicate, each type checks for itself."""
+        with pytest.raises(ValidationError), transaction.atomic():
+            self.create_item("item-1", fulfillment_options=labels("a", "a"))
+        assert not PathwayItem.objects.exists()
+
     def test_the_preferred_option_is_the_first_in_the_list(self):
         """
         Priority is the list order, so the option a learner starts on is always one that fulfills the Item.
         """
-        _item, version = self.create_item("item-1", fulfillment_options=[self.run_a2, self.run_a1])
+        _item, version = self.create_item("item-1", fulfillment_options=labels("b", "a"))
         preferred = version.preferred_fulfillment_option
-        assert isinstance(preferred, CourseRunFulfillmentOption)
-        assert preferred.course_run == self.run_a2
+        assert isinstance(preferred, TestFulfillmentOption)
+        assert preferred.label == "b"
 
     def test_an_item_with_no_options_has_no_preferred_option(self):
         _item, version = self.create_item("item-1")
         assert version.preferred_fulfillment_option is None
 
-    def test_every_run_may_carry_an_enrollment_track(self):
-        """The track belongs to the run, not to its priority: a learner may be enrolled in any of them."""
-        _item, version = self.create_item(
-            "item-1",
-            fulfillment_options=[
-                learning_api.FulfillingCourseRun(course_run=self.run_a1, enrollment_track="verified"),
-                learning_api.FulfillingCourseRun(course_run=self.run_a2, enrollment_track="audit"),
-            ],
-        )
-        options = version.fulfillment_options.all()
-        assert [option.get_concrete_option().enrollment_track for option in options] == ["verified", "audit"]
-
-    def test_a_run_cannot_be_listed_twice(self):
-        """The database can't enforce this, because the run and the Item version live on different tables."""
-        with pytest.raises(ValidationError):
-            self.create_item("item-1", fulfillment_options=[self.run_a1, self.run_a1])
-
     def test_reprioritizing_options_creates_a_new_item_version(self):
         """
-        Giving a learner who failed the old run another attempt means putting a newer run first, in a new version.
+        Options read back from one version can be passed, in a new order, to the next. They're copied, not moved.
         """
-        item, v1 = self.create_item("item-1", fulfillment_options=[self.run_a2, self.run_a1])
-        v2 = learning_api.create_next_pathway_item_version(
-            item,
-            fulfillment_options=[self.run_a1, self.run_a2],
-            created=self.now,
-        )
+        item, v1 = self.create_item("item-1", fulfillment_options=labels("a", "b"))
+        options = learning_api.get_fulfillment_options_for_item(item, published=False)
+
+        v2 = learning_api.create_next_pathway_item_version(item, fulfillment_options=options[::-1], created=self.now)
+
         assert v2.version_num == 2
-        assert v1.preferred_fulfillment_option.course_run == self.run_a2
-        assert v2.preferred_fulfillment_option.course_run == self.run_a1
-        # Both runs still fulfill the Item; only the priority changed.
-        assert self.course_runs(v2) == [self.run_a1, self.run_a2]
+        assert labels_of(v1) == ["a", "b"]
+        assert labels_of(v2) == ["b", "a"]
+        # The instances passed in still describe the first version's options.
+        assert [option.pathway_item_version_id for option in options] == [v1.pk, v1.pk]  # type: ignore[attr-defined]
+        assert [option.order_num for option in options] == [0, 1]
+
+    def test_generic_halves_are_copied_as_their_concrete_type(self):
+        """Options can be passed back without resolving them first, e.g. straight from ``fulfillment_options``."""
+        item, v1 = self.create_item("item-1", fulfillment_options=labels("a", "b"))
+        generic = list(v1.fulfillment_options.all())  # type: ignore
+
+        v2 = learning_api.create_next_pathway_item_version(item, fulfillment_options=generic[::-1], created=self.now)
+        assert labels_of(v2) == ["b", "a"]
+
+    def test_new_options_passed_in_are_left_unsaved(self):
+        """The version saves copies, so the same unsaved options can be passed again."""
+        new_options = labels("a")
+        _item, version = self.create_item("item-1", fulfillment_options=new_options)
+        _other_item, other_version = self.create_item("item-2", fulfillment_options=new_options)
+
+        assert new_options[0].pk is None
+        assert version.fulfillment_options.get() != other_version.fulfillment_options.get()
 
     def test_next_item_version_keeps_the_options_by_default(self):
-        item, _v1 = self.create_item(
-            "item-1",
-            fulfillment_options=[
-                learning_api.FulfillingCourseRun(course_run=self.run_a1, enrollment_track="verified"),
-                self.run_a2,
-            ],
-        )
+        item, _v1 = self.create_item("item-1", fulfillment_options=labels("a", "b"))
         v2 = learning_api.create_next_pathway_item_version(item, title="Renamed", created=self.now)
-        assert self.course_runs(v2) == [self.run_a1, self.run_a2]
-        assert v2.preferred_fulfillment_option.course_run == self.run_a1
-        assert v2.preferred_fulfillment_option.enrollment_track == "verified"
+        assert labels_of(v2) == ["a", "b"]
 
     def test_next_item_version_copies_the_options(self):
         """Options belong to their version, which is immutable, so the next version gets copies of its own."""
-        item, v1 = self.create_item("item-1", fulfillment_options=[self.run_a1])
+        item, v1 = self.create_item("item-1", fulfillment_options=labels("a"))
         v2 = learning_api.create_next_pathway_item_version(item, title="Renamed", created=self.now)
 
         assert v1.fulfillment_options.get() != v2.fulfillment_options.get()
 
     def test_narrowing_an_item_is_allowed(self):
         """
-        Dropping an option is an ordinary edit. Whether an already-granted credential survives it is a question for the
-        evaluation layer, not this one.
+        Dropping an option is an ordinary edit. What that means for learners who already fulfilled the Item through it
+        is a question for fulfillment evaluation, not this layer.
         """
-        item, _v1 = self.create_item("item-1", fulfillment_options=[self.run_a1, self.run_a2])
-        v2 = learning_api.create_next_pathway_item_version(item, fulfillment_options=[self.run_a1], created=self.now)
-        assert self.course_runs(v2) == [self.run_a1]
+        item, _v1 = self.create_item("item-1", fulfillment_options=labels("a", "b"))
+        v2 = learning_api.create_next_pathway_item_version(item, fulfillment_options=labels("a"), created=self.now)
+        assert labels_of(v2) == ["a"]
 
     def test_items_by_pathway_and_item_id(self):
         """Both creating an Item and versioning it accept IDs as well as model instances."""
@@ -614,7 +581,7 @@ class PathwayItemFulfillmentTest(PathwaysTestCase):
             self.pathway.id,
             "item-1",
             title="Item",
-            fulfillment_options=[self.run_a1],
+            fulfillment_options=labels("a"),
             created=self.now,
         )
         assert item.pathway == self.pathway
@@ -622,7 +589,7 @@ class PathwayItemFulfillmentTest(PathwaysTestCase):
         v2 = learning_api.create_next_pathway_item_version(item.id, title="Renamed", created=self.now)
         assert v2.pathway_item == item
         assert v2.version_num == 2
-        assert self.course_runs(v2) == [self.run_a1]
+        assert labels_of(v2) == ["a"]
 
     def test_an_item_with_no_versions_has_no_next_version(self):
         """Only the import/restore building block can leave an Item without versions, and nothing builds on that."""
@@ -633,95 +600,101 @@ class PathwayItemFulfillmentTest(PathwaysTestCase):
 
     def test_options_of_an_item_with_no_version_in_that_state(self):
         """An Item that was never published has no published options; that's an empty list, not an error."""
-        item, _v1 = self.create_item("item-1", fulfillment_options=[self.run_a1])
+        item, _v1 = self.create_item("item-1", fulfillment_options=labels("a"))
 
         assert not learning_api.get_fulfillment_options_for_item(item, published=True)
         options = learning_api.get_fulfillment_options_for_item(item, published=False)
-        assert [option.course_run for option in options] == [self.run_a1]
+        assert [option.label for option in options] == ["a"]
 
     def test_reading_options_costs_one_query(self):
         """Every concrete type is fetched along with the generic half, rather than with a query per option."""
-        item, _v1 = self.create_item("item-1", fulfillment_options=[self.run_a1, self.run_a2, self.run_b1])
+        item, _v1 = self.create_item("item-1", fulfillment_options=labels("a", "b", "c"))
         item = learning_api.get_pathway_item(item.id)
         _draft = item.versioning.draft  # Not what this test is about.
 
         with self.assertNumQueries(1):
             options = learning_api.get_fulfillment_options_for_item(item, published=False)
-            assert [option.course_run for option in options] == [self.run_a1, self.run_a2, self.run_b1]
+            assert [option.label for option in options] == ["a", "b", "c"]
             # The concrete instances carry the generic half's fields too.
             assert [option.order_num for option in options] == [0, 1, 2]
 
 
 class PathwayFulfillmentQueriesTest(PathwaysTestCase):
     """
-    The queries that ADR 0006's evaluation triggers are built on.
+    Finding what an option counts towards, which each concrete type builds its own queries on.
     """
 
-    def test_one_run_can_fulfill_several_items(self):
-        """
-        Each Item is fulfilled independently; the overlap is resolved at this layer and never leaks up to the Pathway.
-        """
-        item_1, _ = self.create_item("item-1", fulfillment_options=[self.run_a1])
-        item_2, _ = self.create_item("item-2", fulfillment_options=[self.run_a1, self.run_b1])
+    @staticmethod
+    def options_labelled(label: str):
+        """Every test option requiring ``label``, in any version of any Item."""
+        return TestFulfillmentOption.objects.filter(label=label)
+
+    def test_items_with_options(self):
+        item_1, _ = self.create_item("item-1", fulfillment_options=labels("a"))
+        item_2, _ = self.create_item("item-2", fulfillment_options=labels("a", "b"))
         self.set_items([item_1, item_2])
         self.publish()
 
-        fulfilled = learning_api.get_pathway_items_fulfilled_by_course_run(self.run_a1, published=True)
-        assert set(fulfilled) == {item_1, item_2}
+        assert set(
+            learning_api.get_pathway_items_with_fulfillment_options(self.options_labelled("a"), published=True)
+        ) == {
+            item_1,
+            item_2,
+        }
+        assert not learning_api.get_pathway_items_with_fulfillment_options(
+            self.options_labelled("c"), published=True
+        ).exists()
 
-    def test_run_that_fulfills_nothing(self):
-        item_1, _ = self.create_item("item-1", fulfillment_options=[self.run_a1])
+    def test_only_the_version_in_the_requested_state_counts(self):
+        """Options of an Item's older or unpublished versions match nothing in the published view."""
+        item_1, _ = self.create_item("item-1", fulfillment_options=labels("a"))
         self.set_items([item_1])
         self.publish()
 
-        assert not learning_api.get_pathway_items_fulfilled_by_course_run(self.run_b1, published=True).exists()
+        learning_api.create_next_pathway_item_version(item_1, fulfillment_options=labels("b"), created=self.now)
 
-    def test_draft_only_changes_are_invisible_to_the_published_query(self):
-        """
-        An author can revise an Item repeatedly; only the published result should reach learners (ADR 0006, decision 7).
-        """
-        item_1, _ = self.create_item("item-1", fulfillment_options=[self.run_a1])
-        self.set_items([item_1])
-        self.publish()
+        def items(label, published):
+            return set(
+                learning_api.get_pathway_items_with_fulfillment_options(
+                    self.options_labelled(label), published=published
+                )
+            )
 
-        learning_api.create_next_pathway_item_version(
-            item_1, fulfillment_options=[self.run_a1, self.run_b1], created=self.now
-        )
-        published = learning_api.get_pathway_items_fulfilled_by_course_run(self.run_b1, published=True)
-        draft = learning_api.get_pathway_items_fulfilled_by_course_run(self.run_b1, published=False)
-        assert not published.exists()
-        assert set(draft) == {item_1}
+        assert items("a", published=True) == {item_1}
+        assert items("b", published=True) == set()
+        assert items("a", published=False) == set()
+        assert items("b", published=False) == {item_1}
 
-    def test_a_run_can_count_towards_several_pathways(self):
+    def test_pathways_with_options(self):
         """
-        Items are never shared, but course runs are: one run can count towards several Pathways through different
-        Items.
+        Items are never shared, but what options require can be: the same label counts towards both Pathways here.
         """
         other = self.create_pathway("Stats")
-        item_1, _ = self.create_item("item-1", fulfillment_options=[self.run_a1])
-        item_2, _ = self.create_item("item-2", fulfillment_options=[self.run_b1])
-        item_3, _ = self.create_item("item-3", fulfillment_options=[self.run_a1], pathway=other)
+        item_1, _ = self.create_item("item-1", fulfillment_options=labels("a"))
+        item_2, _ = self.create_item("item-2", fulfillment_options=labels("b"))
+        item_3, _ = self.create_item("item-3", fulfillment_options=labels("a"), pathway=other)
         self.set_items([item_1, item_2])
         self.set_items([item_3], pathway=other)
         self.publish()
         self.publish(other)
 
-        def containing(course_run):
-            return set(learning_api.get_pathways_containing_course_run(course_run, published=True))
+        def pathways(label):
+            return set(learning_api.get_pathways_with_fulfillment_options(self.options_labelled(label), published=True))
 
-        assert containing(self.run_a1) == {self.pathway, other}
-        assert containing(self.run_b1) == {self.pathway}
-        assert not containing(self.run_a2)
+        assert pathways("a") == {self.pathway, other}
+        assert pathways("b") == {self.pathway}
+        assert not pathways("c")
 
     def test_an_item_dropped_from_the_pathway_no_longer_counts(self):
         """
-        An Item still belongs to its Pathway after being dropped from the Pathway's list, but its runs stop counting
+        An Item still belongs to its Pathway after being dropped from the Pathway's list, but its options stop counting
         towards the Pathway - in the draft straight away, and in the published view once that is published.
         """
-        item_1, _ = self.create_item("item-1", fulfillment_options=[self.run_a1])
+        item_1, _ = self.create_item("item-1", fulfillment_options=labels("a"))
         self.set_items([item_1])
         self.publish()
 
         self.set_items([])
-        assert set(learning_api.get_pathways_containing_course_run(self.run_a1, published=True)) == {self.pathway}
-        assert not learning_api.get_pathways_containing_course_run(self.run_a1, published=False).exists()
+        options = self.options_labelled("a")
+        assert set(learning_api.get_pathways_with_fulfillment_options(options, published=True)) == {self.pathway}
+        assert not learning_api.get_pathways_with_fulfillment_options(options, published=False).exists()

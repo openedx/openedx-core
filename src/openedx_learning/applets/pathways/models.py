@@ -2,7 +2,8 @@
 Models for Pathways: the versioned definition of what a learner must complete.
 
 The model hierarchy is :class:`Pathway` → :class:`PathwayVersion` → :class:`PathwayVersionRow` → :class:`PathwayItem` →
-:class:`PathwayItemVersion` → :class:`FulfillmentOption` (e.g. :class:`CourseRunFulfillmentOption`).
+:class:`PathwayItemVersion` → :class:`FulfillmentOption`, whose concrete types, such as course runs, are defined by
+other applets (here, ``pathway_course_runs``) and plugins.
 
 A Pathway is split in two (see the ``openedx_learning`` ADR 0007). The catalog half - display name, category,
 description, enrollment - lives in ``openedx_catalog`` as :class:`~openedx_catalog.models.CatalogPathway`
@@ -20,17 +21,16 @@ to :class:`FulfillmentOption` and its concrete types, which are the natural exte
 
 from __future__ import annotations
 
-from typing import ClassVar, NewType, cast
+from typing import ClassVar, NewType, Self, cast
 
 from django.db import models
 from django.utils.translation import gettext_lazy as _
 
-from openedx_catalog.models_api import CatalogPathway, CourseRun
+from openedx_catalog.models_api import CatalogPathway
 from openedx_content.models_api import PublishableEntity, PublishableEntityMixin, PublishableEntityVersionMixin
 from openedx_django_lib.fields import TypedBigAutoField, case_sensitive_char_field, code_field, code_field_check
 
 __all__ = [
-    "CourseRunFulfillmentOption",
     "FulfillmentOption",
     "Pathway",
     "PathwayItem",
@@ -286,15 +286,21 @@ class FulfillmentOption(models.Model):
     One way to fulfill a :class:`PathwayItemVersion`.
 
     This is the generic half of an option: the Item version it belongs to, its priority, and its type. What the option
-    requires lives in a concrete subclass, through multi-table inheritance - for now only
-    :class:`CourseRunFulfillmentOption`, with types such as section completion or a nested Pathway expected later.
+    requires lives in a concrete subclass, through multi-table inheritance - for now only ``CourseRunFulfillmentOption``
+    from the ``pathway_course_runs`` applet, with types such as section completion or a nested Pathway expected later.
     Every option has exactly one concrete type, so never create a bare ``FulfillmentOption``; querying this model
     returns the generic half only, and `get_concrete_option()` gets the rest.
 
-    A concrete type sets ``type_code`` and is registered with ``@FulfillmentOption.register_subclass``, as
-    :class:`~openedx_content.models_api.Container` subtypes are. Each option stores its type's code in
-    ``fulfillment_type_code``, so it can still be told apart, and counted, if the code that defines the type is
-    uninstalled; it just can't be read as its concrete type until that code is back.
+    Nothing in this applet knows about any concrete type. A concrete type, defined in another applet or a plugin, sets
+    ``type_code`` and is registered with ``@FulfillmentOption.register_subclass``, as
+    :class:`~openedx_content.models_api.Container` subtypes are. It may also set ``select_related_fields`` and override
+    `validate_options()`. Each option stores its type's code in ``fulfillment_type_code``, so it can still be told
+    apart, and counted, if the code that defines the type is uninstalled; it just can't be read as its concrete type
+    until that code is back.
+
+    A concrete type must keep everything that defines an option in the fields of its own table, because that is what
+    `unsaved_copy()` copies into each new version of an Item. For the same reason, none of those fields can be unique
+    on its own: every version of an Item holds a copy of the option.
 
     Fulfilling *any one* of an Item's options fulfills it. The options are **ordered by priority**, and that order
     matters only outside fulfillment: it picks the option a learner starts on when they begin the Item - for a course
@@ -317,6 +323,12 @@ class FulfillmentOption(models.Model):
     type ID = FulfillmentOptionID
 
     type_code: ClassVar[str]  # Subclasses must override this, e.g. "course_run".
+
+    select_related_fields: ClassVar[tuple[str, ...]] = ()
+    """
+    A concrete type's own relations to fetch along with it, e.g. ``("course_run",)``, so that reading what an option
+    requires costs no further queries.
+    """
 
     class IDField(TypedBigAutoField[ID]):  # Boilerplate for fully-typed ID field.
         pass
@@ -363,9 +375,69 @@ class FulfillmentOption(models.Model):
         """
         return [_relation_to(sub_type) for sub_type in _registered_fulfillment_option_types.values()]
 
+    @staticmethod
+    def select_related_paths() -> list[str]:
+        """
+        Get everything to pass to ``select_related()`` to fetch options as their concrete types, along with what each
+        type refers to, in one query.
+
+        That is `concrete_type_relations()` plus each type's ``select_related_fields``, e.g.
+        ``course_run_option__course_run``.
+        """
+        paths = []
+        for sub_type in _registered_fulfillment_option_types.values():
+            relation = _relation_to(sub_type)
+            paths.append(relation)
+            paths.extend(f"{relation}__{field}" for field in sub_type.select_related_fields)
+        return paths
+
+    @classmethod
+    def validate_options(cls, options: list[Self]) -> None:
+        """
+        Check the options of this concrete type that one Item version is about to list, all together.
+
+        Override this to enforce what the database can't, such as listing a course run only once per Item version, and
+        raise `ValidationError` for options that don't make sense together. The options aren't saved yet, and are in
+        priority order. Options of other types aren't included.
+        """
+
+    def unsaved_copy(self) -> FulfillmentOption:
+        """
+        Get a copy of this option, of the same concrete type, that isn't saved or attached to an Item version yet.
+
+        Everything defined by the concrete type's own fields is copied, and nothing of the generic half is. That is how
+        the API carries an option into a new version of an Item, which needs options of its own, because versions are
+        immutable.
+
+        The generic half of an option is copied as its concrete type, which costs a query unless it was fetched along.
+
+        Raises `TypeError` if this option's type isn't registered, e.g. because the code that defines it was
+        uninstalled, so that an option can never be silently lost.
+        """
+        concrete = self.get_concrete_option()
+        if concrete is not self:
+            return concrete.unsaved_copy()
+        sub_type = type(self)
+        if not _is_registered(sub_type):
+            type_name = self.fulfillment_type_code or sub_type.__name__
+            raise TypeError(f'Fulfillment options of type "{type_name}" can\'t be copied: the type is not registered.')
+        copy = sub_type()
+        for field in sub_type._meta.concrete_fields:
+            if (
+                field.model is FulfillmentOption
+                or field.primary_key
+                or getattr(field.remote_field, "parent_link", False)
+            ):
+                continue
+            setattr(copy, field.attname, getattr(self, field.attname))
+            # Carry what a relation already fetched along too, so that reading the copy costs no queries either.
+            if field.is_relation and field.is_cached(self):  # type: ignore[attr-defined]
+                field.set_cached_value(copy, field.get_cached_value(self))  # type: ignore[attr-defined]
+        return copy
+
     def get_concrete_option(self) -> FulfillmentOption:
         """
-        Get this option as an instance of its concrete type, e.g. :class:`CourseRunFulfillmentOption`.
+        Get this option as an instance of its concrete type, e.g. ``CourseRunFulfillmentOption``.
 
         Costs a query unless the option was fetched with ``select_related()`` on `concrete_type_relations()`, as
         `get_fulfillment_options_for_item()` does.
@@ -388,7 +460,7 @@ class FulfillmentOption(models.Model):
         """
         if not self.fulfillment_type_code:
             sub_type = type(self)
-            if _registered_fulfillment_option_types.get(getattr(sub_type, "type_code", "")) is not sub_type:
+            if not _is_registered(sub_type):
                 raise TypeError(f"{sub_type.__name__} is not a registered type of FulfillmentOption.")
             self.fulfillment_type_code = sub_type.type_code
         super().save(*args, **kwargs)
@@ -423,52 +495,8 @@ def _relation_to(sub_type: type[FulfillmentOption]) -> str:
     return parent_link.remote_field.get_accessor_name()  # type: ignore
 
 
-@FulfillmentOption.register_subclass
-class CourseRunFulfillmentOption(FulfillmentOption):
+def _is_registered(sub_type: type[FulfillmentOption]) -> bool:
     """
-    A :class:`FulfillmentOption` met by passing a course run.
-
-    An Item's course runs may belong to different catalog courses. They are listed explicitly, rather than as "any run
-    of this catalog course", because we don't necessarily want every older run of a course to count. The cost is that
-    authors must update the list by hand when new runs are created. Adding a newer run ahead of an older one is how an
-    author gives a learner who failed the older run another attempt.
-
-    "Passing" is determined by each course's own grading policy. Pathways define no grading of their own and store no
-    copy of grades, so there is nothing here to keep in sync.
-
-    A run is listed at most once per Item version, so that its priority is unambiguous. The database can't enforce that,
-    because the run lives on this table and the version on :class:`FulfillmentOption`'s, so the API does.
-
-    .. no_pii:
+    Whether ``sub_type`` is a registered concrete type of `FulfillmentOption`.
     """
-
-    type_code = "course_run"
-
-    fulfillment_option = models.OneToOneField(
-        FulfillmentOption,
-        on_delete=models.CASCADE,
-        parent_link=True,
-        primary_key=True,
-        related_name="course_run_option",
-    )
-    course_run = models.ForeignKey(
-        CourseRun,
-        on_delete=models.RESTRICT,
-        related_name="+",
-    )
-    enrollment_track = case_sensitive_char_field(
-        max_length=100,
-        blank=True,
-        default="",
-        help_text=_(
-            "If this run uses multiple enrollment tracks, the track to enroll the learner in. Leave blank otherwise."
-        ),
-    )
-
-    def __str__(self) -> str:
-        return str(self.course_run)
-
-    class Meta:  # type: ignore
-        verbose_name = _("Course Run Fulfillment Option")
-        verbose_name_plural = _("Course Run Fulfillment Options")
-        # The priority order is inherited from FulfillmentOption.
+    return _registered_fulfillment_option_types.get(getattr(sub_type, "type_code", "")) is sub_type

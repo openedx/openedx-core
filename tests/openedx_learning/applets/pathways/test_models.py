@@ -11,15 +11,10 @@ from django.db import IntegrityError, transaction
 from django.db.models import ProtectedError, RestrictedError
 
 from openedx_content import api as content_api
-from openedx_learning.models_api import (
-    CourseRunFulfillmentOption,
-    FulfillmentOption,
-    Pathway,
-    PathwayItem,
-    PathwayVersionRow,
-)
+from openedx_learning.models_api import FulfillmentOption, Pathway, PathwayItem, PathwayVersionRow
+from tests.test_django_app.models import TestFulfillmentOption
 
-from .test_api import PathwaysTestCase
+from .test_api import PathwaysTestCase, labels
 
 
 class PathwayConstraintsTest(PathwaysTestCase):
@@ -131,31 +126,25 @@ class FulfillmentOptionConstraintsTest(PathwaysTestCase):
 
     def test_two_options_cannot_share_a_position(self):
         """Priorities are shared across every type of option, so the constraint lives on the generic half."""
-        _item, version = self.create_item("item-1", fulfillment_options=[self.run_a1])
+        _item, version = self.create_item("item-1", fulfillment_options=labels("a"))
         with pytest.raises(IntegrityError), transaction.atomic():
-            CourseRunFulfillmentOption.objects.create(pathway_item_version=version, course_run=self.run_a2, order_num=0)
-
-    def test_a_run_in_use_cannot_be_deleted(self):
-        """RESTRICT, so a run can't vanish out of an Item's list of options."""
-        self.create_item("item-1", fulfillment_options=[self.run_a1])
-        with pytest.raises(RestrictedError), transaction.atomic():
-            self.run_a1.delete()
+            TestFulfillmentOption.objects.create(pathway_item_version=version, label="b", order_num=0)
 
     def test_deleting_the_generic_half_deletes_the_concrete_one(self):
         """An option is one thing stored in two tables, so neither half outlives the other."""
-        _item, version = self.create_item("item-1", fulfillment_options=[self.run_a1])
+        _item, version = self.create_item("item-1", fulfillment_options=labels("a"))
 
         version.fulfillment_options.get().delete()
 
         assert not FulfillmentOption.objects.exists()
-        assert not CourseRunFulfillmentOption.objects.exists()
+        assert not TestFulfillmentOption.objects.exists()
 
     def test_string_representation(self):
         """
-        A course-run option reads as the run it lists, and the generic half as its position in the Item version; neither
+        A concrete option reads as what it requires, and the generic half as its position in the Item version; neither
         repeats the other.
         """
-        _item, version = self.create_item("item-1", fulfillment_options=[self.run_a1])
+        _item, version = self.create_item("item-1", fulfillment_options=labels("a"))
         option = version.fulfillment_options.get()
         assert str(option) == f"{version} option #0"
-        assert str(option.get_concrete_option()) == str(self.run_a1)
+        assert str(option.get_concrete_option()) == "a"

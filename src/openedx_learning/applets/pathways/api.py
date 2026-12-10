@@ -1,13 +1,17 @@
 """
 Public API for Pathways.
 
-This module manages the *content* half of a Pathway - its Items and the options that fulfill them, which for now are
-always course runs to pass. The catalog half (display name, category, description, enrollment) is managed through
-``openedx_catalog.api``.
+This module manages the *content* half of a Pathway - its Items and the options that fulfill them. The catalog half
+(display name, category, description, enrollment) is managed through ``openedx_catalog.api``.
+
+Nothing here knows what any concrete type of option requires. Options are passed in and read back as instances of
+their concrete types, which other applets and plugins define and register; for course runs, see the
+``pathway_course_runs`` applet, which also wraps this API in course-run-specific helpers.
 
 Each Pathway implements exactly one Catalog Pathway, and lives in a Learning Package along with its Items. It owns its
-Items: each Item belongs to exactly one Pathway, and can only be created once that Pathway exists. Course runs, on the
-other hand, are shared: the same run may fulfill Items in several Pathways. Building a Pathway therefore goes:
+Items: each Item belongs to exactly one Pathway, and can only be created once that Pathway exists. What options require,
+on the other hand, may be shared: the same course run, for example, may fulfill Items in several Pathways. Building a
+Pathway therefore goes:
 
 1. `create_pathway_and_version()` creates the Pathway for a Catalog Pathway, with an empty first version;
 2. `create_pathway_item_and_version()` creates each of its Items;
@@ -18,7 +22,7 @@ Pathways through ``openedx_catalog.api``, which is where the org, category and o
 
 Two things this API deliberately does not do:
 
-* It defines no grading. Whether a learner passed a course run is determined by that course's own grading policy.
+* It defines no grading, for any type of option.
 * It does not evaluate or store fulfillment for a learner. It only defines what fulfills each Item.
 
 None of these functions check permissions; that is up to their callers.
@@ -35,24 +39,16 @@ from django.core.exceptions import ValidationError
 from django.db.models import QuerySet
 from django.db.transaction import atomic
 
-from openedx_catalog.models_api import CatalogPathway, CourseRun
+from openedx_catalog.models_api import CatalogPathway
 from openedx_content import api as content_api
 from openedx_content.models_api import LearningPackage, PublishableEntity
 
-from .models import (
-    CourseRunFulfillmentOption,
-    FulfillmentOption,
-    Pathway,
-    PathwayItem,
-    PathwayItemVersion,
-    PathwayVersion,
-    PathwayVersionRow,
-)
+from .models import FulfillmentOption, Pathway, PathwayItem, PathwayItemVersion, PathwayVersion, PathwayVersionRow
 
 # `create_pathway`, `create_pathway_version`, `create_pathway_item` and `create_pathway_item_version` are deliberately
 # left out: they are low-level building blocks for import/restore flows. See their docstrings.
+# `get_fulfillment_options_for_item_version` is left out too, as provisional.
 __all__ = [
-    "FulfillingCourseRun",
     "PathwayItemListEntry",
     "create_next_pathway_item_version",
     "create_next_pathway_version",
@@ -64,23 +60,9 @@ __all__ = [
     "get_pathway_for_catalog_pathway",
     "get_pathway_item",
     "get_pathway_item_by_code",
-    "get_pathway_items_fulfilled_by_course_run",
-    "get_pathways_containing_course_run",
+    "get_pathway_items_with_fulfillment_options",
+    "get_pathways_with_fulfillment_options",
 ]
-
-
-@dataclass(frozen=True)
-class FulfillingCourseRun:
-    """
-    A course run to pass, as one of the options in the author-defined list that fulfills a Pathway Item.
-
-    Position in that list is a priority, and priority says nothing about fulfillment: fulfilling any one of an Item's
-    options fulfills it. It only decides which option a learner starts on or is shown, and ``enrollment_track`` is the
-    track to enroll them in if this run uses several.
-    """
-
-    course_run: CourseRun
-    enrollment_track: str = ""
 
 
 def _reset_cached_draft(entity: PublishableEntity) -> None:
@@ -117,42 +99,39 @@ class PathwayItemListEntry:
         return self.pathway_item_version.pathway_item
 
 
-def _validate_fulfillment_options(options: list[FulfillingCourseRun]) -> None:
+def _copy_fulfillment_options(options: Iterable[FulfillmentOption]) -> list[FulfillmentOption]:
     """
-    Reject a run listed twice, which would make its priority ambiguous.
+    Copy ``options`` for a new Item version, and validate the copies of each concrete type together.
 
-    The database can't enforce this, because the run and the Item version live on different tables, so this is the only
-    check there is.
+    Copying leaves the caller's instances alone, whether they are new or were read from another version.
+
+    Raises `TypeError` for an option whose type isn't registered, and `ValidationError` for options that a concrete type
+    rejects together, such as a course run listed twice.
     """
-    seen: set[CourseRun.ID] = set()
-    for option in options:
-        if option.course_run.id in seen:
-            raise ValidationError(f'Course run "{option.course_run}" is listed more than once for this Pathway Item.')
-        seen.add(option.course_run.id)
+    copies = [option.unsaved_copy() for option in options]
+    by_type: dict[type[FulfillmentOption], list[FulfillmentOption]] = {}
+    for copy in copies:
+        by_type.setdefault(type(copy), []).append(copy)
+    for sub_type, options_of_type in by_type.items():
+        sub_type.validate_options(options_of_type)
+    return copies
 
 
-def _get_fulfillment_options(item_version: PathwayItemVersion) -> list[FulfillmentOption]:
+def get_fulfillment_options_for_item_version(item_version: PathwayItemVersion) -> list[FulfillmentOption]:
     """
     Get the options of ``item_version`` in priority order, each as its concrete type.
+
+    Provisional: for the applets that define concrete types, so it is left out of ``__all__`` for now. Everyone else
+    should use `get_fulfillment_options_for_item()`.
+
+    ⚠️ Does not check permissions.
     """
     # Fetch every concrete type along with the generic half, so that `get_concrete_option()` costs no further queries,
     # and what each type refers to, so that reading it doesn't either.
     rows = item_version.fulfillment_options.select_related(  # type: ignore
-        *FulfillmentOption.concrete_type_relations(),
-        "course_run_option__course_run",
+        *FulfillmentOption.select_related_paths(),
     )
     return [row.get_concrete_option() for row in rows]
-
-
-def _describe_fulfillment_option(option: FulfillmentOption) -> FulfillingCourseRun:
-    """
-    Describe an existing option the way callers pass a new one, so that it can be carried into the next version.
-
-    Raises `TypeError` for a type this API can't create, rather than letting the next version silently lose the option.
-    """
-    if isinstance(option, CourseRunFulfillmentOption):
-        return FulfillingCourseRun(course_run=option.course_run, enrollment_track=option.enrollment_track)
-    raise TypeError(f"Unsupported fulfillment option type: {type(option).__name__}")
 
 
 def _create_package_for(catalog_pathway: CatalogPathway, created: datetime) -> LearningPackage:
@@ -439,7 +418,7 @@ def create_pathway_item_version(
     version_num: int,
     *,
     title: str,
-    fulfillment_options: Iterable[FulfillingCourseRun | CourseRun] = (),
+    fulfillment_options: Iterable[FulfillmentOption] = (),
     created: datetime,
     created_by: int | None = None,
 ) -> PathwayItemVersion:
@@ -453,21 +432,19 @@ def create_pathway_item_version(
         pathway_item_id: The Item to create a version of.
         version_num: The version number, starting at 1.
         title: The Item's title, as shown to learners and authors.
-        fulfillment_options: The options that fulfill this Item, highest priority first. For now, each is a course run
-            to pass; a bare `CourseRun` is shorthand for one with no enrollment track. Priority decides which option a
+        fulfillment_options: The options that fulfill this Item, highest priority first, as instances of registered
+            concrete types of `FulfillmentOption`. They may be unsaved, or read from another version; either way, this
+            version gets copies of its own, and the instances passed in are left alone. Priority decides which option a
             learner starts on or is shown; every option fulfills the Item regardless of its position.
         created: The creation date.
         created_by: The ID of the user who created this version.
 
-    Raises `ValidationError` if a run is listed twice.
+    Raises `TypeError` for an option whose type isn't registered, and `ValidationError` for options that their type
+    rejects together, such as a course run listed twice.
 
     ⚠️ Does not check permissions.
     """
-    options = [
-        option if isinstance(option, FulfillingCourseRun) else FulfillingCourseRun(course_run=option)
-        for option in fulfillment_options
-    ]
-    _validate_fulfillment_options(options)
+    options = _copy_fulfillment_options(fulfillment_options)
 
     with atomic():
         publishable_entity_version = content_api.create_publishable_entity_version(
@@ -482,12 +459,9 @@ def create_pathway_item_version(
             pathway_item_id=pathway_item_id,
         )
         for order_num, option in enumerate(options):
-            CourseRunFulfillmentOption.objects.create(
-                pathway_item_version=item_version,
-                order_num=order_num,
-                course_run=option.course_run,
-                enrollment_track=option.enrollment_track,
-            )
+            option.pathway_item_version = item_version
+            option.order_num = order_num
+            option.save()
     return item_version
 
 
@@ -497,7 +471,7 @@ def create_pathway_item_and_version(
     item_code: str,
     *,
     title: str,
-    fulfillment_options: Iterable[FulfillingCourseRun | CourseRun] = (),
+    fulfillment_options: Iterable[FulfillmentOption] = (),
     created: datetime | None = None,
     created_by: int | None = None,
     can_stand_alone: bool = False,
@@ -536,20 +510,22 @@ def create_next_pathway_item_version(
     /,
     *,
     title: str | None = None,
-    fulfillment_options: Iterable[FulfillingCourseRun | CourseRun] | None = None,
+    fulfillment_options: Iterable[FulfillmentOption] | None = None,
     created: datetime | None = None,
     created_by: int | None = None,
 ) -> PathwayItemVersion:
     """
     Create the next version of a `PathwayItem`.
 
-    Pass `None` for ``title`` or ``fulfillment_options`` to keep it as-is. ``created`` defaults to now.
+    Pass `None` for ``title`` or ``fulfillment_options`` to keep it as-is. ``created`` defaults to now. To reorder,
+    drop or add options, pass the whole new list: options read with `get_fulfillment_options_for_item()` can be passed
+    back, and are copied. See `create_pathway_item_version()` for ``fulfillment_options``.
 
     Dropping an option only changes what fulfills the Item from now on. What that means for learners who had already
     fulfilled the Item through it is up to fulfillment evaluation, not to this function.
 
-    Raises `TypeError` if ``fulfillment_options`` is `None` and the latest version has an option of a type this API
-    can't create, rather than silently leaving it out of the new version.
+    Raises `TypeError` if an option, including one kept because ``fulfillment_options`` is `None`, is of a type that
+    isn't registered, rather than silently leaving it out of the new version.
 
     ⚠️ Does not check permissions.
     """
@@ -565,9 +541,7 @@ def create_next_pathway_item_version(
         assert isinstance(last_version, PathwayItemVersion)
 
         if fulfillment_options is None:
-            fulfillment_options = [
-                _describe_fulfillment_option(option) for option in _get_fulfillment_options(last_version)
-            ]
+            fulfillment_options = get_fulfillment_options_for_item_version(last_version)
 
         next_version = create_pathway_item_version(
             pathway_item.id,
@@ -638,9 +612,9 @@ def get_fulfillment_options_for_item(pathway_item: PathwayItem, *, published: bo
     """
     Get the options that fulfill the draft or published version of an Item, highest priority first.
 
-    Each option comes as its concrete type, e.g. `CourseRunFulfillmentOption`, so check the type before reading what it
-    requires: don't assume that every option is a course run. Fulfilling any one of them fulfills the Item, whatever its
-    priority. Returns an empty list if the Item has no version in the requested state.
+    Each option comes as its concrete type, e.g. ``CourseRunFulfillmentOption``, so check the type before reading what
+    it requires: don't assume that every option is of one type. Fulfilling any one of them fulfills the Item, whatever
+    its priority. Returns an empty list if the Item has no version in the requested state.
 
     ⚠️ Does not check permissions.
     """
@@ -648,56 +622,52 @@ def get_fulfillment_options_for_item(pathway_item: PathwayItem, *, published: bo
     if item_version is None:
         return []
     assert isinstance(item_version, PathwayItemVersion)
-    return _get_fulfillment_options(item_version)
+    return get_fulfillment_options_for_item_version(item_version)
 
 
-def get_pathway_items_fulfilled_by_course_run(
-    course_run: CourseRun | CourseRun.ID,
+def get_pathway_items_with_fulfillment_options(
+    options: QuerySet[FulfillmentOption],
     *,
     published: bool,
 ) -> QuerySet[PathwayItem]:
     """
-    Get the Items that passing this course run would fulfill.
+    Get the Items whose draft or published version lists any of ``options``.
 
-    This is the "which Items does this run count towards" query that a course passing-status signal needs in order to
-    know what to re-evaluate. It answers for the whole site; narrowing to one learner's Pathways is the caller's job.
+    ``options`` is a query of options of any concrete type, e.g. the options requiring one particular course run. This
+    is the building block for "which Items does this count towards", which each concrete type answers for itself. It
+    answers for the whole site; narrowing to one learner's Pathways is the caller's job.
+
+    Only each Item's version in the requested state counts, so options of older versions of an Item match nothing.
 
     ⚠️ Does not check permissions.
     """
-    course_run_id = course_run.id if isinstance(course_run, CourseRun) else course_run
     state = "published" if published else "draft"
     return PathwayItem.objects.filter(
-        **{
-            f"publishable_entity__{state}__version__pathwayitemversion__"
-            f"fulfillment_options__course_run_option__course_run_id": course_run_id,
-        }
+        **{f"publishable_entity__{state}__version__pathwayitemversion__fulfillment_options__in": options.values("pk")}
     ).distinct()
 
 
-def get_pathways_containing_course_run(
-    course_run: CourseRun | CourseRun.ID,
+def get_pathways_with_fulfillment_options(
+    options: QuerySet[FulfillmentOption],
     *,
     published: bool,
 ) -> QuerySet[Pathway]:
     """
-    Get the Pathways whose draft or published definition this course run counts towards.
+    Get the Pathways whose draft or published definition lists any of ``options`` in one of its Items.
 
-    Items are never shared between Pathways, but course runs are, so one run may count towards several Pathways through
-    different Items. This is the fan-out behind a course passing-status signal: narrow the result to the Pathways the
-    learner is enrolled in, then re-evaluate their Items with `get_pathway_items_fulfilled_by_course_run()`.
+    Items are never shared between Pathways, but what options require can be: the same course run, for example, may
+    count towards several Pathways through different Items.
 
     Both the Pathway and its Items are resolved in the requested state, so an Item that is no longer listed in the
-    Pathway's version, or whose version no longer lists the run, doesn't count, even though the Item still belongs to
+    Pathway's version, or whose version no longer lists the option, doesn't count, even though the Item still belongs to
     the Pathway.
 
     ⚠️ Does not check permissions.
     """
-    course_run_id = course_run.id if isinstance(course_run, CourseRun) else course_run
     state = "published" if published else "draft"
     return Pathway.objects.filter(
         **{
             f"publishable_entity__{state}__version__pathwayversion__item_rows__pathway_item__"
-            f"publishable_entity__{state}__version__pathwayitemversion__"
-            f"fulfillment_options__course_run_option__course_run_id": course_run_id,
+            f"publishable_entity__{state}__version__pathwayitemversion__fulfillment_options__in": options.values("pk"),
         }
     ).distinct()
