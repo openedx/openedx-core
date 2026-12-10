@@ -108,11 +108,25 @@ class LearnerTaxonomy:
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
+class LearnerLineageEntry:
+    """
+    One tag in a competency's lineage: the competency itself or one of its ancestor tags.
+
+    ``id`` is the Tag id and ``name`` is the tag's value.
+
+    UNSTABLE: see :func:`openedx_learning.applets.cbe.api.get_course_competency_criteria`.
+    """
+
+    id: int
+    name: str
+
+
+@dataclass(frozen=True, kw_only=True, slots=True)
 class LearnerCompetency:
     """
     A competency (a Tag of a competency taxonomy) that has criteria in a course run.
 
-    ``id`` is the Tag id. ``lineage`` holds the tag values from the taxonomy's top level down to the
+    ``id`` is the Tag id. ``lineage`` holds one entry per tag from the taxonomy's top level down to the
     competency itself, so a top-level competency's lineage is a single entry.
 
     UNSTABLE: see :func:`openedx_learning.applets.cbe.api.get_course_competency_criteria`.
@@ -121,7 +135,7 @@ class LearnerCompetency:
     id: int
     name: str
     external_id: str | None
-    lineage: list[str]
+    lineage: list[LearnerLineageEntry]
     taxonomy_id: int
 
 

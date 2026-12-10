@@ -46,7 +46,8 @@ class LearnerCourseCriteriaView(generics.GenericAPIView):
             ],
             "competencies": [
                 {"id": 12, "name": "Root Cause Analysis", "external_id": "RCA-1",
-                 "lineage": ["Problem Solving", "Problem Definition", "Root Cause Analysis"], "taxonomy_id": 3}
+                 "lineage": [{"id": 4, "name": "Problem Solving"}, {"id": 9, "name": "Problem Definition"},
+                             {"id": 12, "name": "Root Cause Analysis"}], "taxonomy_id": 3}
             ],
             "groups": [
                 {"id": 40, "tag_id": 12, "parent_id": null, "name": "Root Cause Analysis",

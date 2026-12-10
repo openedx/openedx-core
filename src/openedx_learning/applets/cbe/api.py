@@ -35,6 +35,7 @@ from .data import (
     LearnerCourseCriteria,
     LearnerCriteriaGroup,
     LearnerCriterion,
+    LearnerLineageEntry,
     LearnerTaxonomy,
 )
 from .models import (
@@ -65,6 +66,7 @@ __all__ = [
     "LearnerCourseCriteria",
     "LearnerCriteriaGroup",
     "LearnerCriterion",
+    "LearnerLineageEntry",
     "LearnerTaxonomy",
     "associate_competency_criterion",
     "bulk_update_competency_criteria",
@@ -468,6 +470,8 @@ def _get_live_course_level_groups(course_key: CourseKey) -> list[CompetencyCrite
     """
     Return the live course-level groups of ``course_key``, each with its root group, tag and taxonomy loaded.
 
+    Each tag's ancestor tags are loaded in the same query, up to ``TAXONOMY_MAX_DEPTH`` of them.
+
     A group is live when neither it nor its root group is archived, neither its tag nor any ancestor tag is
     archived, and its taxonomy is an enabled, unarchived competency taxonomy.
     """
@@ -484,8 +488,25 @@ def _get_live_course_level_groups(course_key: CourseKey) -> list[CompetencyCrite
             tag__taxonomy_id__in=CompetencyTaxonomy.objects.values("pk"),
         )
         .exclude(_has_archived_ancestor_tag())
-        .select_related("parent", "tag__taxonomy")
+        .select_related("parent", "tag__taxonomy", "tag" + "__parent" * TAXONOMY_MAX_DEPTH)
     )
+
+
+def _lineage_entries(tag: Tag) -> list[LearnerLineageEntry]:
+    """
+    Return ``tag``'s lineage, from the top-level tag of its taxonomy down to ``tag`` itself.
+
+    The walk up the parents adds no query for a tag from ``_get_live_course_level_groups``, which loads up to
+    ``TAXONOMY_MAX_DEPTH`` ancestors. A tag nested deeper than that, which ``Tag.save()`` rejects, costs one
+    query for each further ancestor.
+    """
+    entries = []
+    ancestor: Tag | None = tag
+    while ancestor is not None:
+        entries.append(LearnerLineageEntry(id=ancestor.id, name=ancestor.value))
+        ancestor = ancestor.parent
+    entries.reverse()
+    return entries
 
 
 def _get_live_groups_below(
@@ -671,7 +692,7 @@ def get_course_competency_criteria(course_key: CourseKey) -> LearnerCourseCriter
                 id=tag.id,
                 name=tag.value,
                 external_id=tag.external_id,
-                lineage=tag.get_lineage(),
+                lineage=_lineage_entries(tag),
                 taxonomy_id=cast(int, tag.taxonomy_id),
             )
             for _, tag in sorted(competency_tags.items())

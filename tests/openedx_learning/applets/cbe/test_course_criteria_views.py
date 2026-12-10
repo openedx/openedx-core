@@ -239,9 +239,30 @@ def test_response_has_exactly_the_four_arrays_with_exact_item_fields(
     assert [set(item) for item in body["criteria"]] == [
         {"id", "group_id", "object_id", "rule_type", "rule_payload"},
     ]
-    assert body["competencies"][0]["lineage"] == ["Writing Poetry"]
+    assert body["competencies"][0]["lineage"] == [{"id": tag.id, "name": "Writing Poetry"}]
     assert body["criteria"][0]["rule_type"] == default_rule_profile.rule_type
     assert body["criteria"][0]["rule_payload"] == default_rule_profile.rule_payload
+
+
+def test_lineage_entries_carry_id_and_name_with_and_without_pagination(
+    user_client: APIClient,
+    course_run: CourseRun,
+    competency_taxonomy: CompetencyTaxonomy,
+    default_rule_profile: CompetencyRuleProfile,
+) -> None:
+    """A nested competency's lineage lists each ancestor's id and name, top-down, on both response forms."""
+    parent = make_tag(competency_taxonomy, "Problem Solving")
+    child = make_tag(competency_taxonomy, "Root Cause Analysis", parent=parent)
+    make_leaf_criterion(child, course_run, default_rule_profile, "s1")
+    expected = [{"id": parent.id, "name": "Problem Solving"}, {"id": child.id, "name": "Root Cause Analysis"}]
+
+    plain = user_client.get(criteria_url(PLAIN_KEY)).json()
+    paged = user_client.get(criteria_url(PLAIN_KEY), {"page_size": 1}).json()
+
+    assert "count" not in plain
+    assert paged["count"] == 1
+    assert plain["competencies"][0]["lineage"] == expected
+    assert paged["competencies"][0]["lineage"] == expected
 
 
 def test_pagination_is_off_by_default(

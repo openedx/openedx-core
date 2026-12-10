@@ -28,6 +28,7 @@ from openedx_learning.applets.cbe.data import (
     LearnerCourseCriteria,
     LearnerCriteriaGroup,
     LearnerCriterion,
+    LearnerLineageEntry,
     LearnerTaxonomy,
 )
 from openedx_learning.models import (
@@ -40,6 +41,7 @@ from openedx_learning.models import (
     StudentCompetencyCriterionStatus,
 )
 from openedx_tagging.models import ObjectTag, Tag, Taxonomy
+from openedx_tagging.models.base import TAXONOMY_MAX_DEPTH
 
 from .utils import make_course_run, make_tag, usage_key
 
@@ -178,7 +180,7 @@ def test_full_reassembly_returns_every_array_with_exact_fields(
                 id=tag.id,
                 name="Writing Poetry",
                 external_id="WP-101",
-                lineage=["Writing Poetry"],
+                lineage=[LearnerLineageEntry(id=tag.id, name="Writing Poetry")],
                 taxonomy_id=competency_taxonomy.id,
             ),
         ],
@@ -313,16 +315,106 @@ def test_a_course_level_group_whose_tag_has_no_taxonomy_raises_type_error(
 def test_competency_lineage_runs_from_the_taxonomy_top_down_to_the_tag(
     course_run: CourseRun, skills: Skills, default_rule_profile: CompetencyRuleProfile,
 ) -> None:
-    """A nested competency carries all three of its levels as its lineage, and a top-level one only itself."""
+    """
+    A nested competency carries all three of its levels as its lineage, and a top-level one only itself.
+    Each entry carries its tag's id.
+    """
     _make_branch(skills.root_cause, course_run, default_rule_profile, ["s1"])
     _make_branch(skills.communication, course_run, default_rule_profile, ["s2"])
 
     result = get_course_competency_criteria(_course_key(course_run))
 
     assert {competency.name: competency.lineage for competency in result.competencies} == {
-        "Root Cause Analysis": ["Problem Solving", "Problem Definition", "Root Cause Analysis"],
-        "Communication": ["Communication"],
+        "Root Cause Analysis": [
+            LearnerLineageEntry(id=skills.problem_solving.id, name="Problem Solving"),
+            LearnerLineageEntry(id=skills.problem_definition.id, name="Problem Definition"),
+            LearnerLineageEntry(id=skills.root_cause.id, name="Root Cause Analysis"),
+        ],
+        "Communication": [LearnerLineageEntry(id=skills.communication.id, name="Communication")],
     }
+
+
+def test_sibling_competencies_carry_the_same_ancestor_ids(
+    course_run: CourseRun, competency_taxonomy: CompetencyTaxonomy, default_rule_profile: CompetencyRuleProfile,
+) -> None:
+    """Two competencies under one parent tag each carry that parent's id and name, followed by their own."""
+    parent = make_tag(competency_taxonomy, "Problem Solving")
+    first = make_tag(competency_taxonomy, "Root Cause Analysis", parent=parent)
+    second = make_tag(competency_taxonomy, "Hypothesis Testing", parent=parent)
+    _make_branch(first, course_run, default_rule_profile, ["s1"])
+    _make_branch(second, course_run, default_rule_profile, ["s2"])
+
+    result = get_course_competency_criteria(_course_key(course_run))
+
+    parent_entry = LearnerLineageEntry(id=parent.id, name="Problem Solving")
+    assert {competency.name: competency.lineage for competency in result.competencies} == {
+        "Root Cause Analysis": [parent_entry, LearnerLineageEntry(id=first.id, name="Root Cause Analysis")],
+        "Hypothesis Testing": [parent_entry, LearnerLineageEntry(id=second.id, name="Hypothesis Testing")],
+    }
+
+
+def test_lineage_ids_come_from_the_competencys_own_taxonomy_when_two_share_a_tag_name(
+    course_run: CourseRun,
+    competency_taxonomy: CompetencyTaxonomy,
+    taxonomy_b: CompetencyTaxonomy,
+    default_rule_profile: CompetencyRuleProfile,
+) -> None:
+    """Two taxonomies each have a "Communication" parent tag, and each lineage names the one in its own taxonomy."""
+    parent_a = make_tag(competency_taxonomy, "Communication")
+    child_a = make_tag(competency_taxonomy, "Writing", parent=parent_a)
+    parent_b = make_tag(taxonomy_b, "Communication")
+    child_b = make_tag(taxonomy_b, "Speaking", parent=parent_b)
+    _make_branch(child_a, course_run, default_rule_profile, ["s1"])
+    _make_branch(child_b, course_run, default_rule_profile, ["s2"])
+
+    result = get_course_competency_criteria(_course_key(course_run))
+
+    assert {competency.name: _ids(competency.lineage) for competency in result.competencies} == {
+        "Writing": [parent_a.id, child_a.id], "Speaking": [parent_b.id, child_b.id],
+    }
+
+
+def test_lineage_shows_an_ancestors_current_name_after_a_rename(
+    course_run: CourseRun, skills: Skills, default_rule_profile: CompetencyRuleProfile,
+) -> None:
+    """Renaming a top-level tag changes its name in a descendant's lineage, while every id stays the same."""
+    _make_branch(skills.root_cause, course_run, default_rule_profile, ["s1"])
+    skills.problem_solving.value = "Solving Problems"
+    skills.problem_solving.save()
+
+    result = get_course_competency_criteria(_course_key(course_run))
+
+    assert [(entry.id, entry.name) for entry in result.competencies[0].lineage] == [
+        (skills.problem_solving.id, "Solving Problems"),
+        (skills.problem_definition.id, "Problem Definition"),
+        (skills.root_cause.id, "Root Cause Analysis"),
+    ]
+
+
+def test_tag_nested_deeper_than_the_depth_limit_still_carries_its_whole_lineage(
+    course_run: CourseRun,
+    competency_taxonomy: CompetencyTaxonomy,
+    default_rule_profile: CompetencyRuleProfile,
+    django_assert_num_queries,
+) -> None:
+    """
+    A tag one level deeper than Tag.save() allows, which the database accepts, lists every ancestor, at the
+    cost of one query for the ancestor beyond the limit.
+    """
+    tags = [make_tag(competency_taxonomy, "Level 0")]
+    for level in range(1, TAXONOMY_MAX_DEPTH + 2):
+        tags.append(make_tag(competency_taxonomy, f"Level {level}"))
+        # Tag.save() rejects a tag deeper than the cap, so attach each level with a raw UPDATE.
+        Tag.objects.filter(pk=tags[-1].pk).update(
+            parent=tags[-2], depth=level, lineage=tags[-2].lineage + tags[-1].value + "\t",
+        )
+        tags[-1].refresh_from_db()
+    _make_branch(tags[-1], course_run, default_rule_profile, ["s1"])
+
+    with django_assert_num_queries(QUERY_COUNT_FOR_ONE_BOTTOM_TIER_LEVEL + 1):
+        result = get_course_competency_criteria(_course_key(course_run))
+
+    assert _ids(result.competencies[0].lineage) == _ids(tags)
 
 
 def test_rule_from_the_system_default_profile(
@@ -813,6 +905,24 @@ def test_course_without_criteria_costs_one_query_when_other_course_runs_have_cri
         result = get_course_competency_criteria(key)
 
     assert result == _empty_result()
+
+
+def test_competency_at_the_maximum_depth_costs_no_more_queries_than_a_top_level_one(
+    course_run: CourseRun,
+    competency_taxonomy: CompetencyTaxonomy,
+    default_rule_profile: CompetencyRuleProfile,
+    django_assert_num_queries,
+) -> None:
+    """A competency with the most ancestors the authoring API allows has its whole lineage read without a query."""
+    tags = [make_tag(competency_taxonomy, "Level 0")]
+    for level in range(1, TAXONOMY_MAX_DEPTH + 1):
+        tags.append(make_tag(competency_taxonomy, f"Level {level}", parent=tags[-1]))
+    _make_branch(tags[-1], course_run, default_rule_profile, ["s1"])
+
+    with django_assert_num_queries(QUERY_COUNT_FOR_ONE_BOTTOM_TIER_LEVEL):
+        result = get_course_competency_criteria(_course_key(course_run))
+
+    assert _ids(result.competencies[0].lineage) == _ids(tags)
 
 
 def test_query_count_stays_fixed_as_the_course_grows(

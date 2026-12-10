@@ -34,6 +34,17 @@ class LearnerTaxonomySerializer(_ReadOnlySerializer):
     name = serializers.CharField(read_only=True)
 
 
+class LearnerLineageEntrySerializer(_ReadOnlySerializer):
+    """
+    Read-only representation of a ``LearnerLineageEntry``.
+
+    UNSTABLE: see :func:`openedx_learning.applets.cbe.api.get_course_competency_criteria`.
+    """
+
+    id = serializers.IntegerField(read_only=True)
+    name = serializers.CharField(read_only=True)
+
+
 class LearnerCompetencySerializer(_ReadOnlySerializer):
     """
     Read-only representation of a ``LearnerCompetency``.
@@ -44,7 +55,7 @@ class LearnerCompetencySerializer(_ReadOnlySerializer):
     id = serializers.IntegerField(read_only=True)
     name = serializers.CharField(read_only=True)
     external_id = serializers.CharField(read_only=True)
-    lineage = serializers.ListField(child=serializers.CharField(), read_only=True)
+    lineage = LearnerLineageEntrySerializer(many=True, read_only=True)
     taxonomy_id = serializers.IntegerField(read_only=True)
 
 
