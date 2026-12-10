@@ -325,3 +325,10 @@ also gives waivers and uninstalled ``FulfillmentOption`` sub-types nowhere to li
 events would be the only history. This is one table fewer. It was not chosen because the events are a history only
 for sites that collect them, and when a learner loses credit towards a credential, someone will need to see what
 happened from the application's own data.
+
+**Sync learners before they enroll in a Pathway.** Statuses would be kept for every learner who takes a course run
+that some Item offers, whether or not they are enrolled in the Pathway. This would allow features such as telling a
+learner how far along they already are in a Pathway they have not joined. This is not rejected, only left out for
+now: nothing needs it yet, and most of what it stored would be for learners who never enroll. It can be introduced
+later without changing the models, with a few edge cases to settle around work done before it was switched on.
+Syncing on Pathway enrollment would stay in place either way.
