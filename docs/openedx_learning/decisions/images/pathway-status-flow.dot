@@ -1,0 +1,35 @@
+digraph pathway_status_flow {
+    rankdir=LR;
+    fontname="Helvetica";
+    node [shape=box, style=rounded, fontname="Helvetica", fontsize=11];
+    edge [fontname="Helvetica", fontsize=10];
+
+    subgraph cluster_triggers {
+        label="a learner may have newly qualified";
+        fontsize=10; fontcolor="#4d4d4d"; style=dashed; color="#b3b3b3";
+        itemchange [label="one of their Item\nstatuses changes", shape=ellipse];
+        publish [label="Pathway version published", shape=ellipse];
+    }
+
+    itemstatuses [label="Item statuses", shape=cylinder, style=""];
+    sync [label="sync_pathway_fulfillment"];
+    evaluate [label="evaluate_pathway_fulfillment"];
+    staff [label="staff revoke\nor reinstate", shape=ellipse];
+    updates [label="Pathway status updates\n(append-only)", shape=cylinder, style=""];
+    statuses [label="Pathway statuses", shape=cylinder, style=""];
+
+    subgraph cluster_platform {
+        label="outside core";
+        fontsize=10; fontcolor="#4d4d4d"; style=dashed; color="#b3b3b3";
+        cert [label="🎓 certificates,\nand anything else\nthat listens"];
+    }
+
+    itemchange -> sync;
+    publish -> sync;
+    sync -> evaluate [label="qualifies\nnow?", dir=both];
+    evaluate -> itemstatuses [label="reads"];
+    sync -> updates [label="appends a yes,\nonce"];
+    staff -> updates [label="appends"];
+    updates -> statuses [label="worked out\nfrom"];
+    updates -> cert [label="event"];
+}
