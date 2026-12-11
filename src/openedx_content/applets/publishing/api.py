@@ -7,10 +7,12 @@ are stored in this app.
 
 from __future__ import annotations
 
+from collections.abc import Iterable
 from contextlib import nullcontext
+from dataclasses import dataclass
 from datetime import datetime, timezone
 from functools import partial
-from typing import ContextManager, cast
+from typing import ContextManager, Literal
 
 from django.contrib.auth import get_user_model
 from django.core.exceptions import ObjectDoesNotExist, ValidationError
@@ -21,7 +23,7 @@ from django.db.transaction import atomic, on_commit
 from openedx_django_lib.fields import create_hash_digest
 
 from . import signals
-from .contextmanagers import DraftChangeLogContext
+from .contextmanagers import draft_change_log_context, get_active_draft_change_log
 from .models import (
     Draft,
     DraftChangeLog,
@@ -61,6 +63,7 @@ __all__ = [
     "get_entities_with_unpublished_changes",
     "get_entities_with_unpublished_deletes",
     "publish_all_drafts",
+    "publish_entities",
     "publish_from_drafts",
     "get_draft_version",
     "get_published_version",
@@ -485,6 +488,62 @@ def publish_all_drafts(
     )
 
 
+def publish_entities(
+    learning_package_id: LearningPackage.ID,
+    /,
+    entity_ids: Iterable[PublishableEntity.ID],
+    message: str = "",
+    published_at: datetime | None = None,
+    published_by: int | None = None,  # User.id
+    *,
+    publish_dependencies: bool = True,
+) -> PublishLog | None:
+    """
+    Publish the current drafts of the given entities.
+
+    This includes soft deletes: if an entity's draft has been deleted (e.g.
+    with ``soft_delete_draft()``), publishing it deletes the published version
+    too.
+
+    By default, this also publishes all dependencies (e.g. unpinned children)
+    of the given entities, but you can opt-out of that by specifying
+    ``publish_dependencies=False``.
+
+    If an entity ID is specified explicitly but neither it nor its dependencies
+    have any unpublished changes, it will not be included in the resulting
+    ``PublishLogRecord`` nor the ``ENTITIES_PUBLISHED`` event; if you want that
+    behavior, for example to trigger post-publish tasks on ALL the entities,
+    use the more low-level ``publish_from_drafts()`` API method.
+
+    If none of the specified entities end up having changes to publish, this
+    function will be a no-op and will return ``None`` instead of a
+    ``PublishLog``.
+
+    Raises ``ValidationError`` if any of the entities belong to a different
+    learning package. Entity IDs that have no ``Draft`` at all (no versions
+    yet, or no such entity) are ignored.
+    """
+    # Unlike get_all_drafts(), this includes Drafts with a NULL version (soft
+    # deletes), which is what lets us publish deletions. Order by primary key
+    # so that the resulting PublishLogRecords come out in a consistent order.
+    #
+    # We don't filter out unchanged entities here with with_unpublished_changes(),
+    # because we still need them as roots for finding changed dependencies (e.g.
+    # an unchanged Unit with a changed Component), and to check that they're in
+    # the right learning package. _publish_from_drafts() skips them instead.
+    draft_qset = Draft.objects.filter(entity_id__in=list(entity_ids)).order_by("pk")
+    return _publish_from_drafts(
+        learning_package_id,
+        draft_qset,
+        message,
+        published_at,
+        published_by,
+        publish_dependencies=publish_dependencies,
+        skip_unchanged=True,
+        skip_if_no_changes=True,
+    )
+
+
 def _get_dependencies_with_unpublished_changes(
     direct_drafts: list[Draft]
 ) -> list[list[Draft]]:
@@ -564,8 +623,52 @@ def publish_from_drafts(
 
     By default, this will also publish all dependencies (e.g. unpinned children)
     of the Drafts that are passed in.
+
+    Drafts without unpublished changes are NOT skipped, so if you pass them in
+    the queryset, their entities will still be included in the resulting
+    ``PublishLogRecord`` and ``ENTITIES_PUBLISHED`` event, even though this was
+    essentially a no-op. This could be useful, for example if a user wishes to
+    "re-publish" an entity in order to trigger some of the tasks that happen
+    when an entity is published (re-compute grades etc).
     """
-    if DraftChangeLogContext.get_active_draft_change_log(learning_package_id) is not None:
+    publish_log = _publish_from_drafts(
+        learning_package_id,
+        draft_qset,
+        message,
+        published_at,
+        published_by,
+        publish_dependencies=publish_dependencies,
+    )
+    assert publish_log is not None  # Could only be None if we specified `skip_if_no_changes`
+    return publish_log
+
+
+def _publish_from_drafts(
+    learning_package_id: LearningPackage.ID,
+    /,
+    draft_qset: QuerySet[Draft],
+    message: str = "",
+    published_at: datetime | None = None,
+    published_by: int | None = None,  # User.id
+    *,
+    publish_dependencies: bool = True,
+    skip_unchanged: bool = False,
+    skip_if_no_changes: bool = False,
+) -> PublishLog | None:
+    """
+    Implementation of ``publish_from_drafts()``.
+
+    If ``skip_unchanged`` is True, Drafts in ``draft_qset`` that have no
+    unpublished changes don't get a PublishLogRecord, but they're still checked
+    against ``learning_package_id`` and still used to find dependencies to
+    publish. (Dependencies without unpublished changes are always skipped.)
+
+    If ``skip_if_no_changes`` is True, and the publish ends up having no
+    changes at all, this function will return ``None``, no ``PublishLog`` will
+    be created, and no events emitted; this is the only circumstance where a
+    ``PublishLog`` will not be returned.
+    """
+    if get_active_draft_change_log(learning_package_id) is not None:
         raise ValidationError(
             f"Cannot publish learning package {learning_package_id} while in bulk_draft_changes_for()."
         )
@@ -599,7 +702,6 @@ def publish_from_drafts(
             published_by_id=published_by,
         )
         publish_log.full_clean()
-        publish_log.save(force_insert=True)
 
         # We process the Drafts one layer at a time: first the ones that were
         # directly requested, then each layer of their dependencies.
@@ -617,8 +719,9 @@ def publish_from_drafts(
         # Insertion order matters here: the PublishLogRecords get ascending IDs
         # in the order we create them, and that ordering is what consumers of
         # the ENTITIES_PUBLISHED event see.
-        drafts_to_publish: dict[int, Draft] = {}  # entity_id -> Draft, in publish order
+        drafts_to_publish: dict[PublishableEntity.ID, Draft] = {}  # entity_id -> Draft, in publish order
         publish_log_records: list[PublishLogRecord] = []
+        skipped_direct_entity_ids: list[PublishableEntity.ID] = []
         for group in all_draft_groups:
             for draft in group:
                 # Skip duplicates that we might get from expanding dependencies.
@@ -630,6 +733,11 @@ def publish_from_drafts(
                         f"Draft entity (id={draft.entity.id}) is from learning package "
                         f"{draft.entity.learning_package_id}; expected learning package {learning_package_id}."
                     )
+                # Dependencies were already filtered by _get_dependencies_with_unpublished_changes(), so this only
+                # skips direct Drafts. It doesn't need any queries, because entity__published__version is pre-loaded.
+                if skip_unchanged and not draft.has_unpublished_changes():
+                    skipped_direct_entity_ids.append(draft.entity_id)
+                    continue
 
                 try:
                     old_version_id = draft.entity.published.version_id
@@ -650,6 +758,10 @@ def publish_from_drafts(
                 )
                 drafts_to_publish[draft.pk] = draft
 
+        if skip_if_no_changes and not publish_log_records:
+            return None  # Don't publish anything
+
+        publish_log.save(force_insert=True)
         if publish_log_records:
             PublishLogRecord.objects.bulk_create(publish_log_records)
             # Not all databases (e.g. MySQL) return primary keys from a bulk
@@ -683,6 +795,13 @@ def publish_from_drafts(
             )
 
         _create_side_effects_for_change_log(publish_log)
+        if skipped_direct_entity_ids and publish_log_records:
+            # An unchanged entity that was explicitly requested (e.g. a Unit
+            # whose only change is in a child Component) may still have picked
+            # up a side-effect record above. That record defaults to
+            # direct=False, but the user asked to publish this entity, so mark
+            # it as direct.
+            publish_log.records.filter(entity_id__in=skipped_direct_entity_ids).update(direct=True)
         _emit_event_for_change_log(publish_log, timestamp=published_at, user_id=published_by)
 
     return publish_log
@@ -1071,22 +1190,28 @@ def set_draft_version(
         # block is bookkeeping in our DraftChangeLog.
         draft.version_id = publishable_entity_version_pk
 
-        # Validate the entity
+        # Validate the entity. We grab the learning package ID in the same
+        # query, since we need it below and the Draft's entity relation isn't
+        # loaded if get_or_create() just created the Draft.
         if publishable_entity_version_pk is not None:
-            if draft.entity.id != PublishableEntityVersion.objects.only("entity_id").get(
-                pk=publishable_entity_version_pk
-            ).entity_id:
+            version_entity_id, learning_package_id = (
+                PublishableEntityVersion.objects
+                                        .values_list("entity_id", "entity__learning_package_id")
+                                        .get(pk=publishable_entity_version_pk)
+            )
+            if draft.entity_id != version_entity_id:
                 invalid_pev = PublishableEntityVersion.objects.get(pk=publishable_entity_version_pk)
                 raise ValidationError(
                     f"Entity mismatch - the specified PublishableEntityVersion ({repr(invalid_pev)}) does not match "
                     f"the PublishableEntity ({repr(draft.entity)})."
                 )
+        else:
+            learning_package_id = draft.entity.learning_package_id
 
         # Check to see if we're inside a context manager for an active
         # DraftChangeLog (i.e. what happens if the caller is using the public
         # bulk_draft_changes_for() API call), or if we have to make our own.
-        learning_package_id = draft.entity.learning_package_id
-        active_change_log = DraftChangeLogContext.get_active_draft_change_log(
+        active_change_log = get_active_draft_change_log(
             learning_package_id
         )
         if active_change_log:
@@ -1131,7 +1256,7 @@ def set_draft_version(
             # expensive, and would result in a lot of wasted queries if we did
             # it for every change will inside an active change log context.
             #
-            # Therefore we'll let DraftChangeLogContext do that work when it
+            # Therefore we'll let bulk_draft_changes_for() do that work when it
             # exits its context.
         else:
             # This means there is no active DraftChangeLog, so we create our own
@@ -1257,88 +1382,234 @@ def _create_side_effects_for_change_log(change_log: DraftChangeLog | PublishLog)
     Note: The interface between ``DraftChangeLog`` and ``PublishLog`` is similar
     enough that this function has been made to work with both.
     """
+    branch_rel: Literal["draft", "published"]
+    log_rel: str
+    log_record_rel: str
     branch_cls: type[Draft] | type[Published]
     change_record_cls: type[DraftChangeLogRecord] | type[PublishLogRecord]
     side_effect_cls: type[DraftSideEffect] | type[PublishSideEffect]
     if isinstance(change_log, DraftChangeLog):
+        branch_rel = "draft"
+        log_rel = "draft_change_log"
+        log_record_rel = "draft_log_record"
         branch_cls = Draft
         change_record_cls = DraftChangeLogRecord
         side_effect_cls = DraftSideEffect
-        log_record_rel = "draft_log_record_id"
     elif isinstance(change_log, PublishLog):
+        branch_rel = "published"
+        log_rel = "publish_log"
+        log_record_rel = "publish_log_record"
         branch_cls = Published
         change_record_cls = PublishLogRecord
         side_effect_cls = PublishSideEffect
-        log_record_rel = "publish_log_record_id"
     else:
         raise TypeError(
             f"expected DraftChangeLog or PublishLog, not {type(change_log)}"
         )
 
-    # processed_entity_ids holds the entity IDs that we've already calculated
-    # side-effects for. This is to save us from recalculating side-effects for
-    # the same dependency relationships over and over again. So if we're calling
-    # this function in a loop for all the Components in a Unit, we won't be
-    # recalculating the Unit's side-effect on its Subsection, and its
-    # Subsection's side-effect on its Section each time through the loop.
-    # It also guards against infinite parent-child relationship loops, though
-    # those aren't *supposed* to happen anyhow.
-    processed_entity_ids: set[int] = set()
-    for original_change in change_log.records.order_by("pk"):
-        affected_by_original_change = branch_cls.objects.filter(
-            version__dependencies=original_change.entity
-        )
-        changes_and_affected = [
-            (original_change, current) for current in affected_by_original_change
-        ]
+    # These are the change records that exist at the start, i.e. the entities
+    # that were directly changed. The side-effect records that we create below
+    # are not themselves treated as original changes.
+    original_changes: list[_ChangeRecord] = list(change_log.records.order_by("pk"))
 
+    # Fetch the entire graph of entities that are (transitively) affected by
+    # the original changes, one query per layer of dependencies. Everything
+    # after this is computed in memory and then written back in a handful of
+    # bulk queries. The previous implementation did several queries for every
+    # edge in this graph, which was very expensive for large publishes.
+    dependents = _get_dependents_of(branch_rel, [record.entity_id for record in original_changes])
+    new_records, side_effects, branch_rows_to_repoint = _plan_side_effects(
+        change_log, log_rel, change_record_cls, original_changes, dependents
+    )
+
+    # Now write everything back in bulk. The type: ignore[arg-type] comments
+    # are because mypy can't tell that each model class here always matches the
+    # objects passed to it (all Draft* or all Publish*).
+    if new_records:
+        change_record_cls.objects.bulk_create(new_records)  # type: ignore[arg-type]
+        # Not all databases (e.g. MySQL) return primary keys from a bulk
+        # insert, so look up the IDs we just created in one query. There is
+        # exactly one record per entity in a change log.
+        new_record_ids_by_entity_id: dict[int, int] = dict(
+            change_record_cls.objects
+                             .filter(**{log_rel: change_log}, entity_id__in=[r.entity_id for r in new_records])
+                             .values_list("entity_id", "id")
+        )
+        for record in new_records:
+            record.id = new_record_ids_by_entity_id[record.entity_id]
+
+    if side_effects:
+        side_effect_objs = [side_effect_cls(cause_id=cause.id, effect_id=effect.id) for cause, effect in side_effects]
+        side_effect_cls.objects.bulk_create(side_effect_objs)  # type: ignore[arg-type]
+
+    if branch_rows_to_repoint:
         # These are the Published or Draft objects where we need to repoint the
         # log_record (publish_log_record or draft_change_log_record) to point to
         # the side-effect changes, e.g. the DraftChangeLogRecord that says,
         # "This Unit's version stayed the same, but its dependency hash changed
-        # because a child Component's draft version was changed." We gather them
-        # all up in a list so we can do a bulk_update on them.
-        branch_objs_to_update_with_side_effects: list[Draft | Published] = []
+        # because a child Component's draft version was changed."
+        branch_objs = [
+            branch_cls(entity_id=entity_id, **{f"{log_record_rel}_id": record.id})
+            for entity_id, record in branch_rows_to_repoint.items()
+        ]
+        branch_cls.objects.bulk_update(branch_objs, [log_record_rel])  # type: ignore[arg-type]
 
+    update_dependencies_hash_digests_for_log(change_log)
+
+
+_ChangeRecord = DraftChangeLogRecord | PublishLogRecord
+
+
+@dataclass(frozen=True, kw_only=True, slots=True)
+class _Dependent:
+    """
+    A Draft or Published row whose current version depends on some entity.
+    """
+    entity_id: PublishableEntity.ID
+    version_id: int
+    log_record_id: int | None
+
+
+def _get_dependents_of(
+    branch_rel: Literal["draft", "published"],
+    entity_ids: list[PublishableEntity.ID],
+) -> dict[PublishableEntity.ID, list[_Dependent]]:
+    """
+    Find everything that (transitively) depends on the given entities.
+
+    Returns a mapping of entity ID -> the Draft (``branch_rel="draft"``) or
+    Published (``branch_rel="published"``) rows whose current version lists that
+    entity as a dependency, ordered by entity ID. The mapping covers every
+    entity reachable from ``entity_ids`` by following dependencies upwards, so
+    the result can be used to walk the whole affected graph without any
+    further queries. It takes one query per layer of dependencies.
+    """
+    dependents: dict[PublishableEntity.ID, list[_Dependent]] = {}
+    frontier = list(entity_ids)
+    seen_entity_ids = set(frontier)
+    while frontier:
+        edges = (
+            PublishableEntityVersionDependency.objects
+            .filter(referenced_entity_id__in=frontier)
+            .of_current_versions(branch_rel)
+            .order_by("referring_entity_id")
+            .values_list("referenced_entity_id", "referring_entity_id", "referring_version_id", "log_record_id")
+        )
+        next_frontier: list[PublishableEntity.ID] = []
+        for referenced_entity_id, entity_id, version_id, log_record_id in edges:
+            dependents.setdefault(referenced_entity_id, []).append(
+                _Dependent(entity_id=entity_id, version_id=version_id, log_record_id=log_record_id)
+            )
+            if entity_id not in seen_entity_ids:
+                seen_entity_ids.add(entity_id)
+                next_frontier.append(entity_id)
+        frontier = next_frontier
+
+    return dependents
+
+
+def _plan_side_effects(
+    change_log: DraftChangeLog | PublishLog,
+    log_rel: str,
+    change_record_cls: type[DraftChangeLogRecord] | type[PublishLogRecord],
+    original_changes: list[_ChangeRecord],
+    dependents: dict[PublishableEntity.ID, list[_Dependent]],
+) -> tuple[
+    list[_ChangeRecord],
+    list[tuple[_ChangeRecord, _ChangeRecord]],
+    dict[PublishableEntity.ID, _ChangeRecord],
+]:
+    """
+    Work out the side-effects of ``original_changes`` without touching the DB.
+
+    Returns a tuple of:
+
+    1. The new (unsaved) side-effect change records to create, in order.
+    2. The (cause, effect) pairs of records to create side-effects for, in
+       order. These may reference records from (1) that haven't been saved yet.
+    3. A mapping of entity ID -> the record that the entity's Draft/Published
+       row should be repointed to.
+
+    See ``_create_side_effects_for_change_log`` for details of what side-effects
+    mean. The traversal order here is significant: it determines the order in
+    which the side-effect records are created (and therefore their IDs), which
+    is the order that records show up in the ENTITIES_*_CHANGED events.
+    """
+    records_by_entity_id: dict[PublishableEntity.ID, _ChangeRecord] = {
+        record.entity_id: record for record in original_changes
+    }
+
+    # What each affected Draft/Published row's log record currently points at.
+    # Values start out as the IDs we read from the database, and get replaced
+    # by (possibly not-yet-saved) record objects as we repoint them.
+    branch_pointers: dict[PublishableEntity.ID, int | None | _ChangeRecord] = {}
+    for dependents_of_entity in dependents.values():
+        for dependent in dependents_of_entity:
+            branch_pointers.setdefault(dependent.entity_id, dependent.log_record_id)
+
+    def _points_at(entity_id: PublishableEntity.ID, record: _ChangeRecord) -> bool:
+        current = branch_pointers[entity_id]
+        return current is record or (record.pk is not None and current == record.pk)
+
+    new_records: list[_ChangeRecord] = []
+    side_effects: list[tuple[_ChangeRecord, _ChangeRecord]] = []
+    side_effect_keys: set[tuple[PublishableEntity.ID, PublishableEntity.ID]] = set()
+    branch_rows_to_repoint: dict[PublishableEntity.ID, _ChangeRecord] = {}
+
+    # propagated_entity_ids holds the entity IDs whose dependents we've already
+    # queued up. Each entity's side-effects on *its* dependents only need to be
+    # calculated once, no matter how many different changes end up affecting
+    # it. So if we're processing all the Components in a Unit, we won't be
+    # recalculating the Unit's side-effect on its Subsection, and its
+    # Subsection's side-effect on its Section each time through the loop. It
+    # also guards against infinite parent-child relationship loops, though
+    # those aren't *supposed* to happen anyhow.
+    #
+    # Note that this only short-circuits the *propagation* from an entity. The
+    # side-effect for each individual (cause, effect) edge is always recorded,
+    # even when the affected entity has already been processed. (An earlier
+    # version of this code skipped the edge as well, so when two sibling Units
+    # under the same Subsection both had changed children, only the first
+    # Unit's side-effect on the Subsection was recorded.)
+    propagated_entity_ids: set[PublishableEntity.ID] = set()
+    for original_change in original_changes:
+        if original_change.entity_id in propagated_entity_ids:
+            # We already reached this entity as a side-effect of an earlier
+            # original change, which queued up everything that depends on it.
+            continue
+        propagated_entity_ids.add(original_change.entity_id)
+        # This is a stack, so the last affected entity gets processed first.
+        changes_and_affected = [
+            (original_change, affected) for affected in dependents.get(original_change.entity_id, [])
+        ]
         while changes_and_affected:
             change, affected = changes_and_affected.pop()
-            change_log_param = {}
-            if branch_cls == Draft:
-                change_log_param['draft_change_log'] = change.draft_change_log  # type: ignore[union-attr]
-            elif branch_cls == Published:
-                change_log_param['publish_log'] = change.publish_log  # type: ignore[union-attr]
 
             # Example: If the original_change is a DraftChangeLogRecord that
             # represents editing a Component, the side_effect_change is the
             # DraftChangeLogRecord that represents the fact that the containing
             # Unit was also altered (even if the Unit version doesn't change).
-            side_effect_change, _created = change_record_cls.objects.get_or_create(
-                **change_log_param,
-                entity_id=affected.entity_id,
-                defaults={
-                    # If a change record already exists because the affected
-                    # entity was separately modified, then we don't touch the
-                    # old/new version entries. But if we're creating this change
-                    # record as a pure side-effect, then we use the (old_version
-                    # == new_version) convention to indicate that.
-                    'old_version_id': affected.version_id,
-                    'new_version_id': affected.version_id,
-                }
-            )
+            side_effect_change = records_by_entity_id.get(affected.entity_id)
+            if side_effect_change is None:
+                # If a change record already exists because the affected
+                # entity was separately modified, then we don't touch the
+                # old/new version entries. But if we're creating this change
+                # record as a pure side-effect, then we use the (old_version
+                # == new_version) convention to indicate that.
+                side_effect_change = change_record_cls(
+                    **{log_rel: change_log},
+                    entity_id=affected.entity_id,
+                    old_version_id=affected.version_id,
+                    new_version_id=affected.version_id,
+                )
+                records_by_entity_id[affected.entity_id] = side_effect_change
+                new_records.append(side_effect_change)
+
             # Update the current branch pointer (Draft or Published) for this
             # entity to point to the side_effect_change (if it's not already).
-            if branch_cls == Published:
-                published_obj = cast(Published, affected)
-                if published_obj.publish_log_record_id != side_effect_change.pk:
-                    published_obj.publish_log_record = cast(
-                        PublishLogRecord, side_effect_change
-                    )
-                    branch_objs_to_update_with_side_effects.append(published_obj)
-            elif branch_cls == Draft:
-                draft_obj = affected  # 'affected' is the current Draft object
-                if draft_obj.draft_log_record_id != side_effect_change.pk:  # type: ignore[union-attr]
-                    draft_obj.draft_log_record = side_effect_change  # type: ignore[union-attr]
-                    branch_objs_to_update_with_side_effects.append(draft_obj)
+            if not _points_at(affected.entity_id, side_effect_change):
+                branch_pointers[affected.entity_id] = side_effect_change
+                branch_rows_to_repoint[affected.entity_id] = side_effect_change
 
             # Create a new side effect (DraftSideEffect or PublishSideEffect) to
             # record the relationship between the ``change`` and the
@@ -1359,33 +1630,25 @@ def _create_side_effects_for_change_log(change_log: DraftChangeLog | PublishLog)
             #    as the new version of the child component). The version of the
             #    Unit will be incremented, but we'll also create the
             #    DraftSideEffect.
-            side_effect_cls.objects.get_or_create(  # type: ignore[misc]
-                cause=change,
-                effect=side_effect_change,
-            )
+            #
+            # There is only one record per entity in a change log, so the pair
+            # of entity IDs uniquely identifies a side effect.
+            side_effect_key = (change.entity_id, side_effect_change.entity_id)
+            if side_effect_key not in side_effect_keys:
+                side_effect_keys.add(side_effect_key)
+                side_effects.append((change, side_effect_change))
 
             # Now we find the next layer up by looking at Drafts or Published
-            # that have ``affected.entity`` as a dependency.
-            next_layer_of_affected = branch_cls.objects.filter(
-                version__dependencies=affected.entity
-            )
+            # that have ``affected.entity`` as a dependency, unless we've
+            # already done that for this entity.
+            if affected.entity_id not in propagated_entity_ids:
+                propagated_entity_ids.add(affected.entity_id)
+                changes_and_affected.extend(
+                    (side_effect_change, next_affected)
+                    for next_affected in dependents.get(affected.entity_id, [])
+                )
 
-            # Make sure we never re-add the change we just processed when we
-            # queue up the next layer.
-            processed_entity_ids.add(change.entity_id)
-
-            changes_and_affected.extend(
-                (side_effect_change, affected)
-                for affected in next_layer_of_affected
-                if affected.entity_id not in processed_entity_ids
-            )
-
-        branch_cls.objects.bulk_update(
-            branch_objs_to_update_with_side_effects,  # type: ignore[arg-type]
-            [log_record_rel],
-        )
-
-    update_dependencies_hash_digests_for_log(change_log)
+    return new_records, side_effects, branch_rows_to_repoint
 
 
 def _emit_event_for_change_log(
@@ -1774,7 +2037,7 @@ def reset_drafts_to_published(
     if not draft_qset:
         return
 
-    active_change_log = DraftChangeLogContext.get_active_draft_change_log(learning_package_id)
+    active_change_log = get_active_draft_change_log(learning_package_id)
 
     # If there's an active DraftChangeLog, we're already in a transaction, so
     # there's no need to open a new one.
@@ -1875,7 +2138,7 @@ def bulk_draft_changes_for(
     learning_package_id: LearningPackage.ID,
     changed_by: int | None = None,
     changed_at: datetime | None = None
-) -> DraftChangeLogContext:
+) -> ContextManager[DraftChangeLog]:
     """
     Context manager to do a single batch of Draft changes in.
 
@@ -1907,7 +2170,7 @@ def bulk_draft_changes_for(
     """
     if not changed_at:
         changed_at = datetime.now(tz=timezone.utc)
-    return DraftChangeLogContext(
+    return draft_change_log_context(
         learning_package_id,
         changed_at=changed_at,
         changed_by=changed_by,

@@ -497,10 +497,10 @@ def test_a_repeated_rollup_of_nested_groups_under_a_parent_competency_runs_a_fix
     user, competency_taxonomy, default_rule_profile, django_assert_num_queries,
 ) -> None:
     """
-    The repeated rollup runs 1 query to find the starting group, 6 for the nested group's level, 9 for the root's level
-    (including the read of the root's stored status and the competency write), and 7 for the parent-competency walk.
-    Each status write is a read and a conditional UPDATE, and the four UPDATEs match no row because every stored
-    status is already DEMONSTRATED.
+    The repeated rollup runs 1 query to find the starting group, 5 for the nested group's level, 7 for the root's level
+    (including the read of the root's stored status and the competency write), and 6 for the parent-competency walk.
+    Each of the four status writes is a single read: every stored status is already DEMONSTRATED, so none of them
+    issues an UPDATE or opens a transaction.
     """
     parent = _make_tag(competency_taxonomy, "Parent")
     child = _make_tag(competency_taxonomy, "Child", parent)
@@ -508,7 +508,7 @@ def test_a_repeated_rollup_of_nested_groups_under_a_parent_competency_runs_a_fix
     _record(user, requirement, DEMONSTRATED)
     _roll_up(user, requirement.object_id)
 
-    with django_assert_num_queries(23):
+    with django_assert_num_queries(19):
         _roll_up(user, requirement.object_id)
 
 

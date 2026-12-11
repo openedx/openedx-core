@@ -58,6 +58,10 @@ layers=
     # The "backup_restore" applet handles the new export and import mechanism.
     openedx_content.applets.backup_restore
 
+    # The "courses" applet maps course runs to the Learning Packages that hold
+    # their content. It sits above the content applets so that it may use any of them.
+    openedx_content.applets.courses
+
     # The "components" applet is responsible for storing versioned Components,
     # which in Open edX Studio terminology maps to things like individual
     # Problems, Videos, and blocks of HTML text. This is also the type we would
@@ -65,7 +69,8 @@ layers=
     # has no child elements.
     # The "containers" app is built on top of publishing, and is a peer to
     # "components" but they do not depend on each other.
-    openedx_content.applets.components | openedx_content.applets.containers
+    # The "assets" app is a peer to "components".
+    openedx_content.applets.components | openedx_content.applets.containers | openedx_content.applets.assets
 
     # The "media" applet stores the simplest pieces of binary and text data,
     # without versioning information. These belong to a single Learning Package.
@@ -79,6 +84,27 @@ layers=
     # to create Learning Packages and manage the draft and publish states for
     # various types of content.
     openedx_content.applets.publishing
+
+# This is "applet" layering, within our Learning djangoapp.
+# Every new applet should be added to this list when it is created.
+[importlinter:contract:learning_applet_layering]
+name = "openedx_learning's internal applets are layered correctly"
+type = layers
+layers =
+    # The public API is at the top. None of the internal applets should call to it.
+    openedx_learning.api
+
+    # The "pathway_course_runs" applet makes passing a course run one way to fulfill a Pathway Item. It is a concrete
+    # type of fulfillment option like any other, so "pathways" must never depend on it: the generic Pathways API stays
+    # unaware of course runs, which have to use the same extension points a plugin would.
+    openedx_learning.applets.pathway_course_runs
+
+    # The "pathways" applet holds the versioned definition of what a learner must complete
+    # to earn a larger achievement. The "cbe" applet models learner mastery of competencies.
+    # These are independent of each other. A future fulfillment type that lets a competency
+    # attainment fulfill a Pathway Item would be an applet of its own above both, the way
+    # "pathway_course_runs" is, rather than a reason for either of them to depend on the other.
+    openedx_learning.applets.pathways | openedx_learning.applets.cbe
 
 # Mirrors openedx-platform's isolated-apps contract (see test_utils/isolated_apps_contract.py):
 # code outside an isolated app may only import its public modules (api, models_api, data,

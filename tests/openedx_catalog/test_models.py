@@ -178,9 +178,7 @@ def test_language_code_validation(language_code: str, valid: bool, org1) -> None
         # And from the Django admin, we'd get a nicer error message:
         expected_msg = "The language code must be lowercase" if language_code else "This field cannot be blank."
         with pytest.raises(ValidationError, match=expected_msg):
-            CatalogCourse(
-                org_code="Org1", course_code="Python100", language=language_code, title="x"
-            ).full_clean()
+            CatalogCourse(org_code="Org1", course_code="Python100", language=language_code, title="x").full_clean()
 
 
 @pytest.mark.parametrize(

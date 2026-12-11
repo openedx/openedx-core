@@ -186,7 +186,16 @@ class Container(PublishableEntityMixin):
     this. Only used in openedx-platform at the moment. We'll likely have
     to replace this with something more sophisticated.
     """
-    _type_instance: ContainerType  # Cache used by get_container_type()
+
+    validate_entity_select_related: tuple[str, ...] = ()
+    """
+    Relations of :class:`PublishableEntity` that this type's
+    :meth:`validate_entity` accesses, e.g. ``("container__container_type",)``.
+    Subclasses should override this if they override :meth:`validate_entity`.
+    The containers API uses it to ``select_related()`` these relations before
+    validating the children of a new container version, so that validation
+    doesn't need to make queries for every child.
+    """
 
     learning_package = models.ForeignKey(LearningPackage, on_delete=models.CASCADE)
     """
@@ -219,7 +228,7 @@ class Container(PublishableEntityMixin):
     def id(self) -> ID:
         return cast(Container.ID, self.publishable_entity_id)
 
-    @property
+    @property  # type: ignore[no-redef]  # django-stubs >= 6.1.3 already declares `pk` on the model
     @deprecated("Use .id instead")
     def pk(self):
         """Mark the .pk attribute as deprecated"""
@@ -256,21 +265,15 @@ class Container(PublishableEntityMixin):
         if cls is Container:
             raise TypeError("Manipulating plain Containers is not allowed. Use a Container subclass, like Unit.")
         assert cls.type_code, f"Container subclasses like {cls.__name__} must override type_code"
-        if not hasattr(cls, "_type_instance"):
-            cls._type_instance, _ = ContainerType.objects.get_or_create(type_code=cls.type_code)
-        return cls._type_instance
+        container_type, _ = ContainerType.objects.get_or_create(type_code=cls.type_code)
+        return container_type
 
     @final
     @staticmethod
     def reset_cache() -> None:
         """
-        Helper for test cases that truncate the database between tests.
-        Call this to delete the cache used in get_container_type(), which will be invalid after the ContainerType table
-        is truncated.
+        No-op, kept for callers from when get_container_type() had a cache.
         """
-        for cls in _registered_container_types.values():
-            if hasattr(cls, "_type_instance"):
-                del cls._type_instance
 
     @staticmethod
     def register_subclass(container_subclass: type[Container]):
