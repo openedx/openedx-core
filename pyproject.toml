@@ -56,7 +56,9 @@ multi_line_output = 3
 line-length = 120
 
 [tool.ruff.lint]
-ignore = ["RUF012"]
+ignore = [
+    "RUF012", # This rule triggers many false positives in Django: https://github.com/astral-sh/ruff/issues/5243
+]
 
 [tool.setuptools_scm]
 version_scheme = "only-version"
