@@ -77,8 +77,7 @@ Decision
 
    - The file carries an integer ``version``, starting at 1. The file name never changes, so an importer finds the
      file by name and then reads ``version``.
-   - Version 1 becomes binding when openedx-platform's course export change merges to its ``master`` branch. Until
-     then it may still change.
+   - Version 1 becomes binding when openedx-platform's course export change merges to its ``master`` branch.
    - Importers must ignore keys they do not know, so adding an optional key needs no bump. A new ``rule_type`` needs
      no bump: an older importer skips just that criterion. A bump is needed for renaming or removing a key, a new
      ``source`` value, or an incompatible change to the payload shape of a rule type that core ships.

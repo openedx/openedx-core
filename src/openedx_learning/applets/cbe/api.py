@@ -1217,8 +1217,7 @@ def export_competency_criteria_for_course(course_key: CourseKey, object_ids: Ite
     Return the live competency criteria of a course run as the text of a versioned JSON file.
 
     UNSTABLE: the criteria-authoring family is incomplete, so this function's signature may change
-    without a deprecation cycle. The file's ``version`` becomes the stable contract once openedx-platform's course
-    export change is merged to its ``master`` branch; until then, version 1 may still change.
+    without a deprecation cycle. The ``version`` in the file is the stable contract.
 
     Only criteria whose tagged object is in ``object_ids`` are written. Left out are archived groups and criteria,
     groups whose tag is not in a competency taxonomy, criteria whose tag association, tag, or taxonomy is archived,

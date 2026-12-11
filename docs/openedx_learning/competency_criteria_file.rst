@@ -117,9 +117,6 @@ Versioning
 version, and skip a newer one whole. The file name never changes between versions, so an importer finds the file
 by name and then reads ``version``.
 
-The file's ``version`` becomes the stable contract once openedx-platform's course export change is merged to its
-``master`` branch; until then, version 1 may still change.
-
 Decisions
 ---------
 
