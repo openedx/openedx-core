@@ -13,7 +13,7 @@
 Status
 ******
 
-Draft
+Accepted
 
 Supersedes :ref:`openedx-learning-adr-0006`.
 
@@ -23,8 +23,8 @@ Context
 **Pathway structure.** A Pathway and each of its Pathway Items are separately versioned and published. A published
 Pathway version lists Items without pinning their versions, so the requirements in force for learners are: the Items
 listed by the published Pathway version, each as defined by its own published version. An Item version holds zero or
-more fulfillment options. Meeting any one option fulfills the Item. An Item version's options are ordered by priority.
-The order plays no part in fulfillment. It decides which option a learner starts on when they begin the Item, and
+more fulfillment options. Meeting any one option fulfills the Item. An Item version's options are ordered by priority,
+the order plays no part in fulfillment; it just decides which option a learner starts on when they begin the Item, and
 which to show a learner who is working on several.
 
 **Course runs.** The only ``FulfillmentOption`` sub-type today is passing one specific course run. Authors list the
@@ -69,13 +69,14 @@ Decision and Consequences
 *************************
 
 We will store what each learner has fulfilled, and keep that record current by reacting to changes as they happen.
-Reading it will never involve working anything out.
+A learner's status for any item can be read without evaluating any business logic.
 
 When something happens that might change whether a learner meets a fulfillment option, we ask the option whether
 they meet it now. If the answer has changed, we append it to a history, and bring the learner's **status** for that
 Item up to date. The outline, the dashboard and the check for whether a whole Pathway is fulfilled then read
-statuses and nothing else. This is the shape of grading in the platform: sources report in, the result is stored,
-and everything downstream trusts what is stored.
+statuses and nothing else. This is similar to what openedx-platform grading does: grades are computed when
+component scores change, and other parts of the system trust those grades rather than always re-computing them
+on demand.
 
 .. Run `dot -Tsvg images/pathway-fulfillment-flow.dot > images/pathway-fulfillment-flow.svg` to regenerate the
    diagram after making changes to `images/pathway-fulfillment-flow.dot`.
@@ -84,10 +85,17 @@ and everything downstream trusts what is stored.
    :alt: How fulfillment is synced, stored and read
    :width: 100%
 
-Two properties follow from this shape, and they are the reason for choosing it. Learner-facing pages run no plugin
-code, because plugin code is only ever called from one function, which runs in event handlers, background tasks
-and staff actions. And a ``FulfillmentOption`` sub-type has exactly one piece of logic to write, because every
-situation that could change fulfillment asks it the same question.
+Two important and desirable consequences follow from this:
+
+1. GETs of learning-facing pages don't run plugin code. Plugged-in fulfillment
+   options are evaluated only by event handlers and staff actions.
+2. A learner's exact status of an Item has its own lifecycle separate from the
+   underlying fulfillment criteria. Concretely speaking: if a learner fulfills an
+   item because they pass a course, but then their grade drops below passing, they
+   do not necessarily lose their item fulfillment (the exact logic here will depend
+   on business needs and may change over time; what matters is that they are
+   decoupled and only synced intentionally).
+
 
 What is stored
 ==============
@@ -115,11 +123,11 @@ with no status for an Item has not started it.
 Both belong to the Item, not to a version of the Item or of the Pathway. Authors can publish new versions of either
 and a learner's status carries across.
 
-An update names its source in two parts. ``fulfillment_type_code`` names the ``FulfillmentOption`` sub-type, and
-``fulfillment_source`` is a short string chosen by that sub-type to identify the specific thing, such as a course
-key. The update also notes the option it was evaluated through, but the source string is what identifies it:
-options are copied into new rows each time an Item gets a new version, so "passing course run A" is a different
-option row from one version to the next.
+The ``PathwayItemStatusUpdate`` uniquely references the fulfillment option sub-type (e.g. ``"course_run"``) plus the
+specific fulfillment source (e.g. ``"course-v1:a+b+c"``). It also references the particular ``FulfillmentOption``
+through which it was evaluated, but not as an authoritative link; options
+are copied into new rows each time an Item gets a new version, so "passing
+course run a+b+c" is a different ``FulfillmentOption`` row from one version to the next.
 
 The newest update from each source is that source's current state, and the status is worked out from those. The
 Item is fulfilled when any one source fulfills it, whichever option that source came through. A source that does
