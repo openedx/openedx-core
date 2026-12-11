@@ -30,7 +30,7 @@ digraph pathway_fulfillment_flow {
     updates [label="status updates\n(append-only)", shape=cylinder, style=""];
     rows [label="statuses", shape=cylinder, style=""];
     pages [label="learner pages\n(outline, dashboard)"];
-    completion [label="sync_pathway_completion\n(records completion once)"];
+    pathway [label="sync_pathway_fulfillment\n(records it once)"];
 
     event -> sync;
     enroll -> sync;
@@ -43,5 +43,5 @@ digraph pathway_fulfillment_flow {
     updates -> rows [label="worked out\nfrom"];
 
     rows -> pages [label="read"];
-    rows -> completion [label="read"];
+    rows -> pathway [label="read"];
 }
