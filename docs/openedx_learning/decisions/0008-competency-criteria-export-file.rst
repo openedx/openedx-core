@@ -36,11 +36,10 @@ Decision
 2. **Core writes the text; the platform writes the file.**
    ``export_competency_criteria_for_course(course_key, object_ids)`` in ``openedx_learning.api`` returns the file's
    text, or ``None`` when nothing is left to record. openedx-platform writes it as ``competency_criteria.json``
-   (``COMPETENCY_CRITERIA_FILE_NAME``) beside ``tags.csv``, and writes nothing on ``None``, as no ``tags.csv`` is
-   written for a course without tags. The reason is that the course exporter
-   (``xmodule/modulestore/xml_exporter.py``) and its archive live in openedx-platform, which openedx-core never
-   imports. Core is also meant to own reading the file: the platform moves the text between the archive and core and
-   never parses it. The parser's API is left to #696.
+   (``COMPETENCY_CRITERIA_FILE_NAME``) beside ``tags.csv``, only when it writes ``tags.csv``, and writes nothing on
+   ``None``. The reason is that the course exporter (``xmodule/modulestore/xml_exporter.py``) and its archive live in
+   openedx-platform, which openedx-core never imports. Core is also meant to own reading the file: the platform moves
+   the text between the archive and core and never parses it. The parser's API is left to #696.
 
 3. **Identifiers that mean the same on another instance.** A competency is identified by the taxonomy's
    ``export_id`` and the tag's ``external_id``. When ``external_id`` is blank, the tag's id is used, because the
