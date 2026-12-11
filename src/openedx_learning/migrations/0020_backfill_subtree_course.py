@@ -49,7 +49,7 @@ def backfill_subtree_courses(apps, schema_editor):
 class Migration(migrations.Migration):
 
     dependencies = [
-        ("openedx_learning", "0018_criteria_group_subtree_course"),
+        ("openedx_learning", "0019_criteria_group_subtree_course"),
     ]
 
     operations = [

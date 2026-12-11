@@ -1,6 +1,6 @@
 """
 Tests for the 0017_criteria_group_scope_code migration's duplicate-root check and backfill,
-and the 0019_backfill_subtree_course backfill.
+and the 0020_backfill_subtree_course backfill.
 
 Uses the `migrator` pytest fixture from django_test_migrations to run the actual
 migration against historical (frozen) model states, the same way it will run against
@@ -20,10 +20,10 @@ DuplicateRootCriteriaGroupsError = importlib.import_module(
     "openedx_learning.migrations.0017_criteria_group_scope_code"
 ).DuplicateRootCriteriaGroupsError
 
-SUBTREE_COURSE_MIGRATE_FROM = ("openedx_learning", "0018_criteria_group_subtree_course")
-SUBTREE_COURSE_MIGRATE_TO = ("openedx_learning", "0019_backfill_subtree_course")
+SUBTREE_COURSE_MIGRATE_FROM = ("openedx_learning", "0019_criteria_group_subtree_course")
+SUBTREE_COURSE_MIGRATE_TO = ("openedx_learning", "0020_backfill_subtree_course")
 
-subtree_course_migration = importlib.import_module("openedx_learning.migrations.0019_backfill_subtree_course")
+subtree_course_migration = importlib.import_module("openedx_learning.migrations.0020_backfill_subtree_course")
 
 
 def _create_tag(apps, taxonomy, value):
@@ -125,7 +125,7 @@ def test_duplicate_roots_stop_the_migration_before_any_schema_change(migrator) -
 @pytest.mark.django_db
 def test_subtree_course_backfill_follows_the_derivation_rule(migrator, monkeypatch) -> None:
     """
-    Migrating 0018 to 0019 sets each group's subtree_course to its parent's subtree course, else its own course.
+    Migrating 0019 to 0020 sets each group's subtree_course to its parent's subtree course, else its own course.
     """
     # The batch size is patched down to 1 so the batching loop runs more than once per course.
     monkeypatch.setattr(subtree_course_migration, "BACKFILL_BATCH_SIZE", 1)
