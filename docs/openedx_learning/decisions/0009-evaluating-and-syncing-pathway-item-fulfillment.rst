@@ -151,9 +151,10 @@ it, taking the first row that matches:
 | is anything else, or does not exist                                  | Not Started |
 +----------------------------------------------------------------------+-------------+
 
-The dates only ever inform display, and the booleans win wherever the dates seem to disagree with them. The label
-is derived, where it could have been stored directly, because nothing happens at the moment a deadline passes:
-there is no event to react to.
+We derive "In Progress" vs. "Not Passed" from the dates. If we had stored "In Progress"
+directly, then we'd have to do something convoluted to ensure it transitioned into "Not Passed"
+after the fulfillment deadline. The dates are all auxillary; the only business-critical flag
+on the status is ``is_fulfilled``.
 
 A sub-type that needs to keep more detail can define a model extending ``PathwayItemStatusUpdate``. Core only ever
 reads the base row. If a plugin is uninstalled, its updates stay, still labelled with their
@@ -163,7 +164,7 @@ Syncing fulfillment
 ===================
 
 The Python API is small. One function, the evaluator, is supplied for each ``FulfillmentOption`` sub-type, and
-the rest is provided by core:
+the rest is provided by core. Roughly:
 
 .. code-block:: python
 
