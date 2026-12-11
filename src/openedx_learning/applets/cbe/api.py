@@ -1220,10 +1220,11 @@ def export_competency_criteria_for_course(course_key: CourseKey, object_ids: Ite
     without a deprecation cycle. The file's ``version`` becomes the stable contract once openedx-platform's course
     export change is merged to its ``master`` branch; until then, version 1 may still change.
 
-    Only criteria whose tagged object is in ``object_ids`` are written; archived groups and
-    criteria are left out, as are criteria whose tag association, tag, or taxonomy is archived, and
-    so is any group left with nothing under it. Each left-out criterion is logged at info level.
-    The file holds no database ids of groups or rules. This function does no permission check.
+    Only criteria whose tagged object is in ``object_ids`` are written. Left out are archived groups and criteria,
+    groups whose tag is not in a competency taxonomy, criteria whose tag association, tag, or taxonomy is archived,
+    and any group left with nothing under it. A criterion left out for its tag association, tag, taxonomy, or
+    object is logged at info level. The file holds no database ids of groups or rules. This function does no
+    permission check.
 
     :param course_key: the course run to export.
     :param object_ids: the ``ObjectTag.object_id`` strings of the objects in the export, as tagging stores them

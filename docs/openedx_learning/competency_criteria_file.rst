@@ -30,7 +30,7 @@ text. ``object_ids`` is any iterable of strings, read once: the ``ObjectTag.obje
 the export, as tagging stores them (``str(usage_key)`` for a block). Ids that are not usage keys, such as the
 course key, are ignored.
 The function returns ``None`` when the course run is unknown, or when nothing is left to record once the items
-listed under `Decisions`_ are left out. The caller then writes no file.
+listed in :ref:`openedx-learning-adr-0008` are left out. The caller then writes no file.
 
 The file is named ``competency_criteria.json`` (``COMPETENCY_CRITERIA_FILE_NAME``). openedx-platform's course export
 is meant to write it next to ``tags.csv`` in the archive.
@@ -123,41 +123,8 @@ The file's ``version`` becomes the stable contract once openedx-platform's cours
 Decisions
 ---------
 
-Identifiers
-   The file holds only references that an importer can resolve on another instance. A competency is identified the
-   way the taxonomy export identifies it: the taxonomy ``export_id`` plus the tag's ``external_id``. A block is
-   identified by ``block_type`` and ``block_id``, the way ``tags.csv`` identifies it. The file holds no database
-   ids of groups, criteria, or rule profiles. The one database id it can hold is a tag's id, written when the tag
-   has no ``external_id``, because the taxonomy export writes the same value in its place.
-
-What is left out
-   The export leaves out:
-
-   - archived groups and everything under them;
-   - archived criteria;
-   - criteria whose tag association (``ObjectTag``), tag, or taxonomy is archived, by the same rule as tagging's
-     ``ObjectTag.objects.unarchived()``;
-   - criteria whose block is not in ``object_ids``, or whose object id is not a usage key;
-   - any group or competency left with nothing under it.
-
-   Each left-out criterion is logged at info level, because the export page cannot show it to the author. The
-   taxonomy export leaves out archived tags and taxonomies, so an importer could not resolve a competency that
-   uses one. Leaving out criteria on an archived tag association is a product decision for this format: such an
-   association was removed from its block and is kept only because learner statuses depend on it.
-
-Rule profiles
-   ``"rule_profile"`` means the criterion uses a rule profile (in the MVP, the instance-wide default). The file
-   carries that profile's current values, not its identity, so an importer can compare them with the destination's
-   default (planned in `openedx-core#696 <https://github.com/openedx/openedx-core/issues/696>`__).
-
-Depth
-   The export writes groups at any depth below the course-level group. Authoring in the MVP creates only one tier
-   of groups below it. How an importer handles deeper groups is left to
-   `openedx-core#696 <https://github.com/openedx/openedx-core/issues/696>`__, which is still open.
-
-Core returns text
-   The function returns the file text, and the caller writes it into the archive. The course export and its
-   archive live in openedx-platform, which openedx-core never imports.
+The decisions behind this format and the alternatives considered are recorded in
+:ref:`openedx-learning-adr-0008`.
 
 Example
 -------
