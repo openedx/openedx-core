@@ -1,0 +1,19 @@
+digraph pathway_status_nutshell {
+    rankdir=LR;
+    fontname="Helvetica";
+    nodesep=0.3;
+    node [shape=box, style="rounded,filled", fillcolor=white, fontname="Helvetica", fontsize=11];
+    edge [fontname="Helvetica", fontsize=10];
+
+    subgraph cluster_nutshell {
+        label=<<B>Fulfilling a Pathway is recorded once, and kept.</B> Item statuses keep moving underneath it.>;
+        labeljust=l; fontsize=11; style="rounded,filled"; color="#8fbf8f"; fillcolor="#f2faf2";
+        items [label="every Item is fulfilled\n✅ ✅ ✅"];
+        recorded [label="🏁 Pathway fulfilled", fillcolor="#d9f2d9"];
+        later [label="later, a grade falls\nor an Item is added\n✅ 🔴 ✅ ➕"];
+        kept [label="🏁 still fulfilled,\nunless staff revoke it", fillcolor="#d9f2d9"];
+        items -> recorded [label="recorded\nonce"];
+        recorded -> later [style=dotted, arrowhead=open];
+        later -> kept;
+    }
+}
