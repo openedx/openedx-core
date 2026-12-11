@@ -1,7 +1,7 @@
 """
 Models that are only for use in tests.
 
-These models are specifically for testing the `containers` API.
+These models are specifically for testing the `containers` API, and the generic Pathways API.
 """
 
 from typing import override
@@ -16,6 +16,7 @@ from openedx_content.models_api import (
     PublishableEntityMixin,
     PublishableEntityVersionMixin,
 )
+from openedx_learning.models_api import FulfillmentOption
 
 
 class TestEntity(PublishableEntityMixin):
@@ -99,3 +100,36 @@ class ContainerContainerVersion(ContainerVersion):
         parent_link=True,
         primary_key=True,
     )
+
+
+@FulfillmentOption.register_subclass
+class TestFulfillmentOption(FulfillmentOption):
+    """
+    A fulfillment option met by something identified only by a label. Think of it like a course run, but for testing
+    the generic Pathways API without the ``pathway_course_runs`` applet.
+    """
+
+    __test__ = False
+
+    type_code = "test_label"
+
+    # Test that the parent link can be named anything.
+    base_option = models.OneToOneField(
+        FulfillmentOption,
+        on_delete=models.CASCADE,
+        parent_link=True,
+        primary_key=True,
+        related_name="test_label_option",
+    )
+    label = models.CharField(max_length=100)
+
+    @override
+    @classmethod
+    def validate_options(cls, options: list["TestFulfillmentOption"]) -> None:
+        """Reject a label listed twice."""
+        labels = [option.label for option in options]
+        if len(labels) != len(set(labels)):
+            raise ValidationError("A label can only be listed once.")
+
+    def __str__(self) -> str:
+        return self.label
