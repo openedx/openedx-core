@@ -1,7 +1,7 @@
 .. _openedx-learning-adr-0009:
 
-9. Evaluating and Syncing Pathway Fulfillment
-#############################################
+9. Evaluating and Syncing Pathway Item Fulfillment
+##################################################
 
 .. Run `dot -Tsvg images/pathway-fulfillment-nutshell.dot > images/pathway-fulfillment-nutshell.svg` to regenerate
    the diagram after making changes to `images/pathway-fulfillment-nutshell.dot`.
@@ -50,14 +50,11 @@ the block to recompute and report again.
 
 **Requirements.**
 
-* A learner fulfills a Pathway when every Item listed in it is fulfilled.
 * Work done before enrolling in the Pathway counts.
 * Published changes to a Pathway or its Items reach learners who are already enrolled.
 * If a learner stops passing a course, the Items it fulfilled return to unfulfilled.
 * If an author removes a fulfillment option from an Item, learners who had already fulfilled the Item through that
   option keep it, until they stop meeting the removed option. Learners who had not yet met it can no longer use it.
-* Fulfilling a Pathway is permanent. Once recorded, it is not undone by later changes to grades or to the Pathway,
-  such as an Item being added. Only deliberate staff intervention undoes it.
 * Learners see more than fulfilled or not. For a course in a Pathway, the learner dashboard shows one of Not Started,
   In Progress, Passed and Not Passed.
 * Staff can waive an Item for a learner, with a recorded reason. This is not something authors configure per Item.
@@ -76,9 +73,9 @@ Reading it will never involve working anything out.
 
 When something happens that might change whether a learner meets a fulfillment option, we ask the option whether
 they meet it now. If the answer has changed, we append it to a history, and bring the learner's **status** for that
-Item up to date. The outline, the dashboard and Pathway fulfillment then read statuses and nothing else. This is the
-shape of grading in the platform: sources report in, the result is stored, and everything downstream trusts what is
-stored.
+Item up to date. The outline, the dashboard and the check for whether a whole Pathway is fulfilled then read
+statuses and nothing else. This is the shape of grading in the platform: sources report in, the result is stored,
+and everything downstream trusts what is stored.
 
 .. Run `dot -Tsvg images/pathway-fulfillment-flow.dot > images/pathway-fulfillment-flow.svg` to regenerate the
    diagram after making changes to `images/pathway-fulfillment-flow.dot`.
@@ -95,7 +92,7 @@ situation that could change fulfillment asks it the same question.
 What is stored
 ==============
 
-Four models, all in ``openedx_learning``: a pair for Items, and a matching pair for Pathways.
+Two models, both in ``openedx_learning``.
 
 ``PathwayItemStatusUpdate`` is an append-only history. Each row states where one learner stands with one Item
 through one source, such as a course run, at the moment the row was written: whether that source fulfills the Item,
@@ -105,8 +102,8 @@ and their reason. Rows are never changed or deleted. This history is the record 
 
 ``PathwayItemStatus`` is the current answer, with one row per learner and Item. It is worked out again from the
 history each time an update is added. It holds two booleans, ``is_fulfilled`` and ``is_started``, and a link to the
-update that decided them. Pathway fulfillment reads ``is_fulfilled`` and nothing else. A learner with no status for
-an Item has not started it.
+update that decided them. Whether a Pathway is fulfilled depends on ``is_fulfilled`` and nothing else. A learner
+with no status for an Item has not started it.
 
 .. Run `dot -Tsvg images/pathway-fulfillment-models.dot > images/pathway-fulfillment-models.svg` to regenerate the
    diagram after making changes to `images/pathway-fulfillment-models.dot`.
@@ -154,17 +151,8 @@ A sub-type that needs to keep more detail can define a model extending ``Pathway
 reads the base row. If a plugin is uninstalled, its updates stay, still labelled with their
 ``fulfillment_type_code`` and still counting. They simply cannot be re-checked until the plugin returns.
 
-The same pair exists one level up. ``PathwayStatus`` holds whether a learner has fulfilled a Pathway, with one row
-per learner and Pathway, and ``PathwayStatusUpdate`` is its append-only history. The two pairs are alike in shape
-and not in behaviour. An Item's status follows its sources, and can lapse. A Pathway's status is recorded once,
-when the learner first fulfills every listed Item, along with the Pathway version in force. From then on only staff
-change it. It is not a label shown to learners. A Pathway as a whole shows none.
-
-Earlier ADRs call this Pathway completion. This one says fulfillment throughout, because in the platform
-"completion" already means something else: how much of a course's content a learner has interacted with.
-
-Syncing Item and Pathway fulfillment
-====================================
+Syncing fulfillment
+===================
 
 The Python API is small. One function, the evaluator, is supplied for each ``FulfillmentOption`` sub-type, and
 the rest is provided by core:
@@ -184,10 +172,6 @@ the rest is provided by core:
     def register_fulfillment_evaluator(type_code: str) -> Callable[[FulfillmentEvaluator], FulfillmentEvaluator]: ...
 
     def sync_item_fulfillments(options: Iterable[FulfillmentOption], users: Iterable[User]) -> None: ...
-
-    def evaluate_pathway_fulfillment(pathway: Pathway, user: User) -> bool: ...
-
-    def sync_pathway_fulfillment(pathway: Pathway, user: User) -> None: ...
 
 The names follow one rule. To **evaluate** is to work out an answer and write nothing. To **sync** is to evaluate
 and then store the result.
@@ -239,26 +223,8 @@ removed option is only kept in sync for learners who still fulfill the Item thro
 credit earned through an option that should never have been offered: remove the option, then withdraw it from the
 learners who used it.
 
-**Evaluating a Pathway.** ``evaluate_pathway_fulfillment`` is a query over stored Item statuses. It answers
-whether the learner would qualify right now. It is true when the Pathway has a published version that lists at
-least one Item, and the learner's status for every listed Item is fulfilled. It knows nothing about
-``FulfillmentOption`` sub-types and runs no plugin code, so it is safe to call anywhere.
-
-**Syncing a Pathway.** ``sync_pathway_fulfillment`` records that answer, but only ever a yes, and only once. If
-the learner is enrolled, has no ``PathwayStatus`` for the Pathway, and ``evaluate_pathway_fulfillment`` is true, it
-adds an update that sets the status to fulfilled, and emits an event. Whatever follows from fulfilling a Pathway,
-such as issuing a credential, responds to that event. It is called whenever a learner may have newly qualified:
-after one of their Item statuses changes, and for every enrolled learner after a Pathway version is published.
-
-After that, nothing automatic changes a Pathway status. If an Item stops being fulfilled, a waiver is withdrawn,
-or an Item is added to the Pathway, the learner has still fulfilled it. So the stored status and
-``evaluate_pathway_fulfillment`` can disagree, and a learner who has fulfilled a Pathway may show an unfulfilled
-Item in it.
-
-**Revoking a Pathway by hand.** Staff can revoke a learner's fulfillment of a Pathway, and reinstate it, by adding
-an update with their reason. Each emits an event. Sync only acts where a learner has no Pathway status, so a
-learner whose fulfillment was revoked is not fulfilled again automatically, even if they still meet every
-requirement.
+**Fulfilling a whole Pathway.** What it takes to fulfill a Pathway, and what happens once a learner has, is the
+subject of a separate ADR. It builds on Item statuses and their events, and adds no plugin code.
 
 Waivers
 =======
