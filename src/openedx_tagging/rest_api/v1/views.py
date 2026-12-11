@@ -270,9 +270,11 @@ class TaxonomyView(TaggingExceptionHandlerMixin, ModelViewSet):
         if taxonomy.archived:
             raise ValidationError(ARCHIVED_TAXONOMY_MESSAGE)
         with transaction.atomic():
-            # The save below writes every column of a taxonomy that was read earlier, `archived` included. This
-            # update changes nothing. It matches no row if the taxonomy was archived or deleted since it was read.
-            # Otherwise it holds the row until the save is committed, so a concurrent archive is applied after it.
+            # The save at the end of this block writes every column of a taxonomy that was read earlier, `archived`
+            # included, so it could undo an archive made since then. The update on the next line guards against that.
+            # It is a conditional update: it sets `archived` to the value it already has, so it changes no data, and
+            # it matches no row if the taxonomy was archived or deleted since it was read. Once it has run, an
+            # archive made by another request waits until the save is committed, and is applied after it.
             if not Taxonomy.objects.filter(pk=taxonomy.pk, archived=False).update(archived=False):
                 if not Taxonomy.objects.filter(pk=taxonomy.pk).exists():
                     raise Http404("Taxonomy not found")

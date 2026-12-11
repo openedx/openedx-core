@@ -1503,7 +1503,8 @@ class TestTaxonomyDeleteTags(TestTagTaxonomyMixin, TestCase):
         ("free_text_taxonomy", ["anything"], "free text taxonomies"),
         ("read_only_taxonomy", ["System Tag 1"], "read-only taxonomies"),
         ("taxonomy", ["DPANN", "No Such Tag"], "Invalid tag id provided"),
-        ("taxonomy", ["DPANN", "System Tag 1"], "Invalid tag id provided"),  # A tag of another taxonomy
+        # "System Tag 1" is a tag of another taxonomy
+        ("taxonomy", ["DPANN", "System Tag 1"], "Invalid tag id provided"),
         ("taxonomy", ["Bacteria"], "contain children"),
     )
     @ddt.unpack
@@ -1553,15 +1554,14 @@ class TestTaxonomyDeleteTags(TestTagTaxonomyMixin, TestCase):
 
         assert not taxonomy.tag_set.exists()
 
-    # The tests below fake a write by another request that arrives in the middle of the call under test.
-
     def test_lock_set_after_the_read_archives_on_the_next_attempt(self) -> None:
         api.tag_object("obj", self.taxonomy, ["DPANN"])
         object_tag = ObjectTag.objects.get(object_id="obj")
         dpann = get_tag("DPANN")
 
-        # Attempt 1 reads no lock and deletes "DPANN". That clears the tag of the association locked meanwhile, so
-        # the attempt is rolled back. Attempt 2 reads the lock and archives "DPANN".
+        # Attempt 1 finds no deletion-locked association and deletes "DPANN". That clears the tag of the association
+        # that was deletion-locked meanwhile, so the attempt is rolled back. Attempt 2 finds the deletion-locked
+        # association and archives "DPANN".
         with concurrent_write(Tag, lambda: ObjectTag.objects.filter(pk=object_tag.pk).update(deletion_locked=True)):
             self.taxonomy.delete_tags(["DPANN"])
 
@@ -1781,13 +1781,16 @@ class TestTaxonomyDeleteTags(TestTagTaxonomyMixin, TestCase):
         assert dpann.external_id != ""
 
     @ddt.data(ProtectedError, RestrictedError)
-    def test_protected_or_restricted_tag_is_not_retried(
+    def test_protected_or_restricted_tag_is_raised_as_it_is_after_every_attempt(
         self, error: type[ProtectedError] | type[RestrictedError],
     ) -> None:
+        """
+        A tag that stays protected or restricted is tried like any other refusal, since the row in the way may have
+        been written by a request that also deletion-locked the tag's association.
+        """
         with patch.object(QuerySet, "delete", side_effect=error("refused", set())) as delete:
             with pytest.raises(error):
                 self.taxonomy.delete_tags(["DPANN"])
 
-        # The call count is the only thing that tells a single attempt from three, since each one fails the same way.
-        delete.assert_called_once()
+        assert delete.call_count == 3
         self._assert_tags_still_exist("DPANN")

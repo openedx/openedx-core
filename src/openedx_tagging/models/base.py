@@ -11,7 +11,7 @@ from typing import ClassVar, Self, TypeVar, cast
 
 from django.core.exceptions import ObjectDoesNotExist, ValidationError
 from django.db import DatabaseError, IntegrityError, models, transaction
-from django.db.models import F, ProtectedError, Q, RestrictedError, Value
+from django.db.models import F, Q, Value
 from django.db.models.functions import Concat, Length, Replace, Substr
 from django.utils.functional import cached_property
 from django.utils.translation import gettext_lazy as _
@@ -434,19 +434,17 @@ def _retry_delete_on_concurrent_write(attempt: Callable[[], _T]) -> _T:
     not retried, and the database rolls back the caller's whole transaction.
 
     :raises ConcurrentDeleteError: If the last of the attempts fails one of its own checks.
-    :raises IntegrityError: If the database refuses the last attempt. It is raised as it is, since a refusal
-        that survives every attempt may not be a concurrent write at all.
-    :raises ProtectedError: Straight away, since another attempt would raise it again.
-    :raises RestrictedError: Straight away, since another attempt would raise it again.
+    :raises IntegrityError: If the last attempt is refused, by the database or by a ``PROTECT`` or ``RESTRICT``
+        foreign key (``ProtectedError`` and ``RestrictedError`` are both an ``IntegrityError``). It is raised as it
+        is, since a refusal that survives every attempt may not be a concurrent write at all.
     """
     for attempt_number in range(1, _MAX_DELETE_ATTEMPTS + 1):
         is_last_attempt = attempt_number == _MAX_DELETE_ATTEMPTS
         try:
             with transaction.atomic():
                 return attempt()
-        except (ProtectedError, RestrictedError):
-            raise
         except IntegrityError:
+            # ``ProtectedError`` and ``RestrictedError`` are both an ``IntegrityError``, so this covers them too.
             if is_last_attempt:
                 raise
         except _ConcurrentWrite as exc:

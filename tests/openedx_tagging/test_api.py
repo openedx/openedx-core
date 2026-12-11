@@ -1567,8 +1567,6 @@ class TestDeletionLock(TestTagTaxonomyMixin, TestCase):
                 tagging_api.lock_object_tags_for_deletion([vanishing.pk, surviving.pk])
         assert not self._is_locked(surviving)
 
-    # The two tests below fake a write by another request that arrives in the middle of the call under test.
-
     @ddt.data(
         ("taxonomy", "Mammalia", Tag),
         ("free_text_taxonomy", "anything", Taxonomy),
@@ -2134,8 +2132,6 @@ class TestDeleteTaxonomy(TestTagTaxonomyMixin, TestCase):
             tagging_api.delete_taxonomy(self.taxonomy)
 
         assert not Taxonomy.objects.filter(pk=self.taxonomy.pk).exists()
-
-    # The two tests below fake a write by another request that arrives in the middle of the call under test.
 
     def test_association_added_and_locked_during_the_delete_archives_the_taxonomy(self) -> None:
         """
