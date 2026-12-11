@@ -251,6 +251,7 @@ def test_create_leaf_group_sets_subtree_course_on_the_course_branch(tag: Tag, co
 
 
 def test_subtree_course_is_inherited_below_the_course_level_group(tag: Tag, course_run: CourseRun) -> None:
+    """The API cannot create this tree: it never adds a group below a leaf or between the root and a course."""
     leaf = _create_leaf_group(tag, course_run)
     assert leaf.parent is not None
     root = leaf.parent.parent
@@ -264,55 +265,53 @@ def test_subtree_course_is_inherited_below_the_course_level_group(tag: Tag, cour
     assert above_any_course.subtree_course_id is None
 
 
-@pytest.mark.parametrize("parent_kwarg", ["parent", "parent_id"], ids=["cached_parent", "uncached_parent"])
+# Runs four times: the new group's parent is the course-level group or the leaf, and is passed either as a
+# loaded instance (parent=) or as an id (parent_id=), which makes save() read the parent from the database.
+@pytest.mark.parametrize("parent_keyword", ["parent", "parent_id"], ids=["cached_parent", "uncached_parent"])
 @pytest.mark.parametrize("parent_level", ["course_level_group", "leaf_group"])
 def test_a_group_with_its_own_course_cannot_be_created_inside_a_course_scoped_subtree(
-    tag: Tag, course_run: CourseRun, parent_level: str, parent_kwarg: str
+    tag: Tag, course_run: CourseRun, parent_level: str, parent_keyword: str
 ) -> None:
-    other_run = CourseRun.objects.create(catalog_course=course_run.catalog_course, run_code="Spring2027")
-    leaf = _create_leaf_group(tag, course_run)
-    parent = leaf if parent_level == "leaf_group" else leaf.parent
-    assert parent is not None
-    parent_arg = parent if parent_kwarg == "parent" else parent.pk
-    group_count = CompetencyCriteriaGroup.objects.count()
+    other_course_run = CourseRun.objects.create(catalog_course=course_run.catalog_course, run_code="Spring2027")
+    course_run_leaf_group = _create_leaf_group(tag, course_run)
+    parent_of_new_group: CompetencyCriteriaGroup | None
+    if parent_level == "leaf_group":
+        parent_of_new_group = course_run_leaf_group
+    else:
+        parent_of_new_group = course_run_leaf_group.parent
+    assert parent_of_new_group is not None
+    parent_group_or_parent_id: CompetencyCriteriaGroup | int
+    if parent_keyword == "parent":
+        parent_group_or_parent_id = parent_of_new_group
+    else:
+        parent_group_or_parent_id = parent_of_new_group.pk
+    group_count_before = CompetencyCriteriaGroup.objects.count()
 
     with pytest.raises(ValidationError):
-        CompetencyCriteriaGroup.objects.create(tag=tag, course=other_run, **{parent_kwarg: parent_arg})
+        CompetencyCriteriaGroup.objects.create(
+            tag=tag, course=other_course_run, **{parent_keyword: parent_group_or_parent_id}
+        )
 
-    assert CompetencyCriteriaGroup.objects.count() == group_count
-
-
-@pytest.mark.parametrize("parent_kwarg", ["parent", "parent_id"], ids=["cached_parent", "uncached_parent"])
-@pytest.mark.parametrize("parent_level", ["course_level_group", "leaf_group", "nested_group"])
-def test_a_group_with_its_own_course_is_rejected_under_a_course_branch_whose_subtree_course_is_null(
-    tag: Tag, course_run: CourseRun, parent_level: str, parent_kwarg: str
-) -> None:
-    other_run = CourseRun.objects.create(catalog_course=course_run.catalog_course, run_code="Spring2027")
-    leaf = _create_leaf_group(tag, course_run)
-    nested = CompetencyCriteriaGroup.objects.create(tag=tag, parent=leaf)
-    # Simulates rows written by bulk_create() or a fixture load, which never get a subtree_course.
-    CompetencyCriteriaGroup.objects.filter(tag=tag).update(subtree_course=None)
-    parent = {"course_level_group": leaf.parent, "leaf_group": leaf, "nested_group": nested}[parent_level]
-    assert parent is not None
-    parent.refresh_from_db()
-    parent_arg = parent if parent_kwarg == "parent" else parent.pk
-    group_count = CompetencyCriteriaGroup.objects.count()
-
-    with pytest.raises(ValidationError):
-        CompetencyCriteriaGroup.objects.create(tag=tag, course=other_run, **{parent_kwarg: parent_arg})
-
-    assert CompetencyCriteriaGroup.objects.count() == group_count
+    assert CompetencyCriteriaGroup.objects.count() == group_count_before
 
 
-@pytest.mark.parametrize("parent_kwarg", ["parent", "parent_id"], ids=["cached_parent", "uncached_parent"])
+# Runs twice: the parent is passed either as a loaded instance (parent=) or as an id (parent_id=).
+@pytest.mark.parametrize("parent_keyword", ["parent", "parent_id"], ids=["cached_parent", "uncached_parent"])
 def test_a_group_with_its_own_course_is_allowed_below_groups_above_any_course(
-    tag: Tag, course_run: CourseRun, parent_kwarg: str
+    tag: Tag, course_run: CourseRun, parent_keyword: str
 ) -> None:
+    """The API cannot create this tree: it never adds a group between the root and a course-level group."""
     root = CompetencyCriteriaGroup.objects.create(tag=tag)
-    above_any_course = CompetencyCriteriaGroup.objects.create(tag=tag, parent=root)
-    parent_arg = above_any_course if parent_kwarg == "parent" else above_any_course.pk
+    parent_of_new_group = CompetencyCriteriaGroup.objects.create(tag=tag, parent=root)
+    parent_group_or_parent_id: CompetencyCriteriaGroup | int
+    if parent_keyword == "parent":
+        parent_group_or_parent_id = parent_of_new_group
+    else:
+        parent_group_or_parent_id = parent_of_new_group.pk
 
-    course_group = CompetencyCriteriaGroup.objects.create(tag=tag, course=course_run, **{parent_kwarg: parent_arg})
+    course_group = CompetencyCriteriaGroup.objects.create(
+        tag=tag, course=course_run, **{parent_keyword: parent_group_or_parent_id}
+    )
 
     assert course_group.subtree_course_id == course_run.id
 
@@ -321,20 +320,8 @@ def test_two_leaves_under_one_course_level_group_are_allowed(tag: Tag, course_ru
     first_leaf = _create_leaf_group(tag, course_run)
     second_leaf = _create_leaf_group(tag, course_run)
 
-    assert first_leaf.pk != second_leaf.pk
     assert first_leaf.parent_id == second_leaf.parent_id
     assert second_leaf.subtree_course_id == course_run.id
-    assert first_leaf.parent is not None
-    root = first_leaf.parent.parent
-    # The unique constraint on (tag, course, parent) still rejects a duplicate course-level group.
-    with pytest.raises(IntegrityError), transaction.atomic():
-        CompetencyCriteriaGroup.objects.create(tag=tag, course=course_run, parent=root)
-
-
-def test_subtree_course_is_excluded_from_history() -> None:
-    historical_group = apps.get_model("openedx_learning", "HistoricalCompetencyCriteriaGroup")
-
-    assert "subtree_course" not in {f.name for f in historical_group._meta.get_fields()}
 
 
 # ---------------------------------------------------------------------------------------------

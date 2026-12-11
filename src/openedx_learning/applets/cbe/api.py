@@ -241,15 +241,12 @@ def _find_active_groups(
     and includes every group below it. ``group_id_to_branch_course_key_map`` maps the id of each
     active group to the key of the course run whose branch it is in, or to None for the root.
 
-    ``groups`` must hold every group of one competency, archived ones included, with ``course``
-    loaded; any order works, and ``active_groups`` follows it. A scoped read passes only the groups
-    above any course and the requested branches, which still connect to the root.
+    ``groups`` must hold every group on the path from the root to each group passed in, archived
+    ones included, with ``course`` loaded; any order works, and ``active_groups`` follows it.
     """
     # Walk down from the roots instead of relying on row order. A group's parent is fixed once
     # saved, but a QuerySet.update() can still give a group a parent with a larger id, and
-    # ordering by parent_id would then visit that child before its parent. The branch must come from
-    # course, not subtree_course: a group whose subtree_course is NULL still places correctly by its
-    # branch, and placing it by subtree_course would put it in every scope.
+    # ordering by parent_id would then visit that child before its parent.
     children_by_parent_id: dict[int | None, list[CompetencyCriteriaGroup]] = {}
     for group in groups:
         children_by_parent_id.setdefault(group.parent_id, []).append(group)
@@ -391,11 +388,8 @@ def get_competency_criteria_tree(tag: Tag, course_keys: list[CourseKey] | None =
     For the tree above, ``course_keys=[Z, X]`` returns the root, Z's branch, and X's branch, with
     ``archived_course_keys=[]``. ``course_keys=[Y]`` returns only the root, with
     ``archived_course_keys=[Y]``.
-
-    A group re-parented behind ``save()`` keeps its old ``subtree_course``, so a scoped read may omit it.
     """
-    run_ids_by_key = get_course_run_ids(course_keys) if course_keys else {}
-    scoped_run_ids = None if course_keys is None else set(run_ids_by_key.values())
+    scoped_run_ids = None if course_keys is None else set(get_course_run_ids(course_keys).values())
     # Archived rows are fetched too: they are skipped for the tree but still read to find the
     # course runs whose course-level group is archived.
     groups = list(_tree_groups_queryset(tag, scoped_run_ids))
@@ -426,11 +420,11 @@ def get_competency_criteria_tree(tag: Tag, course_keys: list[CourseKey] | None =
         # Thin (id, parent_id) rows keep it cheap. A single aggregate count over live criteria whose group is
         # live is not used because it assumes no live group sits under an archived one, and the reachability
         # rule documented above does not.
-        reachable_group_ids = _reachable_group_ids(
+        active_tree_group_ids = _get_ids_of_groups_in_active_tree(
             CompetencyCriteriaGroup.objects.filter(tag=tag, archived=False).values_list("id", "parent_id")
         )
         total_criteria_count = CompetencyCriterion.objects.filter(
-            group_id__in=reachable_group_ids, archived=False,
+            group_id__in=active_tree_group_ids, archived=False,
         ).count()
 
     return CompetencyCriteriaTree(
@@ -444,14 +438,10 @@ def get_competency_criteria_tree(tag: Tag, course_keys: list[CourseKey] | None =
 
 def _tree_groups_queryset(tag: Tag, scoped_run_ids: set[int] | None) -> QuerySet[CompetencyCriteriaGroup]:
     """
-    Return the groups of ``tag``, archived ones included, in tree-read order, with ``course`` loaded.
+    Return the groups of ``tag``, archived ones included, with ``course`` loaded, roots first, siblings in ordering.
 
-    ``scoped_run_ids=None`` returns every group. A set returns only the groups above any course
-    (``subtree_course`` is null) and the groups whose branch belongs to one of those course runs, so a
-    scoped read loads full rows only for those groups. A course-level group's ``subtree_course`` is its
-    own course, so an archived course-level group of a requested course run is still returned.
-    ``total_criteria_count`` still needs reachability over the whole tree, so the caller reads thin
-    ``(id, parent_id)`` rows of every non-archived group separately.
+    ``scoped_run_ids=None`` returns every group. A set returns only the groups whose ``subtree_course`` is null or one
+    of those course runs.
     """
     groups = CompetencyCriteriaGroup.objects.filter(tag=tag)
     if scoped_run_ids is not None:
@@ -459,23 +449,26 @@ def _tree_groups_queryset(tag: Tag, scoped_run_ids: set[int] | None) -> QuerySet
     return groups.select_related("course").order_by(F("parent_id").asc(nulls_first=True), "ordering", "id")
 
 
-def _reachable_group_ids(rows: Iterable[tuple[int, int | None]]) -> set[int]:
+def _get_ids_of_groups_in_active_tree(
+    non_archived_group_id_and_parent_id_pairs: Iterable[tuple[int, int | None]],
+) -> set[int]:
     """
-    Return the ids reachable from the roots, given ``(id, parent_id)`` rows of non-archived groups.
+    Return the ids of the groups in the active tree, given ``(id, parent_id)`` pairs of non-archived groups.
 
-    A group whose parent is missing from ``rows`` (for example an archived parent) is unreachable,
-    and so is everything below it.
+    A group whose parent is missing from the pairs (for example an archived parent) is not in the active tree,
+    and neither is anything below it.
     """
     child_ids_by_parent_id: dict[int | None, list[int]] = {}
-    for group_id, parent_id in rows:
+    for group_id, parent_id in non_archived_group_id_and_parent_id_pairs:
         child_ids_by_parent_id.setdefault(parent_id, []).append(group_id)
-    reachable: set[int] = set()
-    pending = list(child_ids_by_parent_id.get(None, []))
-    while pending:
-        group_id = pending.pop()
-        reachable.add(group_id)
-        pending.extend(child_ids_by_parent_id.get(group_id, []))
-    return reachable
+    active_tree_group_ids: set[int] = set()
+    # Start at the roots and step down to children, so a group is added only after its parent.
+    group_ids_to_visit = list(child_ids_by_parent_id.get(None, []))
+    while group_ids_to_visit:
+        group_id = group_ids_to_visit.pop()
+        active_tree_group_ids.add(group_id)
+        group_ids_to_visit.extend(child_ids_by_parent_id.get(group_id, []))
+    return active_tree_group_ids
 
 
 def _create_leaf_group(

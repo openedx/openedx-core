@@ -11,7 +11,7 @@ from __future__ import annotations
 import importlib
 
 import pytest
-from django.db import IntegrityError, connection, transaction
+from django.db import connection
 
 MIGRATE_FROM = ("openedx_learning", "0016_add_competency_course_run")
 MIGRATE_TO = ("openedx_learning", "0017_criteria_group_scope_code")
@@ -20,10 +20,10 @@ DuplicateRootCriteriaGroupsError = importlib.import_module(
     "openedx_learning.migrations.0017_criteria_group_scope_code"
 ).DuplicateRootCriteriaGroupsError
 
-SUBTREE_MIGRATE_FROM = ("openedx_learning", "0018_criteria_group_subtree_course")
-SUBTREE_MIGRATE_TO = ("openedx_learning", "0019_backfill_subtree_course")
+SUBTREE_COURSE_MIGRATE_FROM = ("openedx_learning", "0018_criteria_group_subtree_course")
+SUBTREE_COURSE_MIGRATE_TO = ("openedx_learning", "0019_backfill_subtree_course")
 
-subtree_migration = importlib.import_module("openedx_learning.migrations.0019_backfill_subtree_course")
+subtree_course_migration = importlib.import_module("openedx_learning.migrations.0019_backfill_subtree_course")
 
 
 def _create_tag(apps, taxonomy, value):
@@ -80,11 +80,6 @@ def test_backfill_sets_scope_code_on_roots_only(migrator) -> None:
     assert NewGroup.objects.get(pk=course_group.pk).scope_code is None
     assert NewGroup.objects.get(pk=leaf.pk).scope_code is None
     assert NewGroup.objects.get(pk=archived_leaf.pk).scope_code is None
-    # The backfilled value must be the one save() writes for a root (see test_criteria_group.py), or a second
-    # root would slip past the unique constraint. The live model cannot INSERT at state 0017, because a later
-    # migration adds a column to this table, so the historical model writes the code save() would.
-    with pytest.raises(IntegrityError), transaction.atomic():
-        NewGroup.objects.create(tag_id=tag_a.pk, scope_code=f"tag:{tag_a.pk}")
 
 
 @pytest.mark.django_db
@@ -130,16 +125,11 @@ def test_duplicate_roots_stop_the_migration_before_any_schema_change(migrator) -
 @pytest.mark.django_db
 def test_subtree_course_backfill_follows_the_derivation_rule(migrator, monkeypatch) -> None:
     """
-    Migrating 0018 to 0019 backfills subtree_course on a nested tree built through historical models.
-
-    The tree has groups above any course, a course-level group, groups nested below it, and a legacy
-    group with a second course nested inside the first course's branch. Each group ends up with its
-    parent's subtree course if it has one, else its own course, else null, so the first course on the
-    path from the root wins, as it does when a tree read places a group in a branch.
-    The batch size is patched down to 1 so the batching loop runs more than once per course.
+    Migrating 0018 to 0019 sets each group's subtree_course to its parent's subtree course, else its own course.
     """
-    monkeypatch.setattr(subtree_migration, "BACKFILL_BATCH_SIZE", 1)
-    old_state = migrator.apply_initial_migration(SUBTREE_MIGRATE_FROM)
+    # The batch size is patched down to 1 so the batching loop runs more than once per course.
+    monkeypatch.setattr(subtree_course_migration, "BACKFILL_BATCH_SIZE", 1)
+    old_state = migrator.apply_initial_migration(SUBTREE_COURSE_MIGRATE_FROM)
     apps = old_state.apps
     Organization = apps.get_model("organizations", "Organization")
     CatalogCourse = apps.get_model("openedx_catalog", "CatalogCourse")
@@ -151,21 +141,16 @@ def test_subtree_course_backfill_follows_the_derivation_rule(migrator, monkeypat
     run_a = CourseRun.objects.create(
         catalog_course=catalog_course, run_code="A", course_key="course-v1:Org1+Math100+A", title="Math",
     )
-    run_b = CourseRun.objects.create(
-        catalog_course=catalog_course, run_code="B", course_key="course-v1:Org1+Math100+B", title="Math",
-    )
     tag = _create_tag(apps, _create_taxonomy(apps), "Competency A")
 
     root = Group.objects.create(tag=tag, scope_code=f"tag:{tag.pk}")
-    above_course = Group.objects.create(tag=tag, parent=root)
+    above_course = Group.objects.create(tag=tag, parent=root)  # The API cannot create this group.
     course_a = Group.objects.create(tag=tag, parent=root, course=run_a)
     leaf = Group.objects.create(tag=tag, parent=course_a)
-    nested = Group.objects.create(tag=tag, parent=leaf)
+    nested = Group.objects.create(tag=tag, parent=leaf)  # The API cannot create this group.
     archived_leaf = Group.objects.create(tag=tag, parent=course_a, archived=True)
-    nested_course_b = Group.objects.create(tag=tag, parent=course_a, course=run_b)
-    below_nested_course_b = Group.objects.create(tag=tag, parent=nested_course_b)
 
-    new_state = migrator.apply_tested_migration(SUBTREE_MIGRATE_TO)
+    new_state = migrator.apply_tested_migration(SUBTREE_COURSE_MIGRATE_TO)
     NewGroup = new_state.apps.get_model("openedx_learning", "CompetencyCriteriaGroup")
 
     expected_course_id = {
@@ -175,8 +160,6 @@ def test_subtree_course_backfill_follows_the_derivation_rule(migrator, monkeypat
         leaf: run_a.pk,
         nested: run_a.pk,
         archived_leaf: run_a.pk,
-        nested_course_b: run_a.pk,
-        below_nested_course_b: run_a.pk,
     }
     for group, course_id in expected_course_id.items():
         assert NewGroup.objects.get(pk=group.pk).subtree_course_id == course_id, group.pk

@@ -121,11 +121,9 @@ class CompetencyCriteriaGroup(models.Model):
         ),
     )
 
-    # Derived in save() when the group is created, so a write that skips save() (QuerySet.update(), raw SQL)
-    # can leave a stale value, and a scoped read may then omit the group. A never-set (NULL) value, from
-    # bulk_create() or a fixture load, only costs extra loaded rows. SET_NULL because `course` and `parent`
-    # already decide what deleting a course run removes; a null value only makes a scoped read load the
-    # group and place it by its parent chain.
+    # Set in save() when the group is created.
+    # A write that skips save() can leave it wrong or empty.
+    # SET_NULL, so deleting a course run empties the field.
     subtree_course = models.ForeignKey(
         CourseRun,
         null=True,
@@ -210,33 +208,29 @@ class CompetencyCriteriaGroup(models.Model):
 
         The value is this group's own course, else its parent's subtree course, else None.
         """
-        ancestor: tuple[CourseRun.ID | None, CourseRun.ID | None, int | None] | None = None
-        if self.parent_id is not None:
-            if "parent" in self._state.fields_cache:
-                if self.parent is not None:
-                    ancestor = (self.parent.subtree_course_id, self.parent.course_id, self.parent.parent_id)
-            else:
-                ancestor = self._ancestor_row(self.parent_id)
-        parent_subtree_course_id = ancestor[0] if ancestor is not None else None
+        parent_row: tuple[CourseRun.ID | None, CourseRun.ID | None] | None = None
+        loaded_parent = self.parent if "parent" in self._state.fields_cache else None
+        if loaded_parent is not None:
+            parent_row = (loaded_parent.subtree_course_id, loaded_parent.course_id)
+        elif self.parent_id is not None:
+            parent_row = self._get_parent_row(self.parent_id)
+        parent_subtree_course_id = None
+        if parent_row is not None:
+            parent_subtree_course_id = parent_row[0] if parent_row[0] is not None else parent_row[1]
         if self.course_id is None:
             return parent_subtree_course_id
-        # A NULL subtree_course does not prove the parent is above every course, because bulk_create() and fixture
-        # loads never set it. Walk up and check each ancestor's own course before allowing a new one.
-        while ancestor is not None:
-            ancestor_subtree_course_id, ancestor_course_id, grandparent_id = ancestor
-            if ancestor_subtree_course_id is not None or ancestor_course_id is not None:
-                raise ValidationError(
-                    _("A CompetencyCriteriaGroup with its own course cannot be created inside a course-scoped subtree.")
-                )
-            ancestor = self._ancestor_row(grandparent_id) if grandparent_id is not None else None
+        if parent_subtree_course_id is not None:
+            raise ValidationError(
+                _("A CompetencyCriteriaGroup with its own course cannot be created inside a course-scoped subtree.")
+            )
         return self.course_id
 
     @staticmethod
-    def _ancestor_row(group_id: int) -> tuple[CourseRun.ID | None, CourseRun.ID | None, int | None] | None:
-        """Return ``(subtree_course_id, course_id, parent_id)`` for the group ``group_id``, or None if it is gone."""
+    def _get_parent_row(parent_id: int) -> tuple[CourseRun.ID | None, CourseRun.ID | None] | None:
+        """Return ``(subtree_course_id, course_id)`` for the group ``parent_id``, or None if it is gone."""
         return (
-            CompetencyCriteriaGroup.objects.filter(pk=group_id)
-            .values_list("subtree_course_id", "course_id", "parent_id")
+            CompetencyCriteriaGroup.objects.filter(pk=parent_id)
+            .values_list("subtree_course_id", "course_id")
             .first()
         )
 
