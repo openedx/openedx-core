@@ -599,8 +599,6 @@ def get_blocked_courses(tag: Tag, course_keys: Iterable[CourseKey] | None = None
     conflicts = get_courses_with_live_criteria(ancestor_and_descendant_ids, course_keys=course_keys)
     rows = []
     for course_run, conflicting_tag in conflicts.items():
-        # Typed optional, but save() always sets it.
-        assert course_run.course_key is not None, f"CourseRun {course_run.id} has no course_key"
         rows.append(BlockedCourse(
             course_key=course_run.course_key,
             conflicting_tag_id=conflicting_tag.id,
