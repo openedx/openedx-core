@@ -96,7 +96,7 @@ class CourseRun(models.Model):
         editable=False,
     )
     # django-stubs >= 6.1.3 ignores opaque-keys' `_pyi_private_*` field type hints, so declare them explicitly.
-    course_key: "models.Field[CourseKey | str | None, CourseKey | None]" = CourseKeyField(
+    course_key: "models.Field[CourseKey | str | None, CourseKey]" = CourseKeyField(
         case_sensitive=True,
         db_index=True,
         verbose_name=_("Course Key"),
