@@ -10,6 +10,10 @@
    :alt: Plugins push fulfillment into core, in place of core pulling fulfillment from plugins
    :width: 100%
 
+.. contents::
+   :local:
+   :depth: 2
+
 Status
 ******
 
@@ -101,18 +105,35 @@ changes, it needs to implement that itself (for example, the platform can freeze
 Apart from syncing, only staff change an Item's status, by granting or withdrawing a waiver or by withdrawing
 fulfillment by hand. Both are described below.
 
-What is stored
-==============
+Models: Item content
+====================
 
-Three models, all in ``openedx_learning``.
+These models, all in ``openedx_learning``, define what it takes to fulfill an Item.
 
-``FulfillmentOption`` is one way of fulfilling an Item, e.g. "pass course run a+b+c". Options belong to the Item and
-persist across its versions. An Item version *offers* some of its Item's options, but doesn't own them. So "pass
-course run a+b+c" is the same row in v3 of an Item as in v6, and it is still there after v7 stops offering it.
+.. Run `dot -Tsvg images/pathway-item-content-models.dot > images/pathway-item-content-models.svg` to regenerate
+   the diagram after making changes to `images/pathway-item-content-models.dot`.
 
-Options are never edited. An option holds exactly what its evaluator's answer depends on, so changing any of that
-means making a new option. Anything about how a version *uses* an option, such as its priority or which enrollment
-track to put the learner in, lives on the offering and not on the option.
+.. image:: images/pathway-item-content-models.svg
+   :alt: The Item, its versions, its fulfillment options, and which versions offer which options
+   :width: 100%
+
+A ``PathwayItem`` is published in versions, each one a ``PathwayItemVersion``.
+
+``FulfillmentOption`` is one way of fulfilling an Item, e.g. "pass course run a+b+c". Sub-types are plugged in.
+``CourseRunFulfillmentOption`` is the only one for now. Options belong to the Item and persist across its versions.
+So "pass course run a+b+c" is the same row in v3 of an Item as in v6, and it is still there after v7 stops offering
+it.
+
+``PathwayItemVersionFulfillmentOption`` says that a version *offers* an option, and holds the option's priority
+within that version. A version offers some of its Item's options, but doesn't own them.
+
+Options are never edited. An option holds what its evaluator's answer depends on, so changing any of that means
+making a new option.
+
+Models: Item status
+===================
+
+These two models, also in ``openedx_learning``, record where each learner stands.
 
 ``PathwayItemStatusUpdate`` is an append-only history. Each row states where one learner stands with one
 ``FulfillmentOption`` at the moment the row was written: whether they fulfill it, whether they have started on it,
@@ -129,10 +150,10 @@ with no status for an Item has not started it.
    diagram after making changes to `images/pathway-fulfillment-models.dot`.
 
 .. image:: images/pathway-fulfillment-models.svg
-   :alt: The status and status update models and what they refer to
+   :alt: The status and status update models, and the Item and option they refer to
    :width: 100%
 
-All three belong to the Item, not to a version of the Item or of the Pathway. Authors can publish new versions of
+Both belong to the Item, not to a version of the Item or of the Pathway. Authors can publish new versions of
 either and a learner's status carries across.
 
 This is what lets fulfillment outlive an option's removal, which is one of our requirements. There are two

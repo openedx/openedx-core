@@ -4,10 +4,12 @@ digraph pathway_fulfillment_models {
     node [shape=box, style=rounded, fontname="Helvetica", fontsize=11];
     edge [fontname="Helvetica", fontsize=10];
 
+    // Every arrow: A -> B means A refers to B. The grey boxes are Item content, drawn in full in
+    // pathway-item-content-models.dot.
+
     user [label="User"];
-    item [label="Pathway Item"];
-    iversion [label="Pathway Item version"];
-    option [label="FulfillmentOption\n(persists across versions)"];
+    item [label="PathwayItem", color="#808080", fontcolor="#4d4d4d"];
+    option [label="FulfillmentOption", color="#808080", fontcolor="#4d4d4d"];
 
     status [label=<PathwayItemStatus<BR/><BR/><B>is_fulfilled: bool</B><BR/>is_started: bool>];
     update [label=<PathwayItemStatusUpdate<BR/>(append-only)<BR/><BR/>is_fulfilled, is_started<BR/>dates, for display<BR/>cause, and who and why if staff>];
@@ -18,9 +20,7 @@ digraph pathway_fulfillment_models {
     status -> update [label="decided by"];
     update -> status [label="history of", style=dashed];
     update -> option [label="standing with\n(empty for a waiver)"];
-    option -> item [label="belongs to"];
-    iversion -> item [label="version of"];
-    iversion -> option [label="offers, with\na priority"];
+    option -> item [label="belongs to", color="#808080", fontcolor="#4d4d4d"];
 
     plugin -> update [label="extends", arrowhead=onormal, style=dashed];
 }
