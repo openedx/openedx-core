@@ -261,14 +261,15 @@ to implement course run fulfillment, the platform will handle several cases:
   learner from "Passed" back to "In Progress".
 
 
-Finally, for rare cases where a learner's fulfillment has lapsed but the plugin
-fails to automatically push an update, staff can use Django admin to **withdraw
-fulfillment by hand**. They do so by adding a ``PathwayItemStatusUpdate`` with
-``is_fulfilled = False``. However, the next sync that finds otherwise may
-overwrite it back to ``is_fulfilled = True``. So, this action only makes sense
-when coupled with (a) changing the underlying fulfillment source data and/or
-(b) removing the fulfillment option from the Item. To handle the opposite case
-(fulfillment needs to be **granted by hand**), a *Waiver* can be used, described below.
+Finally, for rare cases where a learner got credit through an option that
+should never have counted, staff can use Django admin to **withdraw fulfillment
+by hand**. They do so by adding a ``PathwayItemStatusUpdate`` with
+``is_fulfilled = False``. However, the next sync that finds otherwise will
+overwrite it back to ``is_fulfilled = True``. So, this action only lasts when
+coupled with removing the fulfillment option from the Item, since a removed
+option is only synced for learners who still fulfill the Item through it. To
+handle the opposite case (fulfillment needs to be **granted by hand**), a
+*Waiver* can be used, described below.
 
 Waivers
 =======
@@ -362,7 +363,7 @@ not a specification.
 Fulfilling the Pathway as a whole
 =================================
 
-A pathway is fulfilled when all items are fulfilled.
+A learner fulfills a Pathway by fulfilling all of its Items.
 The detailed rules and implications of this, and their relationship to Pathway Certificates,
 will be the subject of a soon-to-follow ADR.
 
