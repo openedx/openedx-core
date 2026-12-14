@@ -48,8 +48,8 @@ digraph pathway_fulfillment_flow {
     sync -> updates [label="appends to", weight=10];
     updates -> rollup [label="each new one\ntriggers", weight=10];
     rollup -> rows [label="writes", weight=10];
-    rows -> pages [label="are read by"];
-    rows -> pathway [label="are read by"];
+    rows -> pages [label="is read by"];
+    rows -> pathway [label="is read by"];
 
     // Triggers.
     event -> sync;
