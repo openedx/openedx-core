@@ -157,9 +157,13 @@ and their reason. Rows are never changed or deleted. This history is the record 
 "why does this learner have credit for this Item?" or "when did they lose it?"
 
 ``PathwayItemStatus`` is the current answer, with one row per learner and Item. It is rolled up again from the
-history each time an update is added, and when a published Item version removes an option. It holds two booleans,
-``is_fulfilled`` and ``is_started``, and a link to the update that decided them. Whether a Pathway is fulfilled
-depends on ``is_fulfilled`` and nothing else. A learner with no status for an Item has not started it.
+history each time an update is added, and each time an Item version is published. It holds two things:
+
+* ``effective_update``, a pointer to the one update that currently speaks for the Item.
+* ``is_fulfilled``, copied from that update, so that checking whether a Pathway is fulfilled is cheap. Nothing
+  else about the status matters for that check.
+
+A learner with no status for an Item has not started it.
 
 Both belong to the Item, not to a version of the Item or of the Pathway. Authors can publish new versions of
 either and a learner's status carries across.
@@ -169,19 +173,23 @@ separate links: an Item version *offers* an option, and a learner *fulfills* an 
 drops the option ends the first link and doesn't touch the second. So we can always say "learner L fulfills Item I
 because they fulfilled option O, which v3 through v6 offered", and point at a real row for each part of it.
 
-The newest update for each option is the learner's current standing with it, and the roll-up works from those:
+The newest update for each option is the learner's current standing with it. The roll-up picks the effective
+update from among those:
 
-* The Item is **fulfilled** if the learner fulfills any option, whether or not that option is still offered.
-* The Item is **started** if the learner has started any option that the published version still offers. So a
+* An update that **fulfills** the Item wins, whether or not its option is still offered.
+* Otherwise, an update that has **started** wins, but only if the published version still offers its option. So a
   learner partway through a course run that has since been removed is back to not having started.
+* Ties go to the option with the higher priority.
+
+If nothing qualifies, there is no effective update.
 
 Updates also carry optional dates, kept for display: ``started_on``, ``fulfilled_on``, and
 ``fulfillment_deadline``, which is when this way of fulfilling the Item closes for the learner, such as a course's
-end date. The labels a learner sees are not stored. Pages derive them from the status and the update that decided
-it, taking the first row that matches:
+end date. The labels a learner sees are not stored. Pages derive them from the effective update, taking the
+first row that matches:
 
 +----------------------------------------------------------------------+-------------+
-| The learner's status for the Item...                                 | Label       |
+| The learner's effective update for the Item...                       | Label       |
 +======================================================================+=============+
 | is fulfilled                                                         | Passed      |
 +----------------------------------------------------------------------+-------------+
@@ -189,7 +197,7 @@ it, taking the first row that matches:
 +----------------------------------------------------------------------+-------------+
 | is started                                                           | In Progress |
 +----------------------------------------------------------------------+-------------+
-| is anything else, or does not exist                                  | Not Started |
+| does not exist                                                       | Not Started |
 +----------------------------------------------------------------------+-------------+
 
 We derive "In Progress" vs. "Not Passed" from the dates. If we had stored "In Progress"
@@ -284,9 +292,10 @@ Certain core actions can leave learners' Item statuses out of date. The core wil
   passed a run and enrolled in the Pathway before an author added that run to
   the Item would never be credited with it. The same goes for an Item which is
   already published and then gets added to a Pathway by a new Pathway version:
-  nothing about the Item changed, but its options are new to those learners. Options that the new version *removes*
-  don't need a sync, just a roll-up, so that anyone partway through one goes back
-  to "Not Started".
+  nothing about the Item changed, but its options are new to those learners. A publish also
+  rolls up every enrolled learner's status again. Removing an option or changing
+  priorities needs no sync, but can change which update is effective, e.g. sending
+  anyone partway through a removed option back to "Not Started".
 * **A staff "sync" action** in the Django admin, on statuses or on enrollments.
   This is the tool for the rare case where a status no longer matches its
   source, such as after an operation that changes grades without emitting an
@@ -351,7 +360,7 @@ This protects only what was already earned. A learner who had not yet met the re
 the Item through it.
 
 The diagram follows one learner's status for an Item across three versions of that Item. Each panel shows the
-status and the latest update behind it. Notice that there is one row for the run A option throughout, and that the
+status and its effective update. Notice that there is one row for the run A option throughout, and that the
 update keeps pointing at it after v3 stops offering it. The last step shows a waiver.
 
 .. Run `dot -Tsvg images/pathway-fulfillment-example.dot > images/pathway-fulfillment-example.svg` to regenerate the

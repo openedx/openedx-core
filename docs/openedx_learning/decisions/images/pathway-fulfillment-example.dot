@@ -13,9 +13,9 @@ digraph pathway_fulfillment_example {
     // makes Graphviz draw v1 at the top and run A above run B.
 
     subgraph cluster_8 {
-        label=<8. Staff waive the Item for the learner. A waiver update is added.<BR ALIGN="LEFT"/><B>The Item is Passed ✅</B><BR ALIGN="LEFT"/>>;
+        label=<8. Staff waive the Item for the learner. A waiver update is added, and becomes the effective update.<BR ALIGN="LEFT"/><B>The Item is Passed ✅</B><BR ALIGN="LEFT"/>>;
         labeljust=l; fontsize=11; style=dashed; color="#b3b3b3";
-        st8 [shape=plain, label=<<TABLE BORDER="1" CELLBORDER="0" CELLSPACING="0" CELLPADDING="4" BGCOLOR="#d9f2d9"><TR><TD><B>PathwayItemStatus</B><BR/>is_fulfilled: True<BR/>is_started: False</TD></TR><TR><TD><TABLE BORDER="1" CELLBORDER="0" CELLSPACING="0" CELLPADDING="3" BGCOLOR="white"><TR><TD><B>latest PathwayItemStatusUpdate</B><BR/>fulfillment_option: none (a waiver)<BR/>is_fulfilled: True<BR/>reason: &quot;transfer credit&quot;<BR/>created_by: admin0</TD></TR></TABLE></TD></TR></TABLE>>];
+        st8 [shape=plain, label=<<TABLE BORDER="1" CELLBORDER="0" CELLSPACING="0" CELLPADDING="4" BGCOLOR="#d9f2d9"><TR><TD><B>PathwayItemStatus</B><BR/>is_fulfilled: True</TD></TR><TR><TD><TABLE BORDER="1" CELLBORDER="0" CELLSPACING="0" CELLPADDING="3" BGCOLOR="white"><TR><TD><B>effective_update</B><BR/>fulfillment_option: none (a waiver)<BR/>is_fulfilled: True<BR/>is_started: False<BR/>reason: &quot;transfer credit&quot;<BR/>created_by: admin0</TD></TR></TABLE></TD></TR></TABLE>>];
         item8 [label=<<B>PathwayItem</B>>];
         v3_8 [label=<<B>v3</B>>];
         v2_8 [label=<<B>v2</B>>, style="rounded,dashed"];
@@ -39,7 +39,7 @@ digraph pathway_fulfillment_example {
     subgraph cluster_7 {
         label=<7. The learner passes run A again. Run A is not offered and the learner no longer fulfills through it, so it is not re-checked.<BR ALIGN="LEFT"/><B>The Item is Not Started 🔴</B><BR ALIGN="LEFT"/>>;
         labeljust=l; fontsize=11; style=dashed; color="#b3b3b3";
-        st7 [shape=plain, label=<<TABLE BORDER="1" CELLBORDER="0" CELLSPACING="0" CELLPADDING="4" BGCOLOR="#f2d9d9"><TR><TD><B>PathwayItemStatus</B><BR/>is_fulfilled: False<BR/>is_started: False</TD></TR><TR><TD><TABLE BORDER="1" CELLBORDER="0" CELLSPACING="0" CELLPADDING="3" BGCOLOR="white"><TR><TD><B>latest PathwayItemStatusUpdate</B><BR/>fulfillment_option: run A<BR/>is_fulfilled: False</TD></TR></TABLE></TD></TR></TABLE>>];
+        st7 [shape=plain, label=<<TABLE BORDER="1" CELLBORDER="0" CELLSPACING="0" CELLPADDING="4" BGCOLOR="#f2d9d9"><TR><TD><B>PathwayItemStatus</B><BR/>is_fulfilled: False</TD></TR><TR><TD><TABLE BORDER="1" CELLBORDER="0" CELLSPACING="0" CELLPADDING="3" BGCOLOR="white"><TR><TD><B>effective_update</B>: none</TD></TR></TABLE></TD></TR></TABLE>>];
         item7 [label=<<B>PathwayItem</B>>];
         v3_7 [label=<<B>v3</B>>];
         v2_7 [label=<<B>v2</B>>, style="rounded,dashed"];
@@ -58,13 +58,12 @@ digraph pathway_fulfillment_example {
         v1_7 -> optA7 [label="offers", style=dashed];
         optA7 -> gradeA7 [label="not read: not offered,\nno longer fulfilled", style=dotted, arrowhead=open];
         optB7 -> gradeB7 [label="not read: no event\nfrom run B", style=dotted, arrowhead=open];
-        st7 -> optA7 [label="fulfillment_option", constraint=false];
     }
 
     subgraph cluster_6 {
-        label=<6. The learner's grade in run A falls below passing.<BR ALIGN="LEFT"/><B>The Item is Not Started 🔴</B><BR ALIGN="LEFT"/>>;
+        label=<6. The learner's grade in run A falls below passing. Their run A update no longer fulfills, and run A is not offered, so no update is effective.<BR ALIGN="LEFT"/><B>The Item is Not Started 🔴</B><BR ALIGN="LEFT"/>>;
         labeljust=l; fontsize=11; style=dashed; color="#b3b3b3";
-        st6 [shape=plain, label=<<TABLE BORDER="1" CELLBORDER="0" CELLSPACING="0" CELLPADDING="4" BGCOLOR="#f2d9d9"><TR><TD><B>PathwayItemStatus</B><BR/>is_fulfilled: False<BR/>is_started: False</TD></TR><TR><TD><TABLE BORDER="1" CELLBORDER="0" CELLSPACING="0" CELLPADDING="3" BGCOLOR="white"><TR><TD><B>latest PathwayItemStatusUpdate</B><BR/>fulfillment_option: run A<BR/>is_fulfilled: False</TD></TR></TABLE></TD></TR></TABLE>>];
+        st6 [shape=plain, label=<<TABLE BORDER="1" CELLBORDER="0" CELLSPACING="0" CELLPADDING="4" BGCOLOR="#f2d9d9"><TR><TD><B>PathwayItemStatus</B><BR/>is_fulfilled: False</TD></TR><TR><TD><TABLE BORDER="1" CELLBORDER="0" CELLSPACING="0" CELLPADDING="3" BGCOLOR="white"><TR><TD><B>effective_update</B>: none</TD></TR></TABLE></TD></TR></TABLE>>];
         item6 [label=<<B>PathwayItem</B>>];
         v3_6 [label=<<B>v3</B>>];
         v2_6 [label=<<B>v2</B>>, style="rounded,dashed"];
@@ -83,13 +82,12 @@ digraph pathway_fulfillment_example {
         v1_6 -> optA6 [label="offers", style=dashed];
         optA6 -> gradeA6 [label="evaluator reads", style=dotted, arrowhead=open];
         optB6 -> gradeB6 [label="not read: no event\nfrom run B", style=dotted, arrowhead=open];
-        st6 -> optA6 [label="fulfillment_option", constraint=false];
     }
 
     subgraph cluster_5 {
         label=<5. Item version 3 is published, offering only run B. The fulfillment is kept, <I>even though run A is no longer offered</I>.<BR ALIGN="LEFT"/><B>The Item is Passed ✅</B><BR ALIGN="LEFT"/>>;
         labeljust=l; fontsize=11; style=dashed; color="#b3b3b3";
-        st5 [shape=plain, label=<<TABLE BORDER="1" CELLBORDER="0" CELLSPACING="0" CELLPADDING="4" BGCOLOR="#d9f2d9"><TR><TD><B>PathwayItemStatus</B><BR/>is_fulfilled: True<BR/>is_started: False</TD></TR><TR><TD><TABLE BORDER="1" CELLBORDER="0" CELLSPACING="0" CELLPADDING="3" BGCOLOR="white"><TR><TD><B>latest PathwayItemStatusUpdate</B><BR/>fulfillment_option: run A<BR/>is_fulfilled: True</TD></TR></TABLE></TD></TR></TABLE>>];
+        st5 [shape=plain, label=<<TABLE BORDER="1" CELLBORDER="0" CELLSPACING="0" CELLPADDING="4" BGCOLOR="#d9f2d9"><TR><TD><B>PathwayItemStatus</B><BR/>is_fulfilled: True</TD></TR><TR><TD><TABLE BORDER="1" CELLBORDER="0" CELLSPACING="0" CELLPADDING="3" BGCOLOR="white"><TR><TD><B>effective_update</B><BR/>fulfillment_option: run A<BR/>is_fulfilled: True<BR/>is_started: True</TD></TR></TABLE></TD></TR></TABLE>>];
         item5 [label=<<B>PathwayItem</B>>];
         v3_5 [label=<<B>v3</B>>];
         v2_5 [label=<<B>v2</B>>, style="rounded,dashed"];
@@ -114,7 +112,7 @@ digraph pathway_fulfillment_example {
     subgraph cluster_4 {
         label=<4. Item version 2 is published, offering run A and run B. It offers the same run A option, so nothing changes for the learner.<BR ALIGN="LEFT"/><B>The Item is Passed ✅</B><BR ALIGN="LEFT"/>>;
         labeljust=l; fontsize=11; style=dashed; color="#b3b3b3";
-        st4 [shape=plain, label=<<TABLE BORDER="1" CELLBORDER="0" CELLSPACING="0" CELLPADDING="4" BGCOLOR="#d9f2d9"><TR><TD><B>PathwayItemStatus</B><BR/>is_fulfilled: True<BR/>is_started: True</TD></TR><TR><TD><TABLE BORDER="1" CELLBORDER="0" CELLSPACING="0" CELLPADDING="3" BGCOLOR="white"><TR><TD><B>latest PathwayItemStatusUpdate</B><BR/>fulfillment_option: run A<BR/>is_fulfilled: True</TD></TR></TABLE></TD></TR></TABLE>>];
+        st4 [shape=plain, label=<<TABLE BORDER="1" CELLBORDER="0" CELLSPACING="0" CELLPADDING="4" BGCOLOR="#d9f2d9"><TR><TD><B>PathwayItemStatus</B><BR/>is_fulfilled: True</TD></TR><TR><TD><TABLE BORDER="1" CELLBORDER="0" CELLSPACING="0" CELLPADDING="3" BGCOLOR="white"><TR><TD><B>effective_update</B><BR/>fulfillment_option: run A<BR/>is_fulfilled: True<BR/>is_started: True</TD></TR></TABLE></TD></TR></TABLE>>];
         item4 [label=<<B>PathwayItem</B>>];
         v2_4 [label=<<B>v2</B>>];
         v1_4 [label=<<B>v1</B>>, style="rounded,dashed"];
@@ -136,7 +134,7 @@ digraph pathway_fulfillment_example {
     subgraph cluster_3 {
         label=<3. The learner passes run A, which the published Item version offers.<BR ALIGN="LEFT"/><B>The Item is Passed ✅</B><BR ALIGN="LEFT"/>>;
         labeljust=l; fontsize=11; style=dashed; color="#b3b3b3";
-        st3 [shape=plain, label=<<TABLE BORDER="1" CELLBORDER="0" CELLSPACING="0" CELLPADDING="4" BGCOLOR="#d9f2d9"><TR><TD><B>PathwayItemStatus</B><BR/>is_fulfilled: True<BR/>is_started: True</TD></TR><TR><TD><TABLE BORDER="1" CELLBORDER="0" CELLSPACING="0" CELLPADDING="3" BGCOLOR="white"><TR><TD><B>latest PathwayItemStatusUpdate</B><BR/>fulfillment_option: run A<BR/>is_fulfilled: True</TD></TR></TABLE></TD></TR></TABLE>>];
+        st3 [shape=plain, label=<<TABLE BORDER="1" CELLBORDER="0" CELLSPACING="0" CELLPADDING="4" BGCOLOR="#d9f2d9"><TR><TD><B>PathwayItemStatus</B><BR/>is_fulfilled: True</TD></TR><TR><TD><TABLE BORDER="1" CELLBORDER="0" CELLSPACING="0" CELLPADDING="3" BGCOLOR="white"><TR><TD><B>effective_update</B><BR/>fulfillment_option: run A<BR/>is_fulfilled: True<BR/>is_started: True</TD></TR></TABLE></TD></TR></TABLE>>];
         item3 [label=<<B>PathwayItem</B>>];
         v1_3 [label=<<B>v1</B>>];
         optA3 [label=<<B>CourseRunFulfillmentOption</B><BR/>course_run: run A>];
@@ -151,7 +149,7 @@ digraph pathway_fulfillment_example {
     subgraph cluster_2 {
         label=<2. The learner enrolls in run A, which the published Item version offers. A status is recorded.<BR ALIGN="LEFT"/><B>The Item is In Progress ⏳</B><BR ALIGN="LEFT"/>>;
         labeljust=l; fontsize=11; style=dashed; color="#b3b3b3";
-        st2 [shape=plain, label=<<TABLE BORDER="1" CELLBORDER="0" CELLSPACING="0" CELLPADDING="4" BGCOLOR="#f2d9d9"><TR><TD><B>PathwayItemStatus</B><BR/>is_fulfilled: False<BR/>is_started: True</TD></TR><TR><TD><TABLE BORDER="1" CELLBORDER="0" CELLSPACING="0" CELLPADDING="3" BGCOLOR="white"><TR><TD><B>latest PathwayItemStatusUpdate</B><BR/>fulfillment_option: run A<BR/>is_fulfilled: False</TD></TR></TABLE></TD></TR></TABLE>>];
+        st2 [shape=plain, label=<<TABLE BORDER="1" CELLBORDER="0" CELLSPACING="0" CELLPADDING="4" BGCOLOR="#f2d9d9"><TR><TD><B>PathwayItemStatus</B><BR/>is_fulfilled: False</TD></TR><TR><TD><TABLE BORDER="1" CELLBORDER="0" CELLSPACING="0" CELLPADDING="3" BGCOLOR="white"><TR><TD><B>effective_update</B><BR/>fulfillment_option: run A<BR/>is_fulfilled: False<BR/>is_started: True</TD></TR></TABLE></TD></TR></TABLE>>];
         item2 [label=<<B>PathwayItem</B>>];
         v1_2 [label=<<B>v1</B>>];
         optA2 [label=<<B>CourseRunFulfillmentOption</B><BR/>course_run: run A>];
