@@ -108,19 +108,19 @@ fulfillment by hand. Both are described below.
 Models
 ======
 
-.. Run `dot -Tsvg images/pathway-fulfillment-models.dot > images/pathway-fulfillment-models.svg` to regenerate the
-   diagram after making changes to `images/pathway-fulfillment-models.dot`.
-
-.. image:: images/pathway-fulfillment-models.svg
-   :alt: The Item content models and the learner status models, and how they refer to each other
-   :width: 100%
-
 All of these live in ``openedx_learning``.
 
 Item content
 ------------
 
 These models define what it takes to fulfill an Item.
+
+.. Run `dot -Tsvg images/pathway-item-content-models.dot > images/pathway-item-content-models.svg` to regenerate
+   the diagram after making changes to `images/pathway-item-content-models.dot`.
+
+.. image:: images/pathway-item-content-models.svg
+   :alt: The Item, its versions, its fulfillment options, which versions offer which options, and option sub-types
+   :width: 100%
 
 A ``PathwayItem`` is published in versions, each one a ``PathwayItemVersion``.
 
@@ -139,6 +139,13 @@ Learner status
 --------------
 
 These two models record where each learner stands with an Item.
+
+.. Run `dot -Tsvg images/pathway-item-status-models.dot > images/pathway-item-status-models.svg` to regenerate
+   the diagram after making changes to `images/pathway-item-status-models.dot`.
+
+.. image:: images/pathway-item-status-models.svg
+   :alt: The status and status update models, and the user, Item and fulfillment option they refer to
+   :width: 100%
 
 ``PathwayItemStatusUpdate`` is an append-only history. Each row states where one learner stands with one
 ``FulfillmentOption`` at the moment the row was written: whether they fulfill it, whether they have started on it,

@@ -1,0 +1,33 @@
+digraph pathway_item_content_models {
+    rankdir=LR;
+    fontname="Helvetica";
+    nodesep=0.4;
+    ranksep=0.7;
+    node [shape=box, style="rounded,filled", fillcolor=white, fontname="Helvetica", fontsize=11];
+    edge [fontname="Helvetica", fontsize=10];
+
+    // A solid arrow, A -> B, means A holds a reference to B. A hollow arrowhead means "is a".
+    // Dashed boxes and arrows are things defined by plugins.
+
+    subgraph cluster_content {
+        label="Item content"; labeljust=l; fontsize=11; fontcolor="#4d4d4d";
+        style="rounded,filled"; fillcolor="#f7f7f2"; color="#c2c29d";
+        offer [label=<<B>PathwayItemVersionFulfillmentOption</B><BR/><BR/>priority>];
+        iversion [label=<<B>PathwayItemVersion</B>>];
+        option [label=<<B>FulfillmentOption</B><BR/><BR/><I>persists across versions,<BR/>never edited</I>>];
+        item [label=<<B>PathwayItem</B>>];
+    }
+
+    courserun [label=<<B>CourseRunFulfillmentOption</B>>];
+    run [label=<<B>CourseRun</B>>];
+    subtypes [label="other sub-types,\ndefined by plugins", style="rounded,dashed,filled"];
+
+    offer -> iversion [label="this version..."];
+    offer -> option [label="...offers this option"];
+    iversion -> item [label="version of"];
+    option -> item [label="belongs to"];
+
+    courserun -> option [label="is a", arrowhead=onormal];
+    subtypes -> option [label="is a", arrowhead=onormal, style=dashed];
+    courserun -> run [label="course_run"];
+}
