@@ -34,19 +34,20 @@ digraph pathway_fulfillment_flow {
     pages [label="learner pages\n(outline, dashboard)"];
     pathway [label="Pathway fulfillment\n(a separate ADR)"];
 
-    event -> sync;
-    enroll -> sync;
-    publish -> sync;
-    reevaluate -> sync;
+    // Every arrow runs in the direction that cause and data flow. Read each label as: tail, label, head.
+    event -> sync [label="prompts"];
+    enroll -> sync [label="prompts"];
+    publish -> sync [label="prompts"];
+    reevaluate -> sync [label="prompts"];
 
-    sync -> evaluator [label="who meets\nthis option?", dir=both];
-    evaluator -> sourcedata [label="reads"];
-    sync -> updates [label="appends"];
-    waiver -> updates [label="appends"];
-    updates -> rollup [label="every new\nupdate"];
-    publish -> rollup [label="an option was removed:\nroll-up only, no sync", style=dashed];
+    sourcedata -> evaluator [label="is read by"];
+    evaluator -> sync [label="reports who meets\neach option to"];
+    sync -> updates [label="appends to"];
+    waiver -> updates [label="appends to"];
+    updates -> rollup [label="each new one\ntriggers"];
+    publish -> rollup [label="when an option is removed,\ntriggers only", style=dashed];
     rollup -> rows [label="writes"];
 
-    rows -> pages [label="read"];
-    rows -> pathway [label="read"];
+    rows -> pages [label="are read by"];
+    rows -> pathway [label="are read by"];
 }
