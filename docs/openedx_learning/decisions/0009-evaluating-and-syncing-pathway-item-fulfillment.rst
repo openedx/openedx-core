@@ -160,55 +160,69 @@ A sub-type that needs to keep more detail can define a model extending ``Pathway
 reads the base row. If a plugin is uninstalled, its updates stay, still labelled with their
 ``fulfillment_type_code`` and still counting. They simply cannot be re-checked until the plugin returns.
 
-Syncing fulfillment
-===================
+Evaluating & syncing fulfillment
+================================
 
-The Python API is small. One function, the evaluator, is supplied for each ``FulfillmentOption`` sub-type, and
-the rest is provided by core. Roughly:
+The plugin API is small and uses two terms:
+
+* **evaluate** means *"recalcuate the status of a fulfillment option from its source data"*
+* **sync** means *"evaluate a fulfillment option, and then push the result into core models"*
+
+Plugins register ``FulfillmentOption`` sub-classes and their evaluator
+functions (they may be registered in separate modules; for example, the
+CourseRun fulfillment sub-type will be defined as a core model, but the
+evaluator function will need to live in openedx-platform alongside grades). The
+sync functions are provided by openedx-core and call out to the plugged-in
+evaluators.
 
 .. code-block:: python
 
     class FulfillmentOption(models.Model):
         type_code: ClassVar[str]
 
-    def register_fulfillment_option(sub_type: type[FulfillmentOption]) -> type[FulfillmentOption]: ...
+    def register_fulfillment_option(sub_type: type[FulfillmentOption]) -> type[FulfillmentOption]:
+        """
+        Register a fulfillment option sub-type.
 
-    FulfillmentEvaluator = Callable[
-        [QuerySet[FulfillmentOption], QuerySet[User]],
-        dict[tuple[FulfillmentOption, User], FulfillmentResult],
-    ]
+        Usage:
 
-    def register_fulfillment_evaluator(type_code: str) -> Callable[[FulfillmentEvaluator], FulfillmentEvaluator]: ...
+            @register_fulfillment_option
+            class MyFulfillmentOption(FulfillmentOption):
+                type_code = "my_Type"
+        """
+        ...
 
-    def sync_item_fulfillments(options: Iterable[FulfillmentOption], users: Iterable[User]) -> None: ...
+    def register_fulfillment_evaluator(type_code: str) -> Callable[Callable, Callable]:
+        """
+        Register an evaluator for a fulfillment option sub-type.
 
-The names follow one rule. To **evaluate** is to work out an answer and write nothing. To **sync** is to evaluate
-and then store the result.
+        The evaluator should take a list of users and of fulfillment options.
+        For each (user x option) pairing, it should return a fulfillment result.
 
-**Evaluating an option.** Each sub-type is registered with ``register_fulfillment_option`` and defines a
-``type_code``. An **evaluator** function is registered for that type code with ``register_fulfillment_evaluator``.
-Given some options of its type and some learners, the evaluator returns a ``FulfillmentResult`` for each pairing:
-whether the learner meets the option right now, whether they have started, the source string, and whichever of the
-dates it knows. This is the one piece of logic supplied for a sub-type, and the only plugin code in the design.
+        Usage:
 
-The evaluator is registered apart from the model so that the two can live in different places. The course run
-sub-type relies on this: its model is in this repository, and its evaluator is in the platform, beside grades and
-enrollments. A sub-type with no evaluator registered behaves like one whose plugin is uninstalled.
+            @register_fulfillment_evalutor("my_type")
+            def _evaluate_my_type_fulfillment(
+                options: QuerySet[MyFulfillmentOption],
+                users: QuerySet[User]
+            ) -> dict[tuple[FulfillmentOption, User], FulfillmentResult]: ...
+                ...
+        """
+        ...
 
-**Syncing statuses.** ``sync_item_fulfillments`` calls the evaluator and compares each result with that source's
-current state for the learner. Where they differ, it appends an update and works out the learner's status again.
-Where they match, it writes nothing, so a source that reports often costs little. Whenever a status's
-``is_fulfilled`` changes, an event is emitted.
+    def sync_item_fulfillments(options: Iterable[FulfillmentOption], users: Iterable[User]) -> None:
+        """
+        Call the evaluator for the given options and users and compare the result with the source.
 
-So a source can stop fulfilling an Item and start again, and whether it does is up to the sub-type. For course
-runs it does: a learner who stops passing has the Item return to unfulfilled, and passing again restores it.
+        Where they differ, append an PathwayItemStatusUpdate and edit the PathwayItemStatus.
+        Where they match, dont't write anything.
+        Whenever `is_fulfilled` changes for an item, emit an event.
+        """
 
-``sync_item_fulfillments`` is called whenever fulfillment may have changed:
+Certain core actions will result in certain fulfillment options' statuses going out-of-date for
+certain learners. The core will be responsible for calling ``sync_item_fulfillments`` in these cases,
+namely:
 
-* **An event from the sub-type's source.** For course runs, the platform handles
-  ``COURSE_PASSING_STATUS_UPDATED`` and course enrollment, and syncs that learner against that course run. The
-  handler does not interpret the event. It treats it only as a prompt to sync. Enrolling, passing, lapsing and
-  repeated events therefore all take the same path, and a missed event is corrected by the next one.
 * **Pathway enrollment.** The Pathway's published options are synced for the new learner. This is how earlier work
   comes to count.
 * **Publishing an Item version.** Its options are synced for every learner enrolled in the Pathway. Without this,
@@ -218,11 +232,13 @@ runs it does: a learner who stops passing has the Item return to unfulfilled, an
   where a status no longer matches its source, such as after an operation that changes grades without emitting an
   event.
 
-Only learners enrolled in the Pathway are synced. The enrollment and publish cases run in the background, so a
-faulty evaluator cannot fail an enrollment or a publish.
+Furthermore, certain fulfillment *source* actions will result in fulfillment options' statuses going out-of-date.
+Plugins are responsible for calling ``sync_item_fulfillments`` in these cases. For example:
 
-Between syncs, stored statuses are trusted. Nothing re-checks one before using it. The cost of this trust is that
-a status can be out of step with its source until the next event or staff sync.
+* **An event from the sub-type's source.** For course runs, the platform handles
+  ``COURSE_PASSING_STATUS_UPDATED`` and course enrollment, and syncs that learner against that course run. The
+  handler does not interpret the event. It treats it only as a prompt to sync. Enrolling, passing, lapsing and
+  repeated events therefore all take the same path, and a missed event is corrected by the next one.
 
 **Withdrawing fulfillment by hand.** Staff can add an update saying that a learner does not fulfill an Item through
 some source. The next sync that finds otherwise writes over it. So for an option the Item still offers, it does not
