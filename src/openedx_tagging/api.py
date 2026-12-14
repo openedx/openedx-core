@@ -763,6 +763,7 @@ def delete_tags_from_taxonomy(
     Delete Tags that belong to a Taxonomy. With `with_subtags`, their sub-tags are deleted as well.
 
     A tag is archived instead if it, or any tag beneath it, has a deletion-locked association (``ObjectTag``).
+    The content objects that carry a newly archived tag are notified once the transaction commits.
 
     :param taxonomy: The taxonomy the tags belong to.
     :param tags: The values of the tags to delete.
@@ -788,6 +789,8 @@ def delete_taxonomy(taxonomy: Taxonomy) -> None:
     passed in keeps its primary key, unlike after ``taxonomy.delete()``. Calling ``taxonomy.delete()`` directly
     skips this rule.
 
+    The content objects tagged in a newly archived taxonomy are notified once the transaction commits.
+
     :param taxonomy: The taxonomy to delete or archive.
     :raises ProtectedError: If the taxonomy has no deletion-locked association but another model still protects
         one of its tags from deletion.
@@ -806,7 +809,8 @@ def delete_taxonomy(taxonomy: Taxonomy) -> None:
     newly_archived = Taxonomy.objects.filter(pk=taxonomy_id, archived=False).update(archived=True)
     taxonomy.archived = True
     if newly_archived:
-        # An archived association is already hidden from its content object, so it is left out.
+        # Object tags that were previously archived are left out because their content objects already do not
+        # show the newly archived taxonomy.
         queue_content_object_associations_changed(
             ObjectTag.objects.filter(taxonomy_id=taxonomy_id, archived=False)
             .values_list("object_id", flat=True)

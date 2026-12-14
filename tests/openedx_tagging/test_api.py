@@ -2224,9 +2224,9 @@ class TestDeleteTaxonomy(TestTagTaxonomyMixin, TestCase):
         assert queued_object_id_chunks(mock_delay) == [["multi"]]
 
     @patch(OBJECT_IDS_TASK_PATCH_TARGET)
-    def test_archive_with_only_archived_associations_queues_nothing(self, mock_delay) -> None:
-        object_tag = self._tag_obj1_with_tag("Mammalia", lock_for_deletion=True)
-        ObjectTag.objects.filter(pk=object_tag.pk).update(archived=True)
+    def test_archiving_taxonomy_whose_only_object_tag_was_previously_archived_queues_nothing(self, mock_delay) -> None:
+        previously_archived_object_tag = self._tag_obj1_with_tag("Mammalia", lock_for_deletion=True)
+        ObjectTag.objects.filter(pk=previously_archived_object_tag.pk).update(archived=True)
 
         with self.captureOnCommitCallbacks(execute=True):
             tagging_api.delete_taxonomy(self.taxonomy)
@@ -2261,11 +2261,15 @@ class TestDeleteTaxonomy(TestTagTaxonomyMixin, TestCase):
         mock_delay.side_effect = RuntimeError("broker down")
         self._tag_obj1_with_tag("Mammalia", lock_for_deletion=True)
 
-        with pytest.raises(RuntimeError, match="broker down"):
+        with self.assertLogs("openedx_tagging.tasks", level="ERROR") as logs:
             with self.captureOnCommitCallbacks(execute=True):
                 tagging_api.delete_taxonomy(self.taxonomy)
 
         assert Taxonomy.objects.get(pk=self.taxonomy.pk).archived is True
+        assert [record.getMessage() for record in logs.records] == [
+            "Could not queue CONTENT_OBJECT_ASSOCIATIONS_CHANGED events. "
+            "Chunk size: 1. First object ID: obj1. Last object ID: obj1."
+        ]
 
     def _taxonomy_with_tagged_objects(self, name: str, count: int) -> Taxonomy:
         """Create a taxonomy whose one tag is on `count` objects, the first of them through a locked association."""

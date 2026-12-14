@@ -895,6 +895,7 @@ class Taxonomy(models.Model):
         Delete the Taxonomy Tags provided. With `with_subtags`, their sub-tags are deleted as well.
 
         A tag is archived instead if it, or any tag beneath it, has a deletion-locked association (``ObjectTag``).
+        The content objects that carry a newly archived tag are notified once the transaction commits.
 
         :raises ValueError: If the taxonomy is free-text or read-only, if a value is not a tag of this taxonomy, or
             if a tag has unarchived sub-tags, at any depth, and `with_subtags` is not `True`.

@@ -123,9 +123,10 @@ def tag_pre_delete(sender, **kwargs):  # pylint: disable=unused-argument
 @receiver(_tags_archived_signal)
 def on_tags_archived(tag_ids: list[int], **_kwargs: object) -> None:
     """
-    If tags are archived, enqueue async event emission for all associated objects.
+    Queue notifications for the content objects that carry the newly archived tags.
 
-    Archived associations are left out, because they are already hidden from their content objects.
+    Object tags that were previously archived are left out because their content objects already do not show the
+    newly archived tag.
     """
     queue_content_object_associations_changed(
         ObjectTag.objects.filter(tag_id__in=tag_ids, archived=False).values_list("object_id", flat=True).distinct()

@@ -1233,7 +1233,7 @@ class TestQueueContentObjectAssociationsChanged(TestCase):
     Test that queue_content_object_associations_changed() queues object ids in chunks once the transaction commits.
     """
 
-    def _queue(self, object_ids: list[str]) -> None:
+    def _queue_object_ids_and_run_on_commit_callbacks(self, object_ids: list[str]) -> None:
         with self.captureOnCommitCallbacks(execute=True):
             queue_content_object_associations_changed(object_ids)
 
@@ -1243,7 +1243,7 @@ class TestQueueContentObjectAssociationsChanged(TestCase):
     def test_ids_are_queued_in_chunks_of_500(self, count: int, chunk_sizes: list[int], mock_delay) -> None:
         object_ids = [f"obj-{index:04}" for index in range(count)]
 
-        self._queue(object_ids)
+        self._queue_object_ids_and_run_on_commit_callbacks(object_ids)
 
         queued = queued_object_id_chunks(mock_delay)
         assert [len(chunk) for chunk in queued] == chunk_sizes
@@ -1253,7 +1253,7 @@ class TestQueueContentObjectAssociationsChanged(TestCase):
     @ddt.unpack
     @patch(OBJECT_IDS_TASK_PATCH_TARGET)
     def test_each_distinct_id_is_queued_once(self, object_ids: list[str], queued_ids: list[str], mock_delay) -> None:
-        self._queue(object_ids)
+        self._queue_object_ids_and_run_on_commit_callbacks(object_ids)
 
         assert queued_object_id_chunks(mock_delay) == [queued_ids]
 
@@ -1262,8 +1262,7 @@ class TestQueueContentObjectAssociationsChanged(TestCase):
         mock_delay.side_effect = [RuntimeError("broker down"), None]
         object_ids = [f"obj-{index:04}" for index in range(501)]
 
-        with pytest.raises(RuntimeError, match="broker down"):
-            self._queue(object_ids)
+        self._queue_object_ids_and_run_on_commit_callbacks(object_ids)
 
         assert [len(chunk) for chunk in queued_object_id_chunks(mock_delay)] == [500, 1]
 
@@ -1273,8 +1272,7 @@ class TestQueueContentObjectAssociationsChanged(TestCase):
         object_ids = [f"obj-{index:04}" for index in range(501)]
 
         with self.assertLogs("openedx_tagging.tasks", level="ERROR") as logs:
-            with pytest.raises(RuntimeError, match="broker down"):
-                self._queue(object_ids)
+            self._queue_object_ids_and_run_on_commit_callbacks(object_ids)
 
         assert [record.getMessage() for record in logs.records] == [
             "Could not queue CONTENT_OBJECT_ASSOCIATIONS_CHANGED events. "
@@ -1562,17 +1560,6 @@ class TestTaxonomyDeleteTags(TestTagTaxonomyMixin, TestCase):
 
         assert set(Tag.objects.values_list("pk", "archived")) == tags_before
 
-    @patch("openedx_tagging.signal_handlers.emit_content_object_associations_changed_for_object_ids_task.delay")
-    def test_deleted_tag_under_archived_parent_updates_search_index(self, mock_task_delay) -> None:
-        api.tag_object("obj-a", self.taxonomy, ["Arthropoda"])
-        self._tag_object_and_lock_object_tag_for_deletion("Mammalia")
-
-        with self.captureOnCommitCallbacks(execute=True):
-            self.taxonomy.delete_tags(["Animalia"], with_subtags=True)
-
-        notified = {object_id for call in mock_task_delay.call_args_list for object_id in call.kwargs["object_ids"]}
-        assert "obj-a" in notified
-
     @patch(OBJECT_IDS_TASK_PATCH_TARGET)
     def test_archived_tag_notifies_each_tagged_object_once(self, mock_delay) -> None:
         self._tag_object_and_lock_object_tag_for_deletion("DPANN")
@@ -1622,9 +1609,9 @@ class TestTaxonomyDeleteTags(TestTagTaxonomyMixin, TestCase):
         assert queued_object_id_chunks(mock_delay) == [["multi"]]
 
     @patch(OBJECT_IDS_TASK_PATCH_TARGET)
-    def test_archive_with_only_archived_associations_queues_nothing(self, mock_delay) -> None:
-        object_tag = self._tag_object_and_lock_object_tag_for_deletion("DPANN")
-        ObjectTag.objects.filter(pk=object_tag.pk).update(archived=True)
+    def test_archiving_tag_whose_only_object_tag_was_previously_archived_queues_nothing(self, mock_delay) -> None:
+        previously_archived_object_tag = self._tag_object_and_lock_object_tag_for_deletion("DPANN")
+        ObjectTag.objects.filter(pk=previously_archived_object_tag.pk).update(archived=True)
 
         with self.captureOnCommitCallbacks(execute=True):
             self.taxonomy.delete_tags(["DPANN"])
@@ -1642,6 +1629,18 @@ class TestTaxonomyDeleteTags(TestTagTaxonomyMixin, TestCase):
 
         assert self._archived_values() == {"Eubacteria", "Bacteria"}
         assert mock_delay.call_count == 0
+
+    @patch(OBJECT_IDS_TASK_PATCH_TARGET)
+    def test_newly_archived_tag_is_notified_beside_already_archived_tag(self, mock_delay) -> None:
+        self._tag_object_and_lock_object_tag_for_deletion("Eubacteria")
+        self.taxonomy.delete_tags(["Eubacteria"])
+        api.tag_object("on-bacteria", self.taxonomy, ["Bacteria"])
+
+        with self.captureOnCommitCallbacks(execute=True):
+            self.taxonomy.delete_tags(["Bacteria"], with_subtags=True)
+
+        assert self._archived_values() == {"Eubacteria", "Bacteria"}
+        assert queued_object_id_chunks(mock_delay) == [["on-bacteria"]]
 
     @patch(OBJECT_IDS_TASK_PATCH_TARGET)
     def test_archive_and_hard_delete_in_one_request_notify_both(self, mock_delay) -> None:
@@ -1690,11 +1689,26 @@ class TestTaxonomyDeleteTags(TestTagTaxonomyMixin, TestCase):
         mock_delay.side_effect = RuntimeError("broker down")
         self._tag_object_and_lock_object_tag_for_deletion("DPANN")
 
-        with pytest.raises(RuntimeError, match="broker down"):
+        with self.assertLogs("openedx_tagging.tasks", level="ERROR") as logs:
             with self.captureOnCommitCallbacks(execute=True):
                 self.taxonomy.delete_tags(["DPANN"])
 
         assert self._archived_values() == {"DPANN"}
+        assert [record.getMessage() for record in logs.records] == [
+            "Could not queue CONTENT_OBJECT_ASSOCIATIONS_CHANGED events. "
+            "Chunk size: 1. First object ID: locked-object. Last object ID: locked-object."
+        ]
+
+    @patch(OBJECT_IDS_TASK_PATCH_TARGET)
+    def test_failed_archive_notification_does_not_stop_hard_delete_notification(self, mock_delay) -> None:
+        mock_delay.side_effect = [RuntimeError("broker down"), None]
+        self._tag_object_and_lock_object_tag_for_deletion("Mammalia")
+        api.tag_object("obj-a", self.taxonomy, ["Arthropoda"])
+
+        with self.captureOnCommitCallbacks(execute=True):
+            self.taxonomy.delete_tags(["Animalia"], with_subtags=True)
+
+        assert queued_object_id_chunks(mock_delay) == [["locked-object"], ["obj-a"]]
 
     @patch(OBJECT_IDS_TASK_PATCH_TARGET)
     def test_notification_query_count_does_not_grow_with_objects(self, mock_delay) -> None:

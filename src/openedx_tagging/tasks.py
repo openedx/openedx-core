@@ -3,7 +3,6 @@
 import logging
 from collections.abc import Iterable
 from contextlib import ExitStack
-from functools import partial
 from itertools import batched
 
 from celery import shared_task  # type: ignore[import]
@@ -94,11 +93,16 @@ def queue_content_object_associations_changed(object_ids: Iterable[str]) -> None
     Queue CONTENT_OBJECT_ASSOCIATIONS_CHANGED events for the given object IDs once the current transaction commits.
 
     Each distinct object ID is queued once, in tasks of at most ``NOTIFICATION_OBJECT_IDS_CHUNK_SIZE`` IDs. Every
-    task is attempted even if queueing an earlier one fails. Each failure is logged, and one is then raised.
+    task is attempted even if queueing an earlier one fails. A failure is logged and is not raised.
     """
     chunks = [list(chunk) for chunk in batched(sorted(set(object_ids)), NOTIFICATION_OBJECT_IDS_CHUNK_SIZE)]
     if chunks:
-        transaction.on_commit(partial(_queue_object_id_chunks, chunks))
+        # A function and not a partial, because Django logs the name of a robust callback that fails.
+        def queue_chunks() -> None:
+            _queue_object_id_chunks(chunks)
+
+        # The caller's change has committed by the time this runs, so a failure to queue is logged and not raised.
+        transaction.on_commit(queue_chunks, robust=True)
 
 
 def _queue_object_id_chunks(chunks: list[list[str]]) -> None:
