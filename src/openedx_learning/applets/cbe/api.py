@@ -418,9 +418,9 @@ def get_competency_criteria_tree(tag: Tag, course_keys: list[CourseKey] | None =
     if course_keys is None:
         total_criteria_count = len(criteria)
     else:
-        # The scoped walk above saw only some branches, so reachability for the count needs its own scan.
+        # The scoped walk above saw only some branches, so the count needs its own scan of the active tree.
         # Thin (id, parent_id) rows keep it cheap. A single aggregate count over live criteria whose group is
-        # live is not used because it assumes no live group sits under an archived one, and the reachability
+        # live is not used because it assumes no live group sits under an archived one, and the active-tree
         # rule documented above does not.
         active_tree_group_ids = _get_ids_of_groups_in_active_tree(
             CompetencyCriteriaGroup.objects.filter(tag=tag, archived=False).values_list("id", "parent_id")
