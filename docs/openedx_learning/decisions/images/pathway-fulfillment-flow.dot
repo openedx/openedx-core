@@ -24,9 +24,11 @@ digraph pathway_fulfillment_flow {
         color="#b3b3b3";
         sync [label="sync_item_fulfillments"];
         evaluator [label="the sub-type's\nevaluator"];
+        sourcedata [label="source data\n(e.g. grades)", shape=cylinder, style=""];
     }
 
-    waiver [label="staff waiver", shape=ellipse];
+    waiver [label="staff waiver\nor withdrawal", shape=ellipse];
+    rollup [label="roll-up"];
     updates [label="status updates\n(append-only)", shape=cylinder, style=""];
     rows [label="statuses", shape=cylinder, style=""];
     pages [label="learner pages\n(outline, dashboard)"];
@@ -38,9 +40,12 @@ digraph pathway_fulfillment_flow {
     reevaluate -> sync;
 
     sync -> evaluator [label="who meets\nthis option?", dir=both];
+    evaluator -> sourcedata [label="reads"];
     sync -> updates [label="appends"];
     waiver -> updates [label="appends"];
-    updates -> rows [label="worked out\nfrom"];
+    updates -> rollup [label="every new\nupdate"];
+    publish -> rollup [label="an option was removed:\nroll-up only, no sync", style=dashed];
+    rollup -> rows [label="writes"];
 
     rows -> pages [label="read"];
     rows -> pathway [label="read"];
