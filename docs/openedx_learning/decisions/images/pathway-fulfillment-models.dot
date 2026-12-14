@@ -6,18 +6,21 @@ digraph pathway_fulfillment_models {
 
     user [label="User"];
     item [label="Pathway Item"];
-    option [label="Fulfillment option\n(on an Item version)"];
+    iversion [label="Pathway Item version"];
+    option [label="FulfillmentOption\n(persists across versions)"];
 
     status [label=<PathwayItemStatus<BR/><BR/><B>is_fulfilled: bool</B><BR/>is_started: bool>];
-    update [label=<PathwayItemStatusUpdate<BR/>(append-only)<BR/><BR/>is_fulfilled, is_started<BR/>fulfillment_type_code<BR/>fulfillment_source<BR/>dates, for display<BR/>cause, and who and why if staff>];
+    update [label=<PathwayItemStatusUpdate<BR/>(append-only)<BR/><BR/>is_fulfilled, is_started<BR/>dates, for display<BR/>cause, and who and why if staff>];
     plugin [label="extra detail,\ndefined by a plugin", style="rounded,dashed"];
 
     status -> user [label="learner"];
     status -> item [label="status for"];
     status -> update [label="decided by"];
     update -> status [label="history of", style=dashed];
-    update -> option [label="through\n(empty for a waiver)", style=dashed];
-    item -> option [label="offers"];
+    update -> option [label="standing with\n(empty for a waiver)"];
+    option -> item [label="belongs to"];
+    iversion -> item [label="version of"];
+    iversion -> option [label="offers, with\na priority"];
 
     plugin -> update [label="extends", arrowhead=onormal, style=dashed];
 }

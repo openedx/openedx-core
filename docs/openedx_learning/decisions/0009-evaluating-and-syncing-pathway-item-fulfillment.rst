@@ -29,9 +29,9 @@ which to show a learner who is working on several.
 
 **Course runs.** The only ``FulfillmentOption`` sub-type today is passing one specific course run. Authors list the
 runs that count for an Item one by one, and the runs may belong to different catalog courses. The list is explicit,
-and not "any run of this course", so that older runs of a course do not count automatically. Each course run option
-also holds the enrollment track to enroll the learner in, if the course has several. Further sub-types are expected,
-defined in this repository, in ``openedx-platform``, or in third-party plugins.
+and not "any run of this course", so that older runs of a course do not count automatically. Alongside each course
+run, authors pick the enrollment track to enroll the learner in, if the course has several. Further sub-types are
+expected, defined in this repository, in ``openedx-platform``, or in third-party plugins.
 
 **Enrollment.** A ``PathwayEnrollment`` in ``openedx_catalog`` ties a learner to a Catalog Pathway.
 
@@ -104,11 +104,19 @@ fulfillment by hand. Both are described below.
 What is stored
 ==============
 
-Two models, both in ``openedx_learning``.
+Three models, all in ``openedx_learning``.
 
-``PathwayItemStatusUpdate`` is an append-only history. Each row states where one learner stands with one Item
-through one source, such as a course run, at the moment the row was written: whether that source fulfills the Item,
-whether the learner has started on it, and what caused the update. An update made by staff also records who made it
+``FulfillmentOption`` is one way of fulfilling an Item, e.g. "pass course run a+b+c". Options belong to the Item and
+persist across its versions. An Item version *offers* some of its Item's options, but doesn't own them. So "pass
+course run a+b+c" is the same row in v3 of an Item as in v6, and it is still there after v7 stops offering it.
+
+Options are never edited. An option holds exactly what its evaluator's answer depends on, so changing any of that
+means making a new option. Anything about how a version *uses* an option, such as its priority or which enrollment
+track to put the learner in, lives on the offering and not on the option.
+
+``PathwayItemStatusUpdate`` is an append-only history. Each row states where one learner stands with one
+``FulfillmentOption`` at the moment the row was written: whether they fulfill it, whether they have started on it,
+and what caused the update. An update made by staff also records who made it
 and their reason. Rows are never changed or deleted. This history is the record of truth, and it is what answers
 "why does this learner have credit for this Item?" or "when did they lose it?"
 
@@ -124,19 +132,19 @@ with no status for an Item has not started it.
    :alt: The status and status update models and what they refer to
    :width: 100%
 
-Both belong to the Item, not to a version of the Item or of the Pathway. Authors can publish new versions of either
-and a learner's status carries across.
+All three belong to the Item, not to a version of the Item or of the Pathway. Authors can publish new versions of
+either and a learner's status carries across.
 
-The ``PathwayItemStatusUpdate`` uniquely references the fulfillment option sub-type (e.g. ``"course_run"``) plus the
-specific fulfillment source (e.g. ``"course-v1:a+b+c"``). It also references the particular ``FulfillmentOption``
-through which it was evaluated, but not as an authoritative link; options
-are copied into new rows each time an Item gets a new version, so "passing
-course run a+b+c" is a different ``FulfillmentOption`` row from one version to the next.
+This is what lets fulfillment outlive an option's removal, which is one of our requirements. There are two
+separate links: an Item version *offers* an option, and a learner *fulfills* an option. Publishing a version that
+drops the option ends the first link and doesn't touch the second. So we can always say "learner L fulfills Item I
+because they fulfilled option O, which v3 through v6 offered", and point at a real row for each part of it.
 
-The newest update from each source is that source's current state, and the status is worked out from those. The
-Item is fulfilled when any one source fulfills it, whichever option that source came through. A source that does
-not fulfill the Item counts as started only while the published Item version still offers its option, so a learner
-partway through a course run that has since been removed is back to not having started.
+The newest update for each option is the learner's current standing with it, and the roll-up works from those:
+
+* The Item is **fulfilled** if the learner fulfills any option, whether or not that option is still offered.
+* The Item is **started** if the learner has started any option that the published version still offers. So a
+  learner partway through a course run that has since been removed is back to not having started.
 
 Updates also carry optional dates, kept for display: ``started_on``, ``fulfilled_on``, and
 ``fulfillment_deadline``, which is when this way of fulfilling the Item closes for the learner, such as a course's
@@ -161,8 +169,8 @@ after the fulfillment deadline. The dates are all auxiliary; the only business-c
 on the status is ``is_fulfilled``.
 
 A sub-type that needs to keep more detail can define a model extending ``PathwayItemStatusUpdate``. Core only ever
-reads the base row. If a plugin is uninstalled, its updates stay, still labelled with their
-``fulfillment_type_code`` and still counting. They simply cannot be re-checked until the plugin returns.
+reads the base row. If a plugin is uninstalled, its options and their updates stay, and still count. They
+simply cannot be re-checked until the plugin returns.
 
 Evaluating & syncing fulfillment
 ================================
@@ -219,11 +227,16 @@ if the Item's status has changed.
     def sync_item_fulfillments(options: Iterable[FulfillmentOption], users: Iterable[User]) -> None:
         """
         Call the evaluator for the given options and users, and compare the result for
-        each (option x user) with the source's latest PathwayItemStatusUpdate.
+        each (option x user) with that pairing's latest PathwayItemStatusUpdate.
 
         Where they differ, append a new PathwayItemStatusUpdate and possibly
         edit the PathwayItemStatus. Where they match, don't write anything.
         Whenever `is_fulfilled` changes for an item, emit an event.
+
+        Callers can pass every option and user that might be affected. Sync only acts on:
+        * learners enrolled in the Pathway, and
+        * options that the published Item version offers, plus removed options
+          that the learner still fulfills.
         """
 
 Certain core actions can leave learners' Item statuses out of date. The core will be responsible for calling
@@ -236,7 +249,9 @@ Certain core actions can leave learners' Item statuses out of date. The core wil
   pathway Item's publish event, its options are synced for every learner
   enrolled in the Pathway in a background task. Without this, a learner who
   passed a run and enrolled in the Pathway before an author added that run to
-  the Item would never be credited with it.
+  the Item would never be credited with it. Options that the new version *removes*
+  don't need a sync, just a roll-up, so that anyone partway through one goes back
+  to "Not Started".
 * **A staff "sync" action** in the Django admin, on statuses or on enrollments.
   This is the tool for the rare case where a status no longer matches its
   source, such as after an operation that changes grades without emitting an
@@ -276,13 +291,13 @@ handle the opposite case (fulfillment needs to be **granted by hand**), a
 Waivers
 =======
 
-Staff can waive an Item for a learner. A waiver is a source like any other, and one that every Item has without
-authors configuring anything. Its ``fulfillment_type_code`` and ``fulfillment_source`` are both the reserved value
-``waiver``, and it has no option. Staff grant a waiver by adding an update saying the waiver fulfills the Item, and
-withdraw it by adding one saying it does not. Both record who did it and why.
+Staff can waive an Item for a learner. A waiver is recorded like any other update, except that it has no fulfillment
+option. Every Item can be waived, without authors configuring anything. Staff grant a waiver by adding an update
+saying the waiver fulfills the Item, and withdraw it by adding one saying it does not. Both record who did it and
+why.
 
-A waiver can only ever help a learner. Withdrawing one removes that way of fulfilling the Item and leaves every
-other source as it was, since one fulfilling source is always enough.
+A waiver can only ever help a learner. Withdrawing one removes that way of fulfilling the Item and leaves the
+learner's standing with every option as it was.
 
 A waiver is deliberately not a kind of fulfillment option. An option is part of the Item's published definition
 and applies to every learner. A waiver is granted to one learner.
@@ -302,7 +317,8 @@ This protects only what was already earned. A learner who had not yet met the re
 the Item through it.
 
 The diagram follows one learner's status for an Item across three versions of that Item. Each panel shows the
-status and the latest update behind it. The last step shows a waiver.
+status and the latest update behind it. Notice that there is one row for the run A option throughout, and that the
+update keeps pointing at it after v3 stops offering it. The last step shows a waiver.
 
 .. Run `dot -Tsvg images/pathway-fulfillment-example.dot > images/pathway-fulfillment-example.svg` to regenerate the
    diagram after making changes to `images/pathway-fulfillment-example.dot`.
@@ -342,7 +358,6 @@ not a specification.
         return {
             (option, user): FulfillmentResult(
                 is_fulfilled=...,        # is this user in `demonstrated` for this option's competency?
-                fulfillment_source=...,  # something stable that names the competency
                 fulfilled_on=...,        # when their status was raised
             )
             for option in options
@@ -378,10 +393,17 @@ avoids duplicating grade state. It was not chosen because every read would call 
 plugin-defined ``FulfillmentOption`` sub-types that would put plugin code in the path of learner-facing requests. It
 also gives waivers and uninstalled ``FulfillmentOption`` sub-types nowhere to live.
 
-**Store only the current state.** One row per learner, Item and source would be updated in place, and the emitted
+**Store only the current state.** One row per learner, Item and option would be updated in place, and the emitted
 events would be the only history. This is one table fewer. It was not chosen because the events are a history only
 for sites that collect them, and when a learner loses credit towards a credential, someone will need to see what
 happened from the application's own data.
+
+**Copy fulfillment options into each Item version.** Each version would own its option rows, and updates would
+match options across versions using a type code and a source string, e.g. ``"course-v1:a+b+c"``. It was not chosen
+because fulfillment would then refer to an option by description and not by identity. A learner's credit through a
+removed option would hang on a string match, with no row to point at. It also breaks down once options have
+settings, such as a custom passing grade: tightening one would keep the same string and quietly re-judge learners
+who had already met it.
 
 **Let a sub-type opt into sticky fulfillment.** A ``FulfillmentOption`` sub-type could declare, with something
 like an ``is_fulfillment_sticky`` flag, that sync should never withdraw fulfillment once it is granted, even if the
