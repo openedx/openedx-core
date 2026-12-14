@@ -8,7 +8,6 @@ digraph pathway_fulfillment_models {
 
     // A solid single-headed arrow, A -> B, means A holds a reference to B, so everything flows left to right
     // toward the things referred to. A dashed arrow is derived, not a stored reference of its own.
-    // The one double-headed arrow is a link model.
 
     subgraph cluster_status {
         label="Learner status"; labeljust=l; fontsize=11; fontcolor="#4d4d4d";
@@ -22,13 +21,15 @@ digraph pathway_fulfillment_models {
         label="Item content"; labeljust=l; fontsize=11; fontcolor="#4d4d4d";
         style="rounded,filled"; fillcolor="#f7f7f2"; color="#c2c29d";
         subtypes [label="other sub-types,\ndefined by plugins", style="rounded,dashed,filled"];
-        courserun [label=<<B>CourseRunFulfillmentOption</B><BR/><BR/>course_run>];
+        courserun [label=<<B>CourseRunFulfillmentOption</B>>];
         option [label=<<B>FulfillmentOption</B><BR/><BR/><I>persists across versions,<BR/>never edited</I>>];
+        offer [label=<<B>PathwayItemVersionFulfillmentOption</B><BR/><BR/>priority>];
         iversion [label=<<B>PathwayItemVersion</B>>];
         item [label=<<B>PathwayItem</B>>];
     }
 
     user [label=<<B>User</B>>];
+    run [label=<<B>CourseRun</B>>];
 
     // Learner status
     extension -> update [label="extends", arrowhead=onormal, style=dashed];
@@ -37,7 +38,7 @@ digraph pathway_fulfillment_models {
     status -> user [label="learner"];
 
     // Learner status refers to Item content
-    update -> option [label="standing with\n(empty for a waiver)"];
+    update -> option [label="tracks\n(NULL for waiver)"];
     status -> item [label="status for"];
 
     // Item content
@@ -45,5 +46,7 @@ digraph pathway_fulfillment_models {
     courserun -> option [label="is a", arrowhead=onormal];
     option -> item [label="belongs to"];
     iversion -> item [label="version of"];
-    iversion -> option [dir=both, label=<<B>PathwayItemVersionFulfillmentOption</B><BR/>a version offers an option,<BR/>with a priority>];
+    offer -> iversion [label="this version..."];
+    offer -> option [label="...offers this option"];
+    courserun -> run [label="course_run"];
 }
