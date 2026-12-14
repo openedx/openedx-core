@@ -62,7 +62,7 @@ the block to recompute and report again.
   fulfillment of an Item.
 * Uninstalling a plugin that defines a ``FulfillmentOption`` sub-type must not lose the record of what learners
   fulfilled through it.
-* Learner-facing pages must not run plugin code to work out fulfillment. A faulty plugin must not be able to break or
+* Learner-facing pages must not run plugin code to recalculate fulfillment. A faulty plugin must not be able to break or
   slow the learner dashboard or the Pathway outline.
 
 Decision and Consequences
@@ -165,7 +165,7 @@ Evaluating & syncing fulfillment
 
 The plugin API is small and uses two terms:
 
-* **evaluate** means *"recalcuate the status of a fulfillment option from its source data"*
+* **evaluate** means *"recalculate from source data whether a learner meets a fulfillment option"*
 * **sync** means *"evaluate a fulfillment option, and then push the result into core models"*
 
 Plugins register ``FulfillmentOption`` sub-classes and their evaluator
@@ -188,51 +188,55 @@ evaluators.
 
             @register_fulfillment_option
             class MyFulfillmentOption(FulfillmentOption):
-                type_code = "my_Type"
+                type_code = "my_type"
         """
         ...
 
-    def register_fulfillment_evaluator(type_code: str) -> Callable[Callable, Callable]:
+    def register_fulfillment_evaluator(type_code: str) -> Callable[[Callable], Callable]:
         """
         Register an evaluator for a fulfillment option sub-type.
 
-        The evaluator should take a list of users and of fulfillment options.
-        For each (user x option) pairing, it should return a fulfillment result.
+        The evaluator should take fulfillment options of that sub-type, and users.
+        For each (option x user) pairing, it should return a fulfillment result.
 
         Usage:
 
-            @register_fulfillment_evalutor("my_type")
+            @register_fulfillment_evaluator("my_type")
             def _evaluate_my_type_fulfillment(
                 options: QuerySet[MyFulfillmentOption],
-                users: QuerySet[User]
-            ) -> dict[tuple[FulfillmentOption, User], FulfillmentResult]: ...
+                users: QuerySet[User],
+            ) -> dict[tuple[FulfillmentOption, User], FulfillmentResult]:
                 ...
         """
         ...
 
     def sync_item_fulfillments(options: Iterable[FulfillmentOption], users: Iterable[User]) -> None:
         """
-        Call the evaluator for the given options and users and compare the result with the source.
+        Call the evaluator for the given options and users, and compare the result for
+        each (option x user) with the latest PathwayItemStatusUpdate.
 
-        Where they differ, append an PathwayItemStatusUpdate and edit the PathwayItemStatus.
-        Where they match, dont't write anything.
+        Where they differ, append a new PathwayItemStatusUpdate and possibly
+        edit the PathwayItemStatus. Where they match, dont't write anything.
         Whenever `is_fulfilled` changes for an item, emit an event.
         """
 
-Certain core actions will result in certain fulfillment options' statuses going out-of-date for
-certain learners. The core will be responsible for calling ``sync_item_fulfillments`` in these cases,
-namely:
+Certain core actions can leave learners' Item statuses out of date. The core will be responsible for calling
+``sync_item_fulfillments`` in these cases, namely:
 
-* **Pathway enrollment.** The Pathway's published options are synced for the new learner. This is how earlier work
-  comes to count.
-* **Publishing an Item version.** Its options are synced for every learner enrolled in the Pathway. Without this,
-  a learner who passed a run and enrolled in the Pathway before an author added that run to the Item would never
-  be credited with it.
-* **A staff "sync" action** in the Django admin, on statuses or on enrollments. This is the tool for the rare case
-  where a status no longer matches its source, such as after an operation that changes grades without emitting an
+* **Pathway enrollment.** Upon a pathway enrollment event, the Pathway's
+  published options are synced for the new learner in a background task. This
+  is how earlier work comes to count.
+* **Publishing an Item version.** Upon a
+  pathway Item's publish event, its options are synced for every learner
+  enrolled in the Pathway in a background task. Without this, a learner who
+  passed a run and enrolled in the Pathway before an author added that run to
+  the Item would never be credited with it.
+* **A staff "sync" action** in the Django admin, on statuses or on enrollments.
+  This is the tool for the rare case where a status no longer matches its
+  source, such as after an operation that changes grades without emitting an
   event.
 
-Furthermore, certain fulfillment *source* actions will result in fulfillment options' statuses going out-of-date.
+Furthermore, a change in a fulfillment *source* can leave learners' Item statuses out of date.
 Plugins are responsible for calling ``sync_item_fulfillments`` in these cases. For example:
 
 * **An event from the sub-type's source.** For course runs, the platform handles
