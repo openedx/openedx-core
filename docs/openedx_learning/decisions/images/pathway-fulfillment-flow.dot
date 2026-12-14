@@ -1,13 +1,14 @@
 digraph pathway_fulfillment_flow {
-    rankdir=LR;
+    rankdir=TB;
     fontname="Helvetica";
     nodesep=0.25;
-    ranksep=0.55;
+    ranksep=0.4;
     node [shape=box, style=rounded, fontname="Helvetica", fontsize=11];
     edge [fontname="Helvetica", fontsize=10];
 
     // Every arrow runs in the direction that cause and data flow. Read each label as: tail, label, head.
-    // The main chain runs left to right along one row. Triggers sit above it and staff actions below.
+    // The main chain runs top to bottom down one column. What prompts each step sits beside it.
+    // The triggers are held in a two-by-two block by invisible edges.
 
     subgraph cluster_triggers {
         label="any of these prompts a sync";
@@ -55,6 +56,8 @@ digraph pathway_fulfillment_flow {
     enroll -> sync;
     reevaluate -> sync;
     publish -> sync;
+    publish -> enroll [style=invis];
+    event -> reevaluate [style=invis];
     removed -> rollup [label="triggers,\nwith no sync", style=dashed];
 
     // Staff.
