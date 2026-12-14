@@ -1098,6 +1098,7 @@ class TestImportExportApi(TestImportExportMixin, TestCase):
 
     def _tag_rows(self, taxonomy: Taxonomy) -> set[tuple]:
         return set(taxonomy.tag_set.values_list("external_id", "value", "parent__external_id", "archived"))
+
     @staticmethod
     def _rejecting_validator(_plan):
         return [TagImportError("Row 1: rejected by a test validator")]
@@ -1206,7 +1207,6 @@ class TestImportExportApi(TestImportExportMixin, TestCase):
         child = taxonomy.tag_set.get(value="Child Of Archived")
         assert child.parent is not None
         assert child.parent.value == "Archived Parent"
-
 
     @ddt.data(True, False)
     def test_validator_error_fails_the_import_and_reaches_the_log(self, plan_only):
