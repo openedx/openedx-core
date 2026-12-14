@@ -1461,3 +1461,14 @@ class TestTagImportPlan(TestImportActionMixin, TestCase):
         plan.generate_actions([TagItem(id="c", value="C", index=1)], replace=True)
         # The delete of a promotes its kept child b to a root.
         assert plan.final_tree["b"] == FinalTag("b", "B", b.pk, None, None)
+
+    def test_final_tree_is_reset_when_a_reused_plan_returns_early(self):
+        taxonomy, _a, _b, c = self._final_tree_taxonomy()
+        plan = TagImportPlan(taxonomy)
+        plan.generate_actions([TagItem(id="a", value="A", index=1)], replace=False)
+        assert plan.final_tree
+        Tag.objects.filter(pk=c.pk).update(archived=True)
+        # A row targeting an archived tag stops generate_actions before the final tree is built.
+        plan.generate_actions([TagItem(id="c", value="C", index=1)], replace=False)
+        assert plan.errors
+        assert plan.final_tree == {}

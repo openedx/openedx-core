@@ -627,6 +627,7 @@ class TagImportPlan:
         """
         self.actions.clear()
         self.errors.clear()
+        self.final_tree = {}
         self._init_indexed_actions()
         existing = self._existing_tags()
 
