@@ -415,33 +415,30 @@ will be the subject of a soon-to-follow ADR.
 Alternatives Considered
 ***********************
 
-**Compute fulfillment on demand from the learner's grades.** Item fulfillment would not be stored. Each page load or
-Pathway check would read passing state from the platform through a provider configured in Django settings. This
-avoids duplicating grade state. It was not chosen because every read would call code outside this repository, and with
-plugin-defined ``FulfillmentOption`` sub-types that would put plugin code in the path of learner-facing requests. It
-also gives waivers and uninstalled ``FulfillmentOption`` sub-types nowhere to live.
+* Instead of persisting fulfillment status, **compute fulfillment on demand from the learner's grades.** Each page
+  load or Pathway check would read passing state from the platform, through a provider configured in Django
+  settings. This avoids duplicating grade state. It was not chosen because it puts plugin code in the path of
+  learner-facing requests, and gives waivers and uninstalled sub-types nowhere to live.
 
-**Store only the current state.** One row per learner, Item and option would be updated in place, and the emitted
-events would be the only history. This is one table fewer. It was not chosen because the events are a history only
-for sites that collect them, and when a learner loses credit towards a credential, someone will need to see what
-happened from the application's own data.
+* Instead of sharing ``FulfillmentOption`` rows between Item versions, **copy fulfillment options into each Item
+  version.** Status updates would match options across versions using a type code and a source string, e.g.
+  ``"course-v1:Org+A+1"``. It was not chosen because a learner's credit through a removed option would hang on a
+  string match, with no row to point at. It also breaks down once options have settings, such as a custom passing
+  grade: tightening one would keep the same string and quietly re-judge learners who had already met it.
 
-**Copy fulfillment options into each Item version.** Each version would own its option rows, and updates would
-match options across versions using a type code and a source string, e.g. ``"course-v1:a+b+c"``. It was not chosen
-because fulfillment would then refer to an option by description and not by identity. A learner's credit through a
-removed option would hang on a string match, with no row to point at. It also breaks down once options have
-settings, such as a custom passing grade: tightening one would keep the same string and quietly re-judge learners
-who had already met it.
+* Instead of keeping a status update ledger, **store only the current state.** One row per learner and option would
+  be updated in place, and emitted events would be the only history. It was not chosen because events are a history
+  only for sites that collect them, and when a learner loses credit towards a credential, someone will need to see
+  what happened from the application's own data.
 
-**Let a sub-type opt into sticky fulfillment.** A ``FulfillmentOption`` sub-type could declare, with something
-like an ``is_fulfillment_sticky`` flag, that sync should never withdraw fulfillment once it is granted, even if the
-evaluator later says the learner no longer meets the option. This is not rejected, only left out for now. Nothing
-needs it yet, and without it there is one rule to remember: Item fulfillment moves with the source data. It could
-be added later without changing the models.
+* Instead of fulfillment status always following the source data, **let a sub-type opt into sticky fulfillment.** A
+  sub-type could declare, with something like an ``is_fulfillment_sticky`` flag, that sync never withdraws
+  fulfillment once it is granted. This is not rejected, only left out for now: nothing needs it yet, and without it
+  there is one rule to remember. It could be added later without changing the models.
 
-**Sync learners before they enroll in a Pathway.** Statuses would be kept for every learner who takes a course run
-that some Item offers, whether or not they are enrolled in the Pathway. This would allow features such as telling a
-learner how far along they already are in a Pathway they have not joined. This is not rejected, only left out for
-now: nothing needs it yet, and most of what it stored would be for learners who never enroll. It can be introduced
-later without changing the models, with a few edge cases to settle around work done before it was switched on.
-Syncing on Pathway enrollment would stay in place either way.
+* Instead of syncing fulfillment only for learners enrolled in a Pathway, **sync learners before they enroll.**
+  Statuses would be kept for every learner who takes a course run that some Item offers. This would allow features
+  such as telling a learner how far along they already are in a Pathway they have not joined. This is not rejected,
+  only left out for now: nothing needs it yet, and most of what it stored would be for learners who never enroll.
+  It could be added later without changing the models, with a few edge cases to settle. Syncing on Pathway
+  enrollment would stay either way.
