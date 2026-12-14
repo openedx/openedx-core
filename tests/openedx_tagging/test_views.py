@@ -19,8 +19,9 @@ from rest_framework.test import APITestCase
 from openedx_tagging import api
 from openedx_tagging.import_export import api as import_export_api
 from openedx_tagging.import_export.parsers import ParserFormat
-from openedx_tagging.models import ObjectTag, Tag, Taxonomy
+from openedx_tagging.models import ConcurrentDeleteError, ObjectTag, Tag, Taxonomy
 from openedx_tagging.rest_api.paginators import TagsPagination
+from openedx_tagging.rest_api.v1.serializers import TaxonomySerializer
 from openedx_tagging.rules import can_change_object_tag_objectid, can_view_object_tag_objectid
 
 from .test_models import TestTagTaxonomyMixin
@@ -614,6 +615,39 @@ class TestTaxonomyViewSet(TestTaxonomyViewMixin):
         taxonomy.refresh_from_db()
         assert taxonomy.name == "Archived taxonomy"
 
+    @ddt.data(
+        ("archived", status.HTTP_400_BAD_REQUEST),
+        ("deleted", status.HTTP_404_NOT_FOUND),
+    )
+    @ddt.unpack
+    def test_patch_does_not_undo_an_archive_or_delete_made_after_the_taxonomy_was_read(
+        self, change: str, expected_status: int,
+    ) -> None:
+        """
+        A taxonomy update saves a taxonomy read earlier, so it must not write `archived=False` over an archive made
+        since, or save a deleted taxonomy back.
+        """
+        taxonomy = api.create_taxonomy(name="Changed meanwhile")
+        real_is_valid = TaxonomySerializer.is_valid
+
+        def change_then_validate(serializer, *args, **kwargs) -> bool:
+            # The view validates the request after it has read the taxonomy and before it saves it.
+            if change == "archived":
+                Taxonomy.objects.filter(pk=taxonomy.pk).update(archived=True)
+            else:
+                Taxonomy.objects.filter(pk=taxonomy.pk).delete()
+            return real_is_valid(serializer, *args, **kwargs)
+
+        self.client.force_authenticate(user=self.staff)
+        with patch.object(TaxonomySerializer, "is_valid", change_then_validate):
+            response = self.client.patch(TAXONOMY_DETAIL_URL.format(pk=taxonomy.pk), {"name": "new name"})
+
+        assert response.status_code == expected_status
+        if change == "archived":
+            assert Taxonomy.objects.get(pk=taxonomy.pk).archived is True
+        else:
+            assert not Taxonomy.objects.filter(pk=taxonomy.pk).exists()
+
     def test_patch_taxonomy_404(self):
         url = TAXONOMY_DETAIL_URL.format(pk=123123)
 
@@ -643,6 +677,7 @@ class TestTaxonomyViewSet(TestTaxonomyViewMixin):
         if status.is_success(expected_status):
             response = self.client.get(url)
             assert response.status_code == status.HTTP_404_NOT_FOUND
+            assert not Taxonomy.objects.filter(pk=taxonomy.pk).exists()
 
     def test_delete_archived_taxonomy(self):
         taxonomy = api.create_taxonomy(name="Archived taxonomy")
@@ -652,6 +687,43 @@ class TestTaxonomyViewSet(TestTaxonomyViewMixin):
         response = self.client.delete(TAXONOMY_DETAIL_URL.format(pk=taxonomy.pk))
         assert response.status_code == status.HTTP_204_NO_CONTENT
         assert not Taxonomy.objects.filter(pk=taxonomy.pk).exists()
+
+    def _create_taxonomy_with_one_tagged_object(
+        self, name: str, lock_for_deletion: bool,
+    ) -> tuple[Taxonomy, ObjectTag]:
+        """
+        Create a taxonomy with one tag applied to one object, and lock that association if `lock_for_deletion`.
+        """
+        taxonomy = api.create_taxonomy(name=name)
+        api.add_tag_to_taxonomy(taxonomy, "tag")
+        api.tag_object(f"object-for-{taxonomy.pk}", taxonomy, ["tag"])
+        object_tag = ObjectTag.objects.get(taxonomy=taxonomy)
+        if lock_for_deletion:
+            api.lock_object_tags_for_deletion([object_tag.pk])
+        return taxonomy, object_tag
+
+    def test_delete_locked_and_unlocked_taxonomy_respond_the_same(self):
+        locked, _ = self._create_taxonomy_with_one_tagged_object("locked", lock_for_deletion=True)
+        unlocked, _ = self._create_taxonomy_with_one_tagged_object("unlocked", lock_for_deletion=False)
+
+        self.client.force_authenticate(user=self.staff)
+        archived = self.client.delete(TAXONOMY_DETAIL_URL.format(pk=locked.pk))
+        deleted = self.client.delete(TAXONOMY_DETAIL_URL.format(pk=unlocked.pk))
+
+        assert archived.status_code == deleted.status_code == status.HTTP_204_NO_CONTENT
+        assert archived.content == deleted.content
+        assert Taxonomy.objects.get(pk=locked.pk).archived is True
+        assert not Taxonomy.objects.filter(pk=unlocked.pk).exists()
+
+    def test_delete_taxonomy_that_keeps_changing_is_a_conflict(self):
+        taxonomy = api.create_taxonomy(name="busy taxonomy")
+
+        self.client.force_authenticate(user=self.staff)
+        with patch("openedx_tagging.rest_api.v1.views.delete_taxonomy", side_effect=ConcurrentDeleteError("busy")):
+            response = self.client.delete(TAXONOMY_DETAIL_URL.format(pk=taxonomy.pk))
+
+        assert response.status_code == status.HTTP_409_CONFLICT
+        assert Taxonomy.objects.filter(pk=taxonomy.pk).exists()
 
     def test_delete_taxonomy_404(self):
         url = TAXONOMY_DETAIL_URL.format(pk=123123)
@@ -2840,6 +2912,51 @@ class TestTaxonomyTagsView(TestTaxonomyViewMixin):
         for existing_tag in existing_tags:
             with self.assertRaises(Tag.DoesNotExist):
                 existing_tag.refresh_from_db()
+
+    def _tag_object_and_lock_object_tag_for_deletion(self, value: str, object_id: str = "locked-object") -> None:
+        """Tag `object_id` with the small taxonomy's tag `value` and lock that association against deletion."""
+        api.tag_object(object_id, self.small_taxonomy, [value])
+        object_tag = ObjectTag.objects.get(object_id=object_id, tag__value=value)
+        api.lock_object_tags_for_deletion([object_tag.pk])
+
+    def test_delete_mixed_tags_reports_success_once(self):
+        self._tag_object_and_lock_object_tag_for_deletion("DPANN")
+        self.client.force_authenticate(user=self.staff)
+
+        response = self.client.delete(
+            self.small_taxonomy_url,
+            {"tags": ["DPANN", "Euryarchaeida", "Proteoarchaeota"], "with_subtags": True},
+            format="json",
+        )
+
+        assert response.status_code == status.HTTP_200_OK
+        remaining = Tag.objects.filter(
+            taxonomy=self.small_taxonomy, value__in=["DPANN", "Euryarchaeida", "Proteoarchaeota"],
+        )
+        assert list(remaining.values_list("value", "archived")) == [("DPANN", True)]
+
+    def test_delete_locked_and_unlocked_tag_respond_the_same(self):
+        self._tag_object_and_lock_object_tag_for_deletion("DPANN")
+        api.tag_object("unlocked-object", self.small_taxonomy, ["Euryarchaeida"])
+        self.client.force_authenticate(user=self.staff)
+
+        archived = self.client.delete(self.small_taxonomy_url, {"tags": ["DPANN"]}, format="json")
+        deleted = self.client.delete(self.small_taxonomy_url, {"tags": ["Euryarchaeida"]}, format="json")
+
+        assert archived.status_code == deleted.status_code == status.HTTP_200_OK
+        assert archived.content == deleted.content
+        assert Tag.objects.get(taxonomy=self.small_taxonomy, value="DPANN").archived is True
+        assert not Tag.objects.filter(taxonomy=self.small_taxonomy, value="Euryarchaeida").exists()
+
+    def test_delete_tags_that_keep_changing_is_a_conflict(self):
+        self.client.force_authenticate(user=self.staff)
+
+        with patch(
+            "openedx_tagging.rest_api.v1.views.delete_tags_from_taxonomy", side_effect=ConcurrentDeleteError("busy"),
+        ):
+            response = self.client.delete(self.small_taxonomy_url, {"tags": ["DPANN"]}, format="json")
+
+        assert response.status_code == status.HTTP_409_CONFLICT
 
     def test_delete_tag_with_subtags_should_fail_without_flag_passed(self):
         self.client.force_authenticate(user=self.staff)

@@ -5,10 +5,12 @@ Tagging app base data models
 from __future__ import annotations
 
 import re
-from typing import ClassVar, Self, cast
+from collections.abc import Callable
+from functools import partial
+from typing import ClassVar, Self, TypeVar, cast
 
 from django.core.exceptions import ObjectDoesNotExist, ValidationError
-from django.db import models, transaction
+from django.db import DatabaseError, IntegrityError, models, transaction
 from django.db.models import F, Q, Value
 from django.db.models.functions import Concat, Length, Replace, Substr
 from django.utils.functional import cached_property
@@ -399,6 +401,81 @@ class TagIsArchived(Tag.DoesNotExist):
 Tag.IsArchived = TagIsArchived
 
 
+_T = TypeVar("_T")
+
+# The most times a delete is tried before concurrent writes are allowed to fail it.
+_MAX_DELETE_ATTEMPTS = 3
+
+
+class ConcurrentDeleteError(Exception):
+    """
+    Raised when a tag or taxonomy delete gives up because other requests kept writing tagging records.
+
+    UNSTABLE: this exception is new, so its shape may change without a deprecation cycle.
+
+    Nothing was changed, and the same request can be made again. This is separate from a database error, so
+    that callers can tell "try again" apart from "something is wrong".
+    """
+
+
+class _ConcurrentWrite(Exception):
+    """Raised inside a delete attempt that finds another transaction changed what it had read."""
+
+
+def _retry_delete_on_concurrent_write(attempt: Callable[[], _T]) -> _T:
+    """
+    Run ``attempt`` in a transaction and return its result, trying again if a concurrent write got in its way.
+
+    An attempt writes first and then checks whether another transaction changed what it had read. If one did,
+    or if the database refuses the delete, the attempt is rolled back and the next one reads the new state.
+
+    When the caller is already in a transaction, each attempt is a savepoint, and the caller's transaction stays
+    usable after a failed attempt. A database deadlock is the exception: it raises ``OperationalError``, which is
+    not retried, and the database rolls back the caller's whole transaction.
+
+    :raises ConcurrentDeleteError: If the last of the attempts fails one of its own checks.
+    :raises IntegrityError: If the last attempt is refused, by the database or by a ``PROTECT`` or ``RESTRICT``
+        foreign key (``ProtectedError`` and ``RestrictedError`` are both an ``IntegrityError``). It is raised as it
+        is, since a refusal that survives every attempt may not be a concurrent write at all.
+    """
+    for attempt_number in range(1, _MAX_DELETE_ATTEMPTS + 1):
+        is_last_attempt = attempt_number == _MAX_DELETE_ATTEMPTS
+        try:
+            with transaction.atomic():
+                return attempt()
+        except IntegrityError:
+            # ``ProtectedError`` and ``RestrictedError`` are both an ``IntegrityError``, so this covers them too.
+            if is_last_attempt:
+                raise
+        except _ConcurrentWrite as exc:
+            if is_last_attempt:
+                raise ConcurrentDeleteError(
+                    f"Gave up after {_MAX_DELETE_ATTEMPTS} attempts, because other requests kept writing tagging "
+                    "records."
+                ) from exc
+    raise AssertionError("The last attempt returns or raises.")
+
+
+def _split_archive_and_delete(
+    tags_to_remove_by_id: dict[int, Tag], deletion_locked_tag_ids: set[int],
+) -> tuple[set[int], set[int]]:
+    """
+    Split the tags in ``tags_to_remove_by_id`` into the ids to archive and the ids to delete.
+
+    A tag is archived if it is in ``deletion_locked_tag_ids`` or is above a tag that is. Every other tag is
+    deleted.
+    """
+    tag_ids_to_archive: set[int] = set()
+    for deletion_locked_tag_id in deletion_locked_tag_ids:
+        # Walk up from each locked tag, stopping at the edge of the tags to remove or at a tag already handled.
+        tag_id: int | None = deletion_locked_tag_id
+        while tag_id is not None and tag_id in tags_to_remove_by_id and tag_id not in tag_ids_to_archive:
+            tag_ids_to_archive.add(tag_id)
+            tag_id = tags_to_remove_by_id[tag_id].parent_id
+    tag_ids_to_delete = set(tags_to_remove_by_id) - tag_ids_to_archive
+    return tag_ids_to_archive, tag_ids_to_delete
+
+
 class Taxonomy(models.Model):
     """
     Represents a namespace and rules for a group of tags.
@@ -744,10 +821,21 @@ class Taxonomy(models.Model):
             if archived:
                 raise ValueError(f"Cannot add a tag under the archived tag '{archived.value}'.")
 
-        tag = Tag.objects.create(
-            taxonomy=self, value=tag_value, parent=parent, external_id=external_id or ""  # save() fills in a blank one
-        )
-        tag.full_clean()
+        with transaction.atomic():
+            tag = Tag.objects.create(
+                taxonomy=self,
+                value=tag_value,
+                parent=parent,
+                external_id=external_id or "",  # save() fills in a blank one
+            )
+            tag.full_clean()
+            # The taxonomy, the parent, or a tag above the parent may have been archived since the checks above, so
+            # they are made again, and the new tag is rolled back if any was.
+            new_tag = self.tag_set.filter(pk=tag.pk)
+            if not new_tag.unarchived().exists() or new_tag.in_archived_subtree().exists():
+                raise ValueError(
+                    "add_tag() doesn't work for archived taxonomies or under archived tags. They cannot be modified."
+                )
 
         return tag
 
@@ -756,7 +844,8 @@ class Taxonomy(models.Model):
         Update an existing Tag in Taxonomy and return it. Currently only
         supports updating the Tag's value.
 
-        Raises ValueError if the taxonomy or the tag is archived.
+        Raises ValueError if the taxonomy or the tag is archived, and Tag.DoesNotExist if the tag is not in this
+        taxonomy or is deleted while this method runs.
         """
         if self.allow_free_text:
             raise ValueError(
@@ -778,14 +867,37 @@ class Taxonomy(models.Model):
         if tag_to_update.archived:
             raise ValueError(f"Cannot update the archived tag '{tag_to_update.value}'.")
         tag_to_update.value = new_value
-        tag_to_update.save()
+        try:
+            with transaction.atomic():
+                # `archived` is left out, so an archive made since the tag was read isn't overwritten.
+                tag_to_update.save(update_fields=["value", "lineage", "depth", "parent", "external_id"])
+                # The tag or the taxonomy may have been archived since the checks above, so they are made again,
+                # and the rename is rolled back if either was.
+                if not self.tag_set.unarchived().filter(pk=tag_to_update.pk).exists():
+                    raise ValueError(
+                        "update_tag() doesn't work for archived taxonomies or tags. They cannot be modified."
+                    )
+        except DatabaseError as exc:
+            # A save with `update_fields` raises this when it updates no row, which means the tag was deleted
+            # since it was read.
+            if self.tag_set.filter(pk=tag_to_update.pk).exists():
+                raise
+            raise Tag.DoesNotExist(f"Tag '{tag}' was deleted before it could be updated.") from exc
         return tag_to_update
 
     def delete_tags(self, tags: list[str], with_subtags: bool = False):
         """
-        Delete the Taxonomy Tags provided. If any of them have children and
-        the `with_subtags` is not set to `True` it will fail, otherwise
-        the sub-tags will be deleted as well.
+        Delete the Taxonomy Tags provided. With `with_subtags`, their sub-tags are deleted as well.
+
+        A tag is archived instead if it, or any tag beneath it, has a deletion-locked association (``ObjectTag``).
+
+        :raises ValueError: If the taxonomy is free-text or read-only, if a value is not a tag of this taxonomy, or
+            if a tag has unarchived sub-tags, at any depth, and `with_subtags` is not `True`.
+        :raises ConcurrentDeleteError: If tags or deletion locks kept being added beneath these tags on every
+            attempt.
+        :raises ProtectedError: If another model still protects from deletion a tag that is not archived by the rule
+            above.
+        :raises IntegrityError: If the database refused every attempt to delete the tags.
         """
         if self.allow_free_text:
             raise ValueError(
@@ -797,24 +909,84 @@ class Taxonomy(models.Model):
                 "delete_tags() doesn't work for read-only taxonomies. They cannot be modified."
             )
 
-        tags_to_delete = self.tag_set.filter(value__in=tags)
+        _retry_delete_on_concurrent_write(partial(self._delete_or_archive_tags, tags, with_subtags))
 
-        if tags_to_delete.count() != len(tags):
+    def _delete_or_archive_tags(self, tags: list[str], with_subtags: bool) -> None:
+        """
+        Make one attempt at ``delete_tags()``. Needs a transaction.
+
+        The checks after the writes catch a tag or a deletion lock that another transaction added after the
+        reads, and raise so that this attempt is rolled back and made again. They do not catch this case: a
+        deletion-locked association had already lost its tag, because that tag was deleted earlier, and another
+        transaction links it to one of these tags after the reads.
+        """
+        tags_to_remove_by_id = self._get_tags_and_all_their_subtags_by_id(tags, with_subtags)
+        # `deletion_locked` is a field of the association (``ObjectTag``), not of the tag.
+        deletion_locked_object_tags = ObjectTag.objects.filter(
+            tag_id__in=list(tags_to_remove_by_id), deletion_locked=True,
+        )
+        tag_ids_to_archive, tag_ids_to_delete = _split_archive_and_delete(
+            tags_to_remove_by_id, set(deletion_locked_object_tags.values_list("tag_id", flat=True)),
+        )
+        if tag_ids_to_archive:
+            self.tag_set.filter(id__in=tag_ids_to_archive).update(archived=True)
+
+        if tag_ids_to_delete:
+            # Deleting a tag clears the tag of its associations. A deletion-locked association in this taxonomy
+            # that has no tag after the delete, and had one before, is one this delete should have archived for.
+            locked_object_tags_without_tag = self.objecttag_set.filter(deletion_locked=True, tag__isnull=True)
+            ids_without_tag_before_delete = set(locked_object_tags_without_tag.values_list("pk", flat=True))
+            # Deleting the tag at the top of each subtree is enough, since the cascade from ``Tag.parent`` removes
+            # the tags beneath it. A tag is at the top if its parent is not deleted with it.
+            top_tag_ids_to_delete = [
+                tag_id
+                for tag_id in tag_ids_to_delete
+                if tags_to_remove_by_id[tag_id].parent_id not in tag_ids_to_delete
+            ]
+            _total, deleted = self.tag_set.filter(id__in=top_tag_ids_to_delete).delete()
+            # The count shows that the cascade removed as many tags as were read. A tag that was read and is still
+            # there shows that they were not the same tags: another request moved it out from beneath these tags.
+            if (
+                deleted.get(Tag._meta.label, 0) != len(tag_ids_to_delete)
+                or Tag.objects.filter(id__in=tag_ids_to_delete).exists()
+            ):
+                raise _ConcurrentWrite("Tags were added, removed, or moved beneath the tags being deleted.")
+            if locked_object_tags_without_tag.exclude(pk__in=ids_without_tag_before_delete).exists():
+                raise _ConcurrentWrite("A tag association was deletion-locked while its tag was being deleted.")
+
+        # Every tag that was read beneath an archived tag has been archived or deleted by now. One that is there
+        # was added by another request meanwhile, and the deleted-row count above can't show that.
+        tags_beneath_archived_tags = self.tag_set.filter(parent_id__in=tag_ids_to_archive)
+        if tag_ids_to_archive and tags_beneath_archived_tags.exclude(id__in=tag_ids_to_archive).exists():
+            raise _ConcurrentWrite("A tag was added beneath a tag being archived.")
+
+    def _get_tags_and_all_their_subtags_by_id(self, tags: list[str], with_subtags: bool) -> dict[int, Tag]:
+        """
+        Return this taxonomy's tags named in ``tags``, and every tag beneath them, by id.
+
+        Sub-tags are found through ``parent_id``, as the cascade from ``Tag.parent`` finds them, and archived ones
+        are included.
+
+        Raises ValueError if a value in ``tags`` is not a tag of this taxonomy, or if a tag has unarchived sub-tags
+        and ``with_subtags`` is false.
+        """
+        parent_tags = list(self.tag_set.filter(value__in=tags))
+        if len(parent_tags) != len(tags):
             # If they do not match that means there is one or more Tag ID(s)
             # provided that do not belong to this Taxonomy
             raise ValueError("Invalid tag id provided or tag id does not belong to taxonomy")
 
-        # Check if any Tag contains subtags (children)
-        contains_children = tags_to_delete.filter(children__isnull=False).distinct().exists()
-
-        if contains_children and not with_subtags:
-            raise ValueError(
-                "Tag(s) contain children, `with_subtags` must be `True` for "
-                "all Tags and their subtags (children) to be deleted."
-            )
-
-        # Delete the Tags with their subtags if any
-        tags_to_delete.delete()
+        tags_to_remove_by_id = {tag.pk: tag for tag in parent_tags}
+        while parent_tags:
+            child_tags = list(self.tag_set.filter(parent_id__in=[tag.pk for tag in parent_tags]))
+            if not with_subtags and any(not tag.archived for tag in child_tags):
+                raise ValueError(
+                    "Tag(s) contain children, `with_subtags` must be `True` for "
+                    "all Tags and their subtags (children) to be deleted."
+                )
+            parent_tags = [tag for tag in child_tags if tag.pk not in tags_to_remove_by_id]
+            tags_to_remove_by_id.update((tag.pk, tag) for tag in parent_tags)
+        return tags_to_remove_by_id
 
     def validate_value(self, value: str) -> bool:
         """

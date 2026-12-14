@@ -425,7 +425,7 @@ def test_create_asset_and_version_queries(
     """Create an asset and version with the specified permissions"""
     path = "black.png"
 
-    with django_assert_num_queries(24):
+    with django_assert_num_queries(23):
         api.create_asset_and_version(
             lp.id,
             path=path,

@@ -23,7 +23,7 @@ from django.db.transaction import atomic, on_commit
 from openedx_django_lib.fields import create_hash_digest
 
 from . import signals
-from .contextmanagers import DraftChangeLogContext
+from .contextmanagers import draft_change_log_context, get_active_draft_change_log
 from .models import (
     Draft,
     DraftChangeLog,
@@ -668,7 +668,7 @@ def _publish_from_drafts(
     be created, and no events emitted; this is the only circumstance where a
     ``PublishLog`` will not be returned.
     """
-    if DraftChangeLogContext.get_active_draft_change_log(learning_package_id) is not None:
+    if get_active_draft_change_log(learning_package_id) is not None:
         raise ValidationError(
             f"Cannot publish learning package {learning_package_id} while in bulk_draft_changes_for()."
         )
@@ -1190,22 +1190,28 @@ def set_draft_version(
         # block is bookkeeping in our DraftChangeLog.
         draft.version_id = publishable_entity_version_pk
 
-        # Validate the entity
+        # Validate the entity. We grab the learning package ID in the same
+        # query, since we need it below and the Draft's entity relation isn't
+        # loaded if get_or_create() just created the Draft.
         if publishable_entity_version_pk is not None:
-            if draft.entity.id != PublishableEntityVersion.objects.only("entity_id").get(
-                pk=publishable_entity_version_pk
-            ).entity_id:
+            version_entity_id, learning_package_id = (
+                PublishableEntityVersion.objects
+                                        .values_list("entity_id", "entity__learning_package_id")
+                                        .get(pk=publishable_entity_version_pk)
+            )
+            if draft.entity_id != version_entity_id:
                 invalid_pev = PublishableEntityVersion.objects.get(pk=publishable_entity_version_pk)
                 raise ValidationError(
                     f"Entity mismatch - the specified PublishableEntityVersion ({repr(invalid_pev)}) does not match "
                     f"the PublishableEntity ({repr(draft.entity)})."
                 )
+        else:
+            learning_package_id = draft.entity.learning_package_id
 
         # Check to see if we're inside a context manager for an active
         # DraftChangeLog (i.e. what happens if the caller is using the public
         # bulk_draft_changes_for() API call), or if we have to make our own.
-        learning_package_id = draft.entity.learning_package_id
-        active_change_log = DraftChangeLogContext.get_active_draft_change_log(
+        active_change_log = get_active_draft_change_log(
             learning_package_id
         )
         if active_change_log:
@@ -1250,7 +1256,7 @@ def set_draft_version(
             # expensive, and would result in a lot of wasted queries if we did
             # it for every change will inside an active change log context.
             #
-            # Therefore we'll let DraftChangeLogContext do that work when it
+            # Therefore we'll let bulk_draft_changes_for() do that work when it
             # exits its context.
         else:
             # This means there is no active DraftChangeLog, so we create our own
@@ -2031,7 +2037,7 @@ def reset_drafts_to_published(
     if not draft_qset:
         return
 
-    active_change_log = DraftChangeLogContext.get_active_draft_change_log(learning_package_id)
+    active_change_log = get_active_draft_change_log(learning_package_id)
 
     # If there's an active DraftChangeLog, we're already in a transaction, so
     # there's no need to open a new one.
@@ -2132,7 +2138,7 @@ def bulk_draft_changes_for(
     learning_package_id: LearningPackage.ID,
     changed_by: int | None = None,
     changed_at: datetime | None = None
-) -> DraftChangeLogContext:
+) -> ContextManager[DraftChangeLog]:
     """
     Context manager to do a single batch of Draft changes in.
 
@@ -2164,7 +2170,7 @@ def bulk_draft_changes_for(
     """
     if not changed_at:
         changed_at = datetime.now(tz=timezone.utc)
-    return DraftChangeLogContext(
+    return draft_change_log_context(
         learning_package_id,
         changed_at=changed_at,
         changed_by=changed_by,
