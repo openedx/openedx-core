@@ -1,26 +1,42 @@
 digraph pathway_fulfillment_models {
     rankdir=LR;
     fontname="Helvetica";
-    node [shape=box, style=rounded, fontname="Helvetica", fontsize=11];
+    nodesep=0.35;
+    node [shape=box, style="rounded,filled", fillcolor=white, fontname="Helvetica", fontsize=11];
     edge [fontname="Helvetica", fontsize=10];
 
-    // Every arrow: A -> B means A refers to B. The grey boxes are Item content, drawn in full in
-    // pathway-item-content-models.dot.
+    // A single-headed arrow, A -> B, means A refers to B. The one double-headed arrow is a link model.
 
-    user [label="User"];
-    item [label="PathwayItem", color="#808080", fontcolor="#4d4d4d"];
-    option [label="FulfillmentOption", color="#808080", fontcolor="#4d4d4d"];
+    user [label=<<B>User</B>>];
 
-    status [label=<PathwayItemStatus<BR/><BR/><B>is_fulfilled: bool</B><BR/>is_started: bool>];
-    update [label=<PathwayItemStatusUpdate<BR/>(append-only)<BR/><BR/>is_fulfilled, is_started<BR/>dates, for display<BR/>cause, and who and why if staff>];
-    plugin [label="extra detail,\ndefined by a plugin", style="rounded,dashed"];
+    subgraph cluster_status {
+        label="Learner status"; labeljust=l; fontsize=11; fontcolor="#4d4d4d";
+        style="rounded,filled"; fillcolor="#f2faf2"; color="#8fbf8f";
+        status [label=<<B>PathwayItemStatus</B><BR/><BR/>is_fulfilled<BR/>is_started>];
+        update [label=<<B>PathwayItemStatusUpdate</B><BR/>(append-only)<BR/><BR/>is_fulfilled, is_started<BR/>dates, for display<BR/>cause, and who and why if staff>];
+        extension [label="extra detail,\ndefined by a plugin", style="rounded,dashed,filled"];
+    }
+
+    subgraph cluster_content {
+        label="Item content"; labeljust=l; fontsize=11; fontcolor="#4d4d4d";
+        style="rounded,filled"; fillcolor="#f7f7f2"; color="#c2c29d";
+        item [label=<<B>PathwayItem</B>>];
+        iversion [label=<<B>PathwayItemVersion</B>>];
+        option [label=<<B>FulfillmentOption</B><BR/><BR/><I>persists across versions,<BR/>never edited</I>>];
+        courserun [label=<<B>CourseRunFulfillmentOption</B><BR/><BR/>course_run>];
+        subtypes [label="other sub-types,\ndefined by plugins", style="rounded,dashed,filled"];
+    }
 
     status -> user [label="learner"];
     status -> item [label="status for"];
     status -> update [label="decided by"];
     update -> status [label="history of", style=dashed];
     update -> option [label="standing with\n(empty for a waiver)"];
-    option -> item [label="belongs to", color="#808080", fontcolor="#4d4d4d"];
+    extension -> update [label="extends", arrowhead=onormal, style=dashed];
 
-    plugin -> update [label="extends", arrowhead=onormal, style=dashed];
+    iversion -> item [label="version of"];
+    option -> item [label="belongs to"];
+    iversion -> option [dir=both, label=<<B>PathwayItemVersionFulfillmentOption</B><BR/>a version offers an option,<BR/>with a priority>];
+    courserun -> option [label="is a", arrowhead=onormal];
+    subtypes -> option [label="is a", arrowhead=onormal, style=dashed];
 }

@@ -12,7 +12,7 @@
 
 .. contents::
    :local:
-   :depth: 2
+   :depth: 3
 
 Status
 ******
@@ -105,17 +105,22 @@ changes, it needs to implement that itself (for example, the platform can freeze
 Apart from syncing, only staff change an Item's status, by granting or withdrawing a waiver or by withdrawing
 fulfillment by hand. Both are described below.
 
-Models: Item content
-====================
+Models
+======
 
-These models, all in ``openedx_learning``, define what it takes to fulfill an Item.
+.. Run `dot -Tsvg images/pathway-fulfillment-models.dot > images/pathway-fulfillment-models.svg` to regenerate the
+   diagram after making changes to `images/pathway-fulfillment-models.dot`.
 
-.. Run `dot -Tsvg images/pathway-item-content-models.dot > images/pathway-item-content-models.svg` to regenerate
-   the diagram after making changes to `images/pathway-item-content-models.dot`.
-
-.. image:: images/pathway-item-content-models.svg
-   :alt: The Item, its versions, its fulfillment options, and which versions offer which options
+.. image:: images/pathway-fulfillment-models.svg
+   :alt: The Item content models and the learner status models, and how they refer to each other
    :width: 100%
+
+All of these live in ``openedx_learning``.
+
+Item content
+------------
+
+These models define what it takes to fulfill an Item.
 
 A ``PathwayItem`` is published in versions, each one a ``PathwayItemVersion``.
 
@@ -130,10 +135,10 @@ within that version. A version offers some of its Item's options, but doesn't ow
 Options are never edited. An option holds what its evaluator's answer depends on, so changing any of that means
 making a new option.
 
-Models: Item status
-===================
+Learner status
+--------------
 
-These two models, also in ``openedx_learning``, record where each learner stands.
+These two models record where each learner stands with an Item.
 
 ``PathwayItemStatusUpdate`` is an append-only history. Each row states where one learner stands with one
 ``FulfillmentOption`` at the moment the row was written: whether they fulfill it, whether they have started on it,
@@ -145,13 +150,6 @@ and their reason. Rows are never changed or deleted. This history is the record 
 history each time an update is added. It holds two booleans, ``is_fulfilled`` and ``is_started``, and a link to the
 update that decided them. Whether a Pathway is fulfilled depends on ``is_fulfilled`` and nothing else. A learner
 with no status for an Item has not started it.
-
-.. Run `dot -Tsvg images/pathway-fulfillment-models.dot > images/pathway-fulfillment-models.svg` to regenerate the
-   diagram after making changes to `images/pathway-fulfillment-models.dot`.
-
-.. image:: images/pathway-fulfillment-models.svg
-   :alt: The status and status update models, and the Item and option they refer to
-   :width: 100%
 
 Both belong to the Item, not to a version of the Item or of the Pathway. Authors can publish new versions of
 either and a learner's status carries across.
