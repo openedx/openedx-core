@@ -87,7 +87,7 @@ on demand.
 
 Two important and desirable consequences follow from this:
 
-1. GETs of learning-facing pages don't run plugin code. Plugged-in fulfillment
+1. GETs of learner-facing pages don't run plugin code. Plugged-in fulfillment
    options are evaluated only by event handlers and staff actions.
 2. A learner's exact status of an Item has its own lifecycle separate from the
    underlying fulfillment criteria. Concretely speaking: if a learner fulfills an
@@ -153,7 +153,7 @@ it, taking the first row that matches:
 
 We derive "In Progress" vs. "Not Passed" from the dates. If we had stored "In Progress"
 directly, then we'd have to do something convoluted to ensure it transitioned into "Not Passed"
-after the fulfillment deadline. The dates are all auxillary; the only business-critical flag
+after the fulfillment deadline. The dates are all auxiliary; the only business-critical flag
 on the status is ``is_fulfilled``.
 
 A sub-type that needs to keep more detail can define a model extending ``PathwayItemStatusUpdate``. Core only ever
@@ -213,10 +213,10 @@ evaluators.
     def sync_item_fulfillments(options: Iterable[FulfillmentOption], users: Iterable[User]) -> None:
         """
         Call the evaluator for the given options and users, and compare the result for
-        each (option x user) with the latest PathwayItemStatusUpdate.
+        each (option x user) with the source's latest PathwayItemStatusUpdate.
 
         Where they differ, append a new PathwayItemStatusUpdate and possibly
-        edit the PathwayItemStatus. Where they match, dont't write anything.
+        edit the PathwayItemStatus. Where they match, don't write anything.
         Whenever `is_fulfilled` changes for an item, emit an event.
         """
 
@@ -237,12 +237,24 @@ Certain core actions can leave learners' Item statuses out of date. The core wil
   event.
 
 Furthermore, a change in a fulfillment *source* can leave learners' Item statuses out of date.
-Plugins are responsible for calling ``sync_item_fulfillments`` in these cases. For example:
+Plugins are responsible for calling ``sync_item_fulfillments`` in these cases. For example,
+to implement course run fulfillment, the platform will handle several cases:
 
-* **An event from the sub-type's source.** For course runs, the platform handles
-  ``COURSE_PASSING_STATUS_UPDATED`` and course enrollment, and syncs that learner against that course run. The
-  handler does not interpret the event. It treats it only as a prompt to sync. Enrolling, passing, lapsing and
-  repeated events therefore all take the same path, and a missed event is corrected by the next one.
+* **Passing or un-passing a course.** Upon receiving
+  ``COURSE_PASSING_STATUS_UPDATED``, the platform will sync pathway
+  fulfillments for that learner against that course run. The handler does not
+  interpret the event. It treats it only as a prompt to sync. Passing, lapsing
+  and repeated events therefore all take the same path, and a missed event is
+  corrected by the next one.
+* **Course enrollment and unenrollment.** Upon receiving an enrollment event, associated fulfillment
+  options will be re-synced, potentially causing Item(s) to go from "Not Started" to
+  "In Progress" or vice-versa.
+* **End date changing.** Upon course publish, if its end date has changed, then
+  associated fulfillment options will need to be re-synced in order to catch any
+  new transitions to or from "Not Passed".
+* **Support course reset.** This needs to be handled on its own, because it
+  does not trigger ``COURSE_PASSING_STATUS_UPDATED`` yet can still move a
+  learner from "Passed" back to "In Progress".
 
 **Withdrawing fulfillment by hand.** Staff can add an update saying that a learner does not fulfill an Item through
 some source. The next sync that finds otherwise writes over it. So for an option the Item still offers, it does not
