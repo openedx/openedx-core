@@ -176,8 +176,10 @@ Plugins register ``FulfillmentOption`` sub-classes and their evaluator
 functions (they may be registered in separate modules; for example, the
 CourseRun fulfillment sub-type will be defined as a core model, but the
 evaluator function will need to live in openedx-platform alongside grades). The
-sync functions are provided by openedx-core and call out to the plugged-in
-evaluators.
+sync functions are provided by openedx-core: they call out to the plugged-in
+evaluators, and push the results into ``PathwayItemStatusUpdate``. Finally, the
+core-defined **roll-up** process responds by pushing an updated ``PathwayItemStatus``,
+if the Item's status has changed.
 
 .. code-block:: python
 
