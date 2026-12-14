@@ -98,8 +98,8 @@ Does this mean an Item's status can drift from its source data? Not on purpose. 
 status follows whatever the evaluator reports, whether that grants fulfillment or takes it away. There is no
 "stickiness" at this layer. If a fulfillment source wants a learner to keep credit after the underlying data
 changes, it needs to implement that itself (for example, the platform can freeze grades once a course has ended).
-The two exceptions, both described below, are when an author removes a fulfillment option and when staff withdraw
-fulfillment by hand.
+Apart from syncing, only staff change an Item's status, by granting or withdrawing a waiver or by withdrawing
+fulfillment by hand. Both are described below.
 
 What is stored
 ==============
@@ -260,16 +260,15 @@ to implement course run fulfillment, the platform will handle several cases:
   does not trigger ``COURSE_PASSING_STATUS_UPDATED`` yet can still move a
   learner from "Passed" back to "In Progress".
 
-**Withdrawing fulfillment by hand.** Staff can add an update saying that a learner does not fulfill an Item through
-some source. The next sync that finds otherwise writes over it. So for an option the Item still offers, it does not
-last: if a learner meets an option the author published, the Item is fulfilled, and the way to disagree with that
-is to change the option or the learner's grade. For an option the Item no longer offers, it does last, because a
-removed option is only kept in sync for learners who still fulfill the Item through it. This is how to take back
-credit earned through an option that should never have been offered: remove the option, then withdraw it from the
-learners who used it.
 
-**Fulfilling a whole Pathway.** What it takes to fulfill a Pathway, and what happens once a learner has, is the
-subject of a separate ADR. It builds on Item statuses and their events, and adds no plugin code.
+Finally, for rare cases where a learner's fulfillment has lapsed but the plugin
+fails to automatically push an update, staff can use Django admin to **withdraw
+fulfillment by hand**. They do so by adding a ``PathwayItemStatusUpdate`` with
+``is_fulfilled = False``. However, the next sync that finds otherwise may
+overwrite it back to ``is_fulfilled = True``. So, this action only makes sense
+when coupled with (a) changing the underlying fulfillment source data and/or
+(b) removing the fulfillment option from the Item. To handle the opposite case
+(fulfillment needs to be **granted by hand**), a *Waiver* can be used, described below.
 
 Waivers
 =======
@@ -359,6 +358,13 @@ not a specification.
         """
         options = ...  # the CompetencyFulfillmentOptions for this tag
         sync_item_fulfillments(options, [user])
+
+Fulfilling the Pathway as a whole
+=================================
+
+A pathway is fulfilled when all items are fulfilled.
+The detailed rules and implications of this, and their relationship to Pathway Certificates,
+will be the subject of a soon-to-follow ADR.
 
 Alternatives Considered
 ***********************
