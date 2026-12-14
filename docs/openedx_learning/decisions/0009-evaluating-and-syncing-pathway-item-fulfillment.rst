@@ -124,13 +124,15 @@ These models define what it takes to fulfill an Item.
 
 A ``PathwayItem`` is published in versions, each one a ``PathwayItemVersion``.
 
-``FulfillmentOption`` is one way of fulfilling an Item, e.g. "pass course run a+b+c". Sub-types are plugged in.
-``CourseRunFulfillmentOption`` is the only one for now. Options belong to the Item and persist across its versions.
-So "pass course run a+b+c" is the same row in v3 of an Item as in v6, and it is still there after v7 stops offering
-it.
+``FulfillmentOption`` is one way of fulfilling an Item, e.g. "pass course run ``course-v1:Org+A+1``". Sub-types
+are plugged in. ``CourseRunFulfillmentOption`` is the only one for now. Options belong to the Item and persist
+across its versions. So "pass course run ``course-v1:Org+A+1``" is the same row in v3 of an Item as in v6.
 
 ``PathwayItemVersionFulfillmentOption`` says that a version *offers* an option, and holds the option's priority
-within that version. A version offers some of its Item's options, but doesn't own them.
+within that version.
+
+Learner status updates, described below, hang off of the ``FulfillmentOption``. An update can stay valid even after
+later Item versions stop offering its option, which is why the option needs to be long-lived.
 
 Options are never edited. An option holds what its evaluator's answer depends on, so changing any of that means
 making a new option.

@@ -8,6 +8,8 @@ digraph pathway_item_content_models {
 
     // A solid arrow, A -> B, means A holds a reference to B. A hollow arrowhead means "is a".
     // Dashed boxes and arrows are things defined by plugins.
+    // Declaration order matters to the layout: it is what puts PathwayItemVersion above FulfillmentOption,
+    // and the plug-in boxes below the Item content region.
 
     subgraph cluster_content {
         label="Item content"; labeljust=l; fontsize=11; fontcolor="#4d4d4d";
@@ -16,18 +18,19 @@ digraph pathway_item_content_models {
         iversion [label=<<B>PathwayItemVersion</B>>];
         option [label=<<B>FulfillmentOption</B><BR/><BR/><I>persists across versions,<BR/>never edited</I>>];
         item [label=<<B>PathwayItem</B>>];
+        { rank=same; iversion -> option [style=invis]; }
     }
 
     courserun [label=<<B>CourseRunFulfillmentOption</B>>];
-    run [label=<<B>CourseRun</B>>];
     subtypes [label="other sub-types,\ndefined by plugins", style="rounded,dashed,filled"];
+    run [label=<<B>CourseRun</B>>];
 
     offer -> iversion [label="this version..."];
     offer -> option [label="...offers this option"];
     iversion -> item [label="version of"];
     option -> item [label="belongs to"];
 
-    courserun -> option [label="is a", arrowhead=onormal];
-    subtypes -> option [label="is a", arrowhead=onormal, style=dashed];
+    option -> courserun [label="is a", dir=back, arrowtail=onormal];
+    option -> subtypes [label="is a", dir=back, arrowtail=onormal, style=dashed];
     courserun -> run [label="course_run"];
 }

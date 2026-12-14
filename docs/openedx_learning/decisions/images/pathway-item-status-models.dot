@@ -24,7 +24,7 @@ digraph pathway_item_status_models {
 
     extension -> update [label="extends", arrowhead=onormal, style=dashed];
     update -> status [label="history of"];
-    status -> update [label="decided by", style=dashed, constraint=false];
+    status -> update [label="rolled-up from", style=dashed, constraint=false];
 
     update -> option [label="tracks\n(NULL for waiver)"];
     status -> item [label="status for"];

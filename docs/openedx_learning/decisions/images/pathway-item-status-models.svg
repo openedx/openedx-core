@@ -72,7 +72,7 @@
 <title>status&#45;&gt;update</title>
 <path fill="none" stroke="black" stroke-dasharray="5,2" d="M499.51,-96.32C489.91,-97.02 480.06,-97.62 470.75,-98 440.26,-99.24 406.96,-99.03 376.98,-98.28"/>
 <polygon fill="black" stroke="black" points="377.27,-94.79 367.18,-98.01 377.08,-101.78 377.27,-94.79"/>
-<text xml:space="preserve" text-anchor="middle" x="432.5" y="-100.64" font-family="Helvetica,sans-Serif" font-size="10.00">decided by</text>
+<text xml:space="preserve" text-anchor="middle" x="432.5" y="-100.64" font-family="Helvetica,sans-Serif" font-size="10.00">rolled&#45;up from</text>
 </g>
 <!-- item -->
 <g id="node5" class="node">

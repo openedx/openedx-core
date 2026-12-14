@@ -34,9 +34,9 @@ digraph pathway_fulfillment_flow {
     }
 
     sync [label="sync_item_fulfillments"];
-    updates [label="status updates\n(append-only)", shape=cylinder, style=""];
+    updates [label=<<B>PathwayItemStatusUpdate</B><BR/>(append-only)>, shape=cylinder, style=""];
     rollup [label="roll-up"];
-    rows [label="statuses", shape=cylinder, style=""];
+    rows [label=<<B>PathwayItemStatus</B>>, shape=cylinder, style=""];
     pages [label="learner pages\n(outline, dashboard)"];
     pathway [label="Pathway fulfillment\n(a separate ADR)"];
     waiver [label="staff waiver\nor withdrawal", shape=ellipse];
