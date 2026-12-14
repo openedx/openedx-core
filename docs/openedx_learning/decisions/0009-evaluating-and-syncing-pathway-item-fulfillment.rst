@@ -89,13 +89,17 @@ Two important and desirable consequences follow from this:
 
 1. GETs of learner-facing pages don't run plugin code. Plugged-in fulfillment
    options are evaluated only by event handlers and staff actions.
-2. A learner's exact status of an Item has its own lifecycle separate from the
-   underlying fulfillment criteria. Concretely speaking: if a learner fulfills an
-   item because they pass a course, but then their grade drops below passing, they
-   do not necessarily lose their item fulfillment (the exact logic here will depend
-   on business needs and may change over time; what matters is that they are
-   decoupled and only synced intentionally).
+2. A learner's Item status and status audit history are preserved regardless of the
+   integrity of the underlying fulfillment criteria, even in cases where the source
+   data is destructively modified or made unavailable (e.g., a fulfillment plugin is
+   uninstalled).
 
+Does this mean an Item's status can drift from its source data? Not on purpose. Whenever a source is synced, the
+status follows whatever the evaluator reports, whether that grants fulfillment or takes it away. There is no
+"stickiness" at this layer. If a fulfillment source wants a learner to keep credit after the underlying data
+changes, it needs to implement that itself (for example, the platform can freeze grades once a course has ended).
+The two exceptions, both described below, are when an author removes a fulfillment option and when staff withdraw
+fulfillment by hand.
 
 What is stored
 ==============
@@ -369,6 +373,12 @@ also gives waivers and uninstalled ``FulfillmentOption`` sub-types nowhere to li
 events would be the only history. This is one table fewer. It was not chosen because the events are a history only
 for sites that collect them, and when a learner loses credit towards a credential, someone will need to see what
 happened from the application's own data.
+
+**Let a sub-type opt into sticky fulfillment.** A ``FulfillmentOption`` sub-type could declare, with something
+like an ``is_fulfillment_sticky`` flag, that sync should never withdraw fulfillment once it is granted, even if the
+evaluator later says the learner no longer meets the option. This is not rejected, only left out for now. Nothing
+needs it yet, and without it there is one rule to remember: Item fulfillment moves with the source data. It could
+be added later without changing the models.
 
 **Sync learners before they enroll in a Pathway.** Statuses would be kept for every learner who takes a course run
 that some Item offers, whether or not they are enrolled in the Pathway. This would allow features such as telling a
