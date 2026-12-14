@@ -20,8 +20,6 @@ digraph pathway_fulfillment_models {
     subgraph cluster_content {
         label="Item content"; labeljust=l; fontsize=11; fontcolor="#4d4d4d";
         style="rounded,filled"; fillcolor="#f7f7f2"; color="#c2c29d";
-        subtypes [label="other sub-types,\ndefined by plugins", style="rounded,dashed,filled"];
-        courserun [label=<<B>CourseRunFulfillmentOption</B>>];
         option [label=<<B>FulfillmentOption</B><BR/><BR/><I>persists across versions,<BR/>never edited</I>>];
         offer [label=<<B>PathwayItemVersionFulfillmentOption</B><BR/><BR/>priority>];
         iversion [label=<<B>PathwayItemVersion</B>>];
@@ -30,6 +28,8 @@ digraph pathway_fulfillment_models {
 
     user [label=<<B>User</B>>];
     run [label=<<B>CourseRun</B>>];
+    courserun [label=<<B>CourseRunFulfillmentOption</B>>];
+    subtypes [label="other sub-types,\ndefined by plugins", style="rounded,dashed,filled"];
 
     // Learner status
     extension -> update [label="extends", arrowhead=onormal, style=dashed];
