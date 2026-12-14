@@ -6,6 +6,7 @@ Each test runs the delete in one thread and pauses it inside its transaction, th
 connection act while the first still holds its locks.
 """
 import threading
+import time
 from collections.abc import Callable, Iterator
 from datetime import datetime, timezone
 from decimal import Decimal
@@ -15,6 +16,7 @@ import pytest
 import rules
 from django.apps import apps
 from django.db import DatabaseError, IntegrityError, connection, transaction
+from django.db.models import ProtectedError
 from rules.permissions import permissions as rule_permissions
 
 from openedx_catalog.models import CourseRun
@@ -24,6 +26,7 @@ from openedx_learning.api import (
     GradedObjectScore,
     associate_competency_criterion,
     bulk_update_competency_criteria,
+    delete_or_archive_competency_criteria_group,
     delete_or_archive_competency_criterion,
     record_graded_object_statuses,
     update_competency_criteria_group,
@@ -441,17 +444,16 @@ def test_grade_write_and_hard_delete_fail_one_side_never_silently_delete_first(
     user,
 ) -> None:
     """
-    A grade write that races a hard delete already holding the criterion fails, usually with ``IntegrityError``.
+    A grade write that races a hard delete already holding the criterion fails with ``ObjectTag.DoesNotExist``.
 
-    The grade's status insert waits for the delete to commit and then fails the foreign-key check. If the
-    grade transaction also writes a ``StudentCompetencyStatus`` row, which takes a shared lock on the Tag,
-    the grade can instead lose with MySQL deadlock error 1213. The criterion is gone and no status row was
-    written.
+    The grade locks the criterion's tag association before it writes any status, and the delete is removing
+    that association, so the grade's lock waits for the delete to commit and then finds the row gone. The
+    criterion is gone and no status row was written.
     """
     _, criterion = leaf_and_criterion
     pause = pause_before_the_walk(monkeypatch)
     grade_reached, grade_release = threading.Event(), threading.Event()
-    # Already released: the grade's transaction ends as soon as its insert returns, so only the delete holds locks.
+    # Already released: the grade's transaction ends as soon as the grade call returns, so only the delete holds locks.
     grade_release.set()
     try:
         delete = start(delete_or_archive_competency_criterion, criterion.id, user)
@@ -462,7 +464,94 @@ def test_grade_write_and_hard_delete_fail_one_side_never_silently_delete_first(
         pause.release.set()
 
     assert delete.result().archived is False
-    with pytest.raises(IntegrityError):
+    with pytest.raises(ObjectTag.DoesNotExist):
         grade.result()
     assert not CompetencyCriterion.objects.filter(pk=criterion.pk).exists()
     assert not StudentCompetencyCriterionStatus.objects.filter(user=user).exists()
+
+
+def wait_until_tag_row_is_locked(tag: Tag) -> None:
+    """Wait for another connection to take the lock on ``tag``'s row, the first thing a delete does."""
+    deadline = time.monotonic() + WAIT_SECONDS
+    while not tag_row_is_locked(tag):
+        assert time.monotonic() < deadline, "the delete never took the Tag row lock"
+        time.sleep(0.05)
+
+
+def pause_before_the_first_status_write(monkeypatch: pytest.MonkeyPatch) -> PausePoint:
+    """Pause the grade write after it has set the deletion lock and before it writes its first status row."""
+    pause = PausePoint()
+    monkeypatch.setattr(cbe_api, "raise_status", pause.wrap(cbe_api.raise_status))
+    return pause
+
+
+@pytest.mark.parametrize("learner_progress", [False], ids=["hard delete"])
+def test_criterion_delete_waits_for_a_grade_write_that_has_set_the_deletion_lock(
+    leaf_and_criterion: tuple[CompetencyCriteriaGroup, CompetencyCriterion],
+    monkeypatch: pytest.MonkeyPatch,
+    start: Callable[..., Worker],
+    tag: Tag,
+    user,
+) -> None:
+    """
+    A hard delete that starts between a grade write's deletion lock and its first status row fails cleanly.
+
+    The grade holds the ObjectTag's row lock and next needs the criterion's. The delete takes the ObjectTag's
+    row lock before it touches the criterion, so it waits for the grade to commit and then fails on the new
+    status row with ``ProtectedError``. Taking the two row locks in the other order deadlocks here.
+    """
+    _, criterion = leaf_and_criterion
+    pause = pause_before_the_first_status_write(monkeypatch)
+    grade_reached, grade_release = threading.Event(), threading.Event()
+    grade_release.set()
+    try:
+        grade = start(_grade_then_wait, user.id, criterion.object_tag.object_id, grade_reached, grade_release)
+        pause.wait_until_reached()
+        delete = start(delete_or_archive_competency_criterion, criterion.id, user)
+        # The delete holds the Tag row lock and is still running, so it is past its status check and waiting on
+        # the ObjectTag row lock. Without this, a delete that was slow to start would only begin after the grade.
+        wait_until_tag_row_is_locked(tag)
+        assert delete.is_blocked()
+    finally:
+        pause.release.set()
+
+    grade.result()
+    with pytest.raises(ProtectedError):
+        delete.result()
+    assert StudentCompetencyCriterionStatus.objects.filter(criterion=criterion, user=user).exists()
+    assert ObjectTag.objects.get(pk=criterion.object_tag_id).deletion_locked is True
+    assert delete_or_archive_competency_criterion(criterion.id, user).archived is True
+
+
+@pytest.mark.parametrize("learner_progress", [False], ids=["hard delete"])
+def test_group_delete_waits_for_a_grade_write_that_has_set_the_deletion_lock(
+    leaf_and_criterion: tuple[CompetencyCriteriaGroup, CompetencyCriterion],
+    monkeypatch: pytest.MonkeyPatch,
+    start: Callable[..., Worker],
+    tag: Tag,
+    user,
+) -> None:
+    """
+    A group delete that starts between a grade write's deletion lock and its first status row archives the subtree.
+
+    The group delete takes the row locks of its subtree's ObjectTags before it deletes anything, so it waits for
+    the grade to commit, then finds the new status row and archives instead of deleting.
+    """
+    leaf, criterion = leaf_and_criterion
+    pause = pause_before_the_first_status_write(monkeypatch)
+    grade_reached, grade_release = threading.Event(), threading.Event()
+    grade_release.set()
+    try:
+        grade = start(_grade_then_wait, user.id, criterion.object_tag.object_id, grade_reached, grade_release)
+        pause.wait_until_reached()
+        delete = start(delete_or_archive_competency_criteria_group, leaf.id, user)
+        # As above: the delete is past its status check and waiting on the ObjectTag row locks.
+        wait_until_tag_row_is_locked(tag)
+        assert delete.is_blocked()
+    finally:
+        pause.release.set()
+
+    grade.result()
+    assert delete.result().archived is True
+    assert StudentCompetencyCriterionStatus.objects.filter(criterion=criterion, user=user).exists()
+    assert CompetencyCriterion.objects.get(pk=criterion.pk).archived is True

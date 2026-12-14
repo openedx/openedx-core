@@ -37,6 +37,24 @@ def create_course_level_group(
     )
 
 
+def make_criterion(
+    *,
+    group: CompetencyCriteriaGroup,
+    object_tag: ObjectTag,
+    rule_profile: CompetencyRuleProfile | None = None,
+    override: tuple[str, dict] | None = None,
+) -> CompetencyCriterion:
+    """Build a leaf CompetencyCriterion using whichever of rule_profile or override the caller passes."""
+    rule_type_override, rule_payload_override = override if override is not None else (None, None)
+    return CompetencyCriterion.objects.create(
+        group=group,
+        object_tag=object_tag,
+        rule_profile=rule_profile,
+        rule_type_override=rule_type_override,
+        rule_payload_override=rule_payload_override,
+    )
+
+
 def make_course_run(organization: Organization, course_code: str, run_code: str) -> CourseRun:
     """Create a CourseRun distinct from the `course_run` fixture, for the different-course tests."""
     catalog_course = CatalogCourse.objects.create(org=organization, course_code=course_code)

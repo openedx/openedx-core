@@ -12,7 +12,6 @@ from enum import Enum
 from django.core.exceptions import ValidationError
 from django.db.models import QuerySet
 from django.db.transaction import atomic
-from django.db.utils import IntegrityError
 from typing_extensions import TypeVar  # for 'default=...'
 
 from ..publishing import api as publishing_api
@@ -24,14 +23,7 @@ from ..publishing.models import (
     PublishableEntityVersion,
     PublishableEntityVersionMixin,
 )
-from .models import (
-    Container,
-    ContainerImplementationMissingError,
-    ContainerType,
-    ContainerVersion,
-    EntityList,
-    EntityListRow,
-)
+from .models import Container, ContainerImplementationMissingError, ContainerVersion, EntityList, EntityListRow
 
 # A few of the APIs in this file are generic and can be used for Containers in
 # general, or e.g. Units (subclass of Container) in particular. These type
@@ -170,12 +162,20 @@ def create_container(
             created_by,
             can_stand_alone=can_stand_alone,
         )
-        container = container_cls.objects.create(
+        container = container_cls(
             publishable_entity=publishable_entity,
             container_code=container_code,
             learning_package_id=learning_package_id,
             container_type=container_cls.get_container_type(),
         )
+        # Container subclasses use multi-table inheritance. Because the primary
+        # key is already set (it's the PublishableEntity's), a plain save()
+        # would first try an UPDATE on the parent Container table before
+        # falling back to an INSERT, and objects.create() only forces the
+        # INSERT for the subclass's own table. We know this is a new row, so
+        # force the INSERT on the parent Container table as well. See
+        # https://docs.djangoproject.com/en/5.2/ref/models/instances/#forcing-an-insert-or-update
+        container.save(force_insert=(Container,))
     return container
 
 
@@ -253,16 +253,14 @@ def _create_container_version(
     create_next_container_version().
     """
     # validate entity_list using the type implementation:
-    try:
-        container_subclass = Container.subclass_for_type_code(container.container_type.type_code)
-    except ContainerType.DoesNotExist as exc:
-        raise IntegrityError(
-            "Existing ContainerType is now missing. "
-            "Likely your test case needs to call Container.reset_cache() because the cache contains "
-            "a reference to a row that no longer exists after the test DB has been truncated. "
-        ) from exc
+    container_subclass = Container.subclass_for_type_code(container.container_type.type_code)
     version_type = PublishableContentModelRegistry.get_versioned_model_cls(container_subclass)
-    for entity_row in entity_list.rows:
+    # Load the rows along with their entities and whatever relations this
+    # container type's validate_entity() looks at, so that validating the
+    # children is one query rather than a few queries per child.
+    related_to_load = ["entity"] + [f"entity__{rel}" for rel in container_subclass.validate_entity_select_related]
+    entity_rows = list(entity_list.entitylistrow_set.select_related(*related_to_load).order_by("order_num"))
+    for entity_row in entity_rows:
         try:
             container_subclass.validate_entity(entity_row.entity)
         except ValidationError as exc:
@@ -279,14 +277,16 @@ def _create_container_version(
             title=title,
             created=created,
             created_by=created_by,
-            dependencies=[entity_row.entity_id for entity_row in entity_list.rows if entity_row.is_unpinned()],
+            dependencies=[entity_row.entity_id for entity_row in entity_rows if entity_row.is_unpinned()],
         )
-        container_version = version_type.objects.create(
+        container_version = version_type(
             publishable_entity_version=publishable_entity_version,
             container_id=container.id,
             entity_list=entity_list,
             # This could accept **kwargs in the future if we have additional type-specific fields?
         )
+        # See the note in create_container() about multi-table inheritance.
+        container_version.save(force_insert=(ContainerVersion,))
 
     return container_version
 
@@ -321,8 +321,33 @@ def create_container_version(
     assert title is not None
     assert entities is not None
 
+    container = Container.objects.select_related("publishable_entity", "container_type").get(pk=container_id)
+    return _create_container_version_with_entities(
+        container,
+        version_num,
+        title=title,
+        entities=entities,
+        created=created,
+        created_by=created_by,
+    )
+
+
+def _create_container_version_with_entities(
+    container: Container,
+    version_num: int,
+    *,
+    title: str,
+    entities: EntityListInput,
+    created: datetime,
+    created_by: int | None,
+) -> ContainerVersion:
+    """
+    Create a new version of an already-loaded Container (see create_container_version).
+
+    The ``container`` should have its ``publishable_entity`` and
+    ``container_type`` relations loaded already.
+    """
     with atomic(savepoint=False):
-        container = Container.objects.select_related("publishable_entity").get(pk=container_id)
         entity = container.publishable_entity
         parsed_entities = ParsedEntityReference.parse(entities)
         entity_list = create_entity_list_with_rows(parsed_entities, learning_package_id=entity.learning_package_id)
@@ -375,8 +400,10 @@ def create_container_and_version(
             can_stand_alone=can_stand_alone,
             container_cls=container_cls,
         )
-        container_version: ContainerVersionModel = create_container_version(  # type: ignore[assignment]
-            container.id,
+        # We just created this container (with its publishable_entity and
+        # container_type attached), so there's no need to re-fetch it.
+        container_version: ContainerVersionModel = _create_container_version_with_entities(  # type: ignore[assignment]
+            container,
             1,
             title=title,
             entities=entities or [],
@@ -498,7 +525,7 @@ def create_next_container_version(
     """
     with atomic():
         if isinstance(container, int):
-            container = Container.objects.select_related("publishable_entity").get(pk=container)
+            container = Container.objects.select_related("publishable_entity", "container_type").get(pk=container)
         assert isinstance(container, Container)
         entity = container.publishable_entity
         last_version = container.versioning.latest
@@ -696,7 +723,11 @@ def get_entities_in_container(
     ).order_by("order_num"):
         entity_version = row.entity_version  # This will be set if pinned
         if not entity_version:  # If this entity is "unpinned", use the latest published/draft version:
-            entity_version = row.entity.published.version if published else row.entity.draft.version
+            # An unpinned child may have no Published row at all, e.g. if it was soft-deleted before it was ever
+            # published. That's equivalent to a Published row with a None version, so treat it the same way.
+            # (RelatedObjectDoesNotExist is a subclass of AttributeError, so getattr() can provide a default.)
+            pointer = getattr(row.entity, "published" if published else "draft", None)
+            entity_version = pointer.version if pointer else None
         if entity_version is not None:  # As long as this hasn't been soft-deleted:
             entity_list.append(
                 ContainerEntityListEntry(
