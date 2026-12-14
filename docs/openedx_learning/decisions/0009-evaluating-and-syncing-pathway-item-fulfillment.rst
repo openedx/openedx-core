@@ -102,8 +102,9 @@ Does this mean an Item's status can drift from its source data? Not on purpose. 
 status follows whatever the evaluator reports, whether that grants fulfillment or takes it away. There is no
 "stickiness" at this layer. If a fulfillment source wants a learner to keep credit after the underlying data
 changes, it needs to implement that itself (for example, the platform can freeze grades once a course has ended).
-Apart from syncing, only staff change an Item's status, by granting or withdrawing a waiver or by withdrawing
-fulfillment by hand. Both are described below.
+Apart from syncing, an Item's status only changes when staff grant or withdraw a waiver, when staff withdraw
+fulfillment by hand, or when an author removes an option that a learner was partway through. All three are
+described below.
 
 Models
 ======
@@ -155,10 +156,10 @@ and what caused the update. An update made by staff also records who made it
 and their reason. Rows are never changed or deleted. This history is the record of truth, and it is what answers
 "why does this learner have credit for this Item?" or "when did they lose it?"
 
-``PathwayItemStatus`` is the current answer, with one row per learner and Item. It is worked out again from the
-history each time an update is added. It holds two booleans, ``is_fulfilled`` and ``is_started``, and a link to the
-update that decided them. Whether a Pathway is fulfilled depends on ``is_fulfilled`` and nothing else. A learner
-with no status for an Item has not started it.
+``PathwayItemStatus`` is the current answer, with one row per learner and Item. It is rolled up again from the
+history each time an update is added, and when a published Item version removes an option. It holds two booleans,
+``is_fulfilled`` and ``is_started``, and a link to the update that decided them. Whether a Pathway is fulfilled
+depends on ``is_fulfilled`` and nothing else. A learner with no status for an Item has not started it.
 
 Both belong to the Item, not to a version of the Item or of the Pathway. Authors can publish new versions of
 either and a learner's status carries across.
@@ -267,17 +268,23 @@ if the Item's status has changed.
           that the learner still fulfills.
         """
 
+One gap is left to implementers: concurrency. Two syncs for the same learner and option can overlap, e.g. a
+grade event arriving during a publish's background sync. Something needs to stop the staler result from landing
+as the latest update, and to stop two roll-ups from overwriting each other.
+
 Certain core actions can leave learners' Item statuses out of date. The core will be responsible for calling
 ``sync_item_fulfillments`` in these cases, namely:
 
 * **Pathway enrollment.** Upon a pathway enrollment event, the Pathway's
   published options are synced for the new learner in a background task. This
   is how earlier work comes to count.
-* **Publishing an Item version.** Upon a
+* **Publishing an Item version, or adding an Item to a Pathway.** Upon a
   pathway Item's publish event, its options are synced for every learner
   enrolled in the Pathway in a background task. Without this, a learner who
   passed a run and enrolled in the Pathway before an author added that run to
-  the Item would never be credited with it. Options that the new version *removes*
+  the Item would never be credited with it. The same goes for an Item which is
+  already published and then gets added to a Pathway by a new Pathway version:
+  nothing about the Item changed, but its options are new to those learners. Options that the new version *removes*
   don't need a sync, just a roll-up, so that anyone partway through one goes back
   to "Not Started".
 * **A staff "sync" action** in the Django admin, on statuses or on enrollments.
@@ -293,8 +300,7 @@ to implement course run fulfillment, the platform will handle several cases:
   ``COURSE_PASSING_STATUS_UPDATED``, the platform will sync pathway
   fulfillments for that learner against that course run. The handler does not
   interpret the event. It treats it only as a prompt to sync. Passing, lapsing
-  and repeated events therefore all take the same path, and a missed event is
-  corrected by the next one.
+  and repeated events therefore all take the same path.
 * **Course enrollment and unenrollment.** Upon receiving an enrollment event, associated fulfillment
   options will be re-synced, potentially causing Item(s) to go from "Not Started" to
   "In Progress" or vice-versa.
@@ -339,7 +345,7 @@ Example: Persisting fulfillment as an Item's requirements change
 Removing an option does not remove what learners earned through it. If an author publishes an Item version that no
 longer offers course run A, learners who fulfill the Item through run A keep it. Run A continues to be synced for
 those learners when it reports a change, so one who later stops passing run A still has the Item return to
-unfulfilled.
+unfulfilled. That is final: run A is no longer synced for them, so passing it again won't bring the Item back.
 
 This protects only what was already earned. A learner who had not yet met the removed option can no longer fulfill
 the Item through it.
