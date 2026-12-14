@@ -1,53 +1,62 @@
 digraph pathway_fulfillment_flow {
     rankdir=LR;
     fontname="Helvetica";
+    nodesep=0.25;
+    ranksep=0.55;
     node [shape=box, style=rounded, fontname="Helvetica", fontsize=11];
     edge [fontname="Helvetica", fontsize=10];
 
+    // Every arrow runs in the direction that cause and data flow. Read each label as: tail, label, head.
+    // The main chain runs left to right along one row. Triggers sit above it and staff actions below.
+
     subgraph cluster_triggers {
-        label="something may have changed";
+        label="any of these prompts a sync";
         fontsize=10;
         fontcolor="#4d4d4d";
         style=dashed;
         color="#b3b3b3";
+        publish [label="Item version published", shape=ellipse];
         event [label="event from the source\n(e.g. course passing status)", shape=ellipse];
         enroll [label="Pathway enrollment", shape=ellipse];
-        publish [label="Item version published", shape=ellipse];
         reevaluate [label="staff sync action", shape=ellipse];
     }
 
-    subgraph cluster_sync {
+    subgraph cluster_plugin {
         label="the only place plugin code runs";
+        labelloc=b;
         fontsize=10;
         fontcolor="#4d4d4d";
         style=dashed;
         color="#b3b3b3";
-        sync [label="sync_item_fulfillments"];
-        evaluator [label="the sub-type's\nevaluator"];
         sourcedata [label="source data\n(e.g. grades)", shape=cylinder, style=""];
+        evaluator [label="the sub-type's\nevaluator"];
     }
 
-    waiver [label="staff waiver\nor withdrawal", shape=ellipse];
-    rollup [label="roll-up"];
+    sync [label="sync_item_fulfillments"];
     updates [label="status updates\n(append-only)", shape=cylinder, style=""];
+    rollup [label="roll-up"];
     rows [label="statuses", shape=cylinder, style=""];
     pages [label="learner pages\n(outline, dashboard)"];
     pathway [label="Pathway fulfillment\n(a separate ADR)"];
+    waiver [label="staff waiver\nor withdrawal", shape=ellipse];
+    removed [label="an option is removed\nfrom the published Item", shape=ellipse];
 
-    // Every arrow runs in the direction that cause and data flow. Read each label as: tail, label, head.
-    event -> sync [label="prompts"];
-    enroll -> sync [label="prompts"];
-    publish -> sync [label="prompts"];
-    reevaluate -> sync [label="prompts"];
-
-    sourcedata -> evaluator [label="is read by"];
-    evaluator -> sync [label="reports who meets\neach option to"];
-    sync -> updates [label="appends to"];
-    waiver -> updates [label="appends to"];
-    updates -> rollup [label="each new one\ntriggers"];
-    publish -> rollup [label="when an option is removed,\ntriggers only", style=dashed];
-    rollup -> rows [label="writes"];
-
+    // The main chain.
+    sourcedata -> evaluator [label="is read by", weight=10];
+    evaluator -> sync [label="reports who meets\neach option to", weight=10];
+    sync -> updates [label="appends to", weight=10];
+    updates -> rollup [label="each new one\ntriggers", weight=10];
+    rollup -> rows [label="writes", weight=10];
     rows -> pages [label="are read by"];
     rows -> pathway [label="are read by"];
+
+    // Triggers.
+    event -> sync;
+    enroll -> sync;
+    reevaluate -> sync;
+    publish -> sync;
+    removed -> rollup [label="triggers,\nwith no sync", style=dashed];
+
+    // Staff.
+    waiver -> updates [label="appends to"];
 }
