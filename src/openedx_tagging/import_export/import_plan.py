@@ -428,10 +428,11 @@ class TagImportPlan:
             # replace=True. A renamed tag is not among
             # them: the loop above added it under its final id. These tags are kept
             # because they still count toward the depth and toward cycles. Each stays
-            # under the same parent tag, recorded by that parent's final id.
+            # under the same parent tag, recorded by that parent's final id, unless the
+            # import deletes that parent: then _build_delete_actions promotes it to a root.
             pk_of[key] = info.pk
             parent_of[key] = None
-            if info.parent_pk is not None:
+            if info.parent_pk is not None and key_of_pk[info.parent_pk] not in deleted:
                 parent_of[key] = vacated_pks.get(info.parent_pk, key_of_pk[info.parent_pk]).casefold()
         return parent_of, pk_of, row_of
 
