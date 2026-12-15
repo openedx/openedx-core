@@ -19,6 +19,8 @@ Status
 
 Draft
 
+Supersedes :ref:`openedx-learning-adr-0008`.
+
 Context
 *******
 
@@ -33,10 +35,14 @@ layer.
 **Pathways change.** A Pathway has one published version, which every learner sees. Authors can publish a version
 that adds an Item, including to a Pathway that some learners have already finished.
 
-**Certificates.** Fulfilling a Pathway is expected to earn the learner a certificate, issued by the platform. A
-Pathway certificate can stand for something as large as a degree. The platform's course certificates follow the
-grade: when a recalculation finds that a learner is no longer passing, their certificate is withdrawn, without a
-person deciding that it should be.
+**Certificates.** Fulfilling a Pathway earns the learner a Pathway certificate, which can stand for something as
+large as a degree. The platform's course certificates follow the grade: when a recalculation finds that a learner
+is no longer passing, their certificate is withdrawn, without a person deciding that it should be. Course
+certificates are also rendered by legacy Django templates, which are due to be replaced by React frontends.
+
+**Catalog and content.** A Pathway has two sides, described in :ref:`openedx-learning-adr-0007`. The Catalog
+Pathway is what learners browse and enroll in, and is edited casually. The Pathway content is the versioned
+definition of what must be fulfilled. They are one-to-one.
 
 **The word "completion".** In the platform, completion already means how much of a course's content a learner has
 interacted with, which has little to do with passing. This ADR says that a learner *fulfills* a Pathway, and avoids
@@ -51,6 +57,9 @@ the other word.
 * It is auditable. Staff can see when a learner fulfilled a Pathway, what they fulfilled it with, and anything done
   to it since.
 * It is recorded whether or not a certificate has been set up for the Pathway.
+* If a certificate has been set up, it is issued automatically when a learner fulfills the Pathway.
+* Staff set up a Pathway's certificate in the Django admin. Authors do not do it in Studio.
+* Passing a course in a Pathway counts whether or not that course awards a certificate of its own.
 * Published changes to a Pathway reach learners who are already enrolled. Removing an Item, for example, can leave
   some of them with nothing left to do.
 * Working it out must not run plugin code.
@@ -185,18 +194,43 @@ stays in their hands.
 Pathway certificates
 ====================
 
+Certificates live in the platform, and follow the Pathway status. Core knows nothing about them.
+
 Core emits an event whenever a ``PathwayStatus`` changes: when a learner fulfills a Pathway, and when staff revoke
-or reinstate that. The event names the learner, the Pathway, and the Catalog Pathway that learners enroll in.
+or reinstate that. The event names the learner, the Pathway, and its Catalog Pathway. The platform issues a
+certificate in response to the first, and withdraws it in response to a revocation. So a certificate mirrors the
+Pathway status, and needs no rules of its own about grades, Items or versions. Since staff are the only source of
+a revocation, a Pathway certificate does not disappear unless a person decides that it should.
 
-Core knows nothing about certificates. The platform is expected to issue a Pathway certificate in response to the
-first event and withdraw it in response to a revocation. A certificate then mirrors the Pathway status and needs
-no rules of its own about grades, Items or versions. Since staff are the only source of a revocation, a Pathway
-certificate does not disappear unless a person decides that it should.
+.. Run `dot -Tsvg images/pathway-certificate-models.dot > images/pathway-certificate-models.svg` to regenerate the
+   diagram after making changes to `images/pathway-certificate-models.dot`.
 
-Events can be missed, and a certificate may be set up for a Pathway after learners have already fulfilled it. For
-both cases, core can be asked which learners have fulfilled a Pathway.
+.. image:: images/pathway-certificate-models.svg
+   :alt: A certificate refers to the Catalog Pathway for what was earned and to the Pathway status for why
+   :width: 100%
 
-How certificates are configured, stored and shown is outside this ADR.
+A certificate has two links into core, and they mean different things:
+
+* It is keyed to the **Catalog Pathway**. That is *what was earned*. A learner earns a certificate against
+  something in the catalog, just as they enroll against something in the catalog.
+* It points at the learner's **PathwayStatus**. That is *why it was earned*. The status carries the content side:
+  the Pathway version in force and what fulfilled each Item.
+
+The certificate's **configuration** hangs off the Catalog Pathway alone, and not the content. It holds things like
+the issuer and signatories, which change casually. Replacing a signatory should not be a content publish, and
+whoever maintains signatories should not need the power to change what learners must fulfill.
+
+Fulfillment is recorded whether or not a certificate is configured, so a certificate can be set up after learners
+have already fulfilled the Pathway. Events can also be missed. For both cases, the platform can ask core which
+learners have fulfilled a Pathway.
+
+Pathway certificates are built the way course certificates are today, as a Django-rendered page, and that will be
+ported to a React frontend before long. So the platform side is kept small. A certificate stores a snapshot of what
+it shows, taken when it is issued: the learner's name, the Pathway's title, the date, and what fulfilled each Item.
+The page is a thin template over that snapshot, which a later frontend can read just the same. The learner is
+emailed a link when the certificate is first issued.
+
+Pathway certificates and course certificates do not interact. Revoking one does not affect the other.
 
 Alternatives Considered
 ***********************
@@ -210,6 +244,11 @@ Alternatives Considered
   a certificate when every Item is fulfilled, and the certificate would be the only lasting sign of it. It was not
   chosen because a Pathway may have no certificate set up when a learner finishes it, and because the rules for
   earning a Pathway would then live in the platform, apart from the Item statuses they depend on.
+
+* Instead of keying a certificate to the Catalog Pathway and pointing it at the Pathway status, **tie it to a
+  version of the Pathway content.** The version would say which definition the learner met. It was not chosen
+  because a Pathway version does not pin the versions of its Items, and because an Item can be fulfilled through
+  an option that no published version offers any more. The version alone does not say what the learner did.
 
 * Instead of keeping stickiness out of Items, **make Item fulfillment sticky too.** A learner would keep each Item
   once earned. It was not chosen because it gives two places where fulfillment can stick. With Items always
