@@ -1428,7 +1428,9 @@ def delete_or_archive_competency_criterion(criterion_id: int, user: UserType) ->
         # Re-read under the Tag lock: a concurrent delete may have won; DoesNotExist propagates to the caller.
         criterion = CompetencyCriterion.objects.select_related("group", "object_tag").get(pk=criterion_id)
         # An archived criterion stays archived: a group subtree archive leaves criteria archived with no status.
-        if criterion.archived or _criterion_has_learner_progress(criterion_id):
+        if criterion.archived:
+            return CriterionDeletionResult(id=criterion_id, archived=True)
+        if _criterion_has_learner_progress(criterion_id):
             # Lock the ObjectTag before the criterion, for the same reason as in the hard delete below.
             ObjectTag.objects.select_for_update().filter(pk=criterion.object_tag_id).first()
             _archive_criterion(criterion, user)
@@ -1680,7 +1682,7 @@ def delete_or_archive_competency_criteria_group(group_id: int, user: UserType) -
                 # target_group.delete() sets the instance's pk to None even though the savepoint rolled the row
                 # back, so re-read it.
                 target_group = CompetencyCriteriaGroup.objects.get(pk=group_id)
-        if should_archive:
+        if should_archive and not target_group.archived:
             _archive_competency_criteria_subtree(target_group, subtree_ids, criteria, user)
         # History tables don't record the ObjectTags a hard delete removes, so this line is the record of it.
         log.info(

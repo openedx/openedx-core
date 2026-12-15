@@ -30,7 +30,7 @@ from openedx_learning.models import (
     StudentCompetencyCriteriaGroupStatus,
     StudentCompetencyCriterionStatus,
 )
-from openedx_tagging.api import get_object_tags, lock_object_tags_for_deletion
+from openedx_tagging.api import get_object_tags, lock_object_tags_for_deletion, tag_object
 from openedx_tagging.models import ObjectTag, Tag
 
 pytestmark = pytest.mark.django_db
@@ -249,6 +249,34 @@ def test_repeat_delete_on_an_archived_criterion_writes_no_history(
         _history_count("HistoricalCompetencyCriteriaGroup", leaf.id),
         _history_count("HistoricalCompetencyCriteriaGroup", root.id),
     )
+
+
+def test_repeat_delete_on_an_archived_criterion_keeps_a_later_retag(
+    user, *, competency_taxonomy: CompetencyTaxonomy, tag: Tag, object_tag: ObjectTag,
+    default_rule_profile: CompetencyRuleProfile, now: datetime,
+) -> None:
+    """
+    A second delete of an already-archived criterion does not reconcile ObjectTags again, so an
+    ObjectTag an author re-applied after the first delete stays active.
+    """
+    root = CompetencyCriteriaGroup.objects.create(tag=tag)
+    leaf = CompetencyCriteriaGroup.objects.create(tag=tag, parent=root)
+    criterion = _make_criterion(leaf, object_tag, default_rule_profile)
+    StudentCompetencyCriterionStatus.objects.create(
+        user=user, criterion=criterion, status_id=MasteryStatus.DEMONSTRATED, created=now, modified=now,
+    )
+    delete_or_archive_competency_criterion(criterion.id, user)
+    assert ObjectTag.objects.get(pk=object_tag.pk).archived is True
+
+    tag_object(object_tag.object_id, competency_taxonomy, [tag.value])
+    assert ObjectTag.objects.get(pk=object_tag.pk).archived is False
+
+    result = delete_or_archive_competency_criterion(criterion.id, user)
+
+    assert result.archived is True
+    criterion.refresh_from_db()
+    assert criterion.archived is True
+    assert ObjectTag.objects.get(pk=object_tag.pk).archived is False
 
 
 @pytest.mark.parametrize("has_status_row", [True, False], ids=["archive", "hard delete"])

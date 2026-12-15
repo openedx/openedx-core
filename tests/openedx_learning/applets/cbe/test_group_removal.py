@@ -25,6 +25,7 @@ from openedx_learning.models import (
     StudentCompetencyCriteriaGroupStatus,
     StudentCompetencyCriterionStatus,
 )
+from openedx_tagging.api import tag_object
 from openedx_tagging.models import ObjectTag, Tag
 
 pytestmark = pytest.mark.django_db
@@ -228,6 +229,35 @@ def test_repeat_delete_on_an_archived_subtree_writes_no_history(
     target.refresh_from_db()
     assert target.archived is True
     assert counts() == before
+
+
+def test_repeat_delete_on_an_archived_subtree_keeps_a_later_retag(
+    user, *, competency_taxonomy: CompetencyTaxonomy, tag: Tag, course_run: CourseRun, object_tag: ObjectTag,
+    default_rule_profile: CompetencyRuleProfile, now: datetime,
+) -> None:
+    """
+    A second delete of an already-archived subtree does not reconcile ObjectTags again, so an
+    ObjectTag an author re-applied after the first delete stays active.
+    """
+    root = CompetencyCriteriaGroup.objects.create(tag=tag)
+    target = CompetencyCriteriaGroup.objects.create(tag=tag, course=course_run, parent=root)
+    child = CompetencyCriteriaGroup.objects.create(tag=tag, parent=target)
+    criterion = _make_criterion(child, object_tag, default_rule_profile)
+    StudentCompetencyCriterionStatus.objects.create(
+        user=user, criterion=criterion, status_id=MasteryStatus.DEMONSTRATED, created=now, modified=now,
+    )
+    delete_or_archive_competency_criteria_group(target.id, user)
+    assert ObjectTag.objects.get(pk=object_tag.pk).archived is True
+
+    tag_object(object_tag.object_id, competency_taxonomy, [tag.value])
+    assert ObjectTag.objects.get(pk=object_tag.pk).archived is False
+
+    result = delete_or_archive_competency_criteria_group(target.id, user)
+
+    assert result.archived is True
+    target.refresh_from_db()
+    assert target.archived is True
+    assert ObjectTag.objects.get(pk=object_tag.pk).archived is False
 
 
 # =================================================================================================
