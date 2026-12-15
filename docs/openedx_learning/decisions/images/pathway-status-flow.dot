@@ -1,35 +1,38 @@
 digraph pathway_status_flow {
-    rankdir=LR;
+    rankdir=TB;
     fontname="Helvetica";
+    nodesep=0.3;
+    ranksep=0.4;
     node [shape=box, style=rounded, fontname="Helvetica", fontsize=11];
     edge [fontname="Helvetica", fontsize=10];
 
+    // Every arrow runs in the direction that cause and data flow. Read each label as: tail, label, head.
+    // The main chain runs top to bottom down one column. What prompts each step sits beside it.
+
     subgraph cluster_triggers {
-        label="a learner may have newly qualified";
+        label="either of these prompts a sync";
         fontsize=10; fontcolor="#4d4d4d"; style=dashed; color="#b3b3b3";
-        itemchange [label="one of their Item\nstatuses changes", shape=ellipse];
+        itemchange [label="a learner's Item\nbecomes fulfilled", shape=ellipse];
         publish [label="Pathway version published", shape=ellipse];
     }
 
-    itemstatuses [label="Item statuses", shape=cylinder, style=""];
-    sync [label="sync_pathway_fulfillment"];
+    itemstatus [label=<<B>PathwayItemStatus</B>>, shape=cylinder, style=""];
     evaluate [label="evaluate_pathway_fulfillment"];
+    sync [label="sync_pathway_fulfillment"];
     staff [label="staff revoke\nor reinstate", shape=ellipse];
-    updates [label="Pathway status updates\n(append-only)", shape=cylinder, style=""];
-    statuses [label="Pathway statuses", shape=cylinder, style=""];
-
-    subgraph cluster_platform {
-        label="outside core";
-        fontsize=10; fontcolor="#4d4d4d"; style=dashed; color="#b3b3b3";
-        cert [label="🎓 certificates,\nand anything else\nthat listens"];
-    }
+    updates [label=<<B>PathwayStatusUpdate</B><BR/>(append-only)>, shape=cylinder, style=""];
+    rollup [label="roll-up"];
+    statuses [label=<<B>PathwayStatus</B>>, shape=cylinder, style=""];
+    cert [label="🎓 certificates, and anything\nelse outside core that listens", style="rounded,dashed"];
 
     itemchange -> sync;
     publish -> sync;
-    sync -> evaluate [label="qualifies\nnow?", dir=both];
-    evaluate -> itemstatuses [label="reads"];
-    sync -> updates [label="appends a yes,\nonce"];
-    staff -> updates [label="appends"];
-    updates -> statuses [label="worked out\nfrom"];
-    updates -> cert [label="event"];
+
+    itemstatus -> evaluate [label="is read by"];
+    evaluate -> sync [label="reports whether the\nlearner qualifies to", weight=10];
+    sync -> updates [label="appends a yes to,\nonce per learner", weight=10];
+    staff -> updates [label="appends to"];
+    updates -> rollup [label="each new one\ntriggers", weight=10];
+    rollup -> statuses [label="writes", weight=10];
+    rollup -> cert [label="emits an event to"];
 }

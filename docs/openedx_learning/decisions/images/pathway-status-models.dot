@@ -1,0 +1,30 @@
+digraph pathway_status_models {
+    rankdir=LR;
+    fontname="Helvetica";
+    nodesep=0.4;
+    ranksep=0.8;
+    node [shape=box, style="rounded,filled", fillcolor=white, fontname="Helvetica", fontsize=11];
+    edge [fontname="Helvetica", fontsize=10];
+
+    // A solid arrow, A -> B, means A holds a reference to B.
+
+    subgraph cluster_status {
+        label="Learner status"; labeljust=l; fontsize=11; fontcolor="#4d4d4d";
+        style="rounded,filled"; fillcolor="#f2faf2"; color="#8fbf8f";
+        update [label=<<B>PathwayStatusUpdate</B><BR/>(append-only)<BR/><BR/>is_fulfilled<BR/>cause, and who and why if staff>];
+        status [label=<<B>PathwayStatus</B><BR/><BR/>is_fulfilled>];
+    }
+
+    itemupdate [label=<<B>PathwayItemStatusUpdate</B>>];
+    pversion [label=<<B>PathwayVersion</B>>];
+    pathway [label=<<B>Pathway</B>>];
+    user [label=<<B>User</B>>];
+
+    update -> status [label="history of"];
+    status -> update [label="effective_update", constraint=false];
+
+    update -> pversion [label="fulfilled under"];
+    update -> itemupdate [label="fulfilled with\n(one per listed Item)"];
+    status -> pathway [label="status for"];
+    status -> user [label="learner"];
+}

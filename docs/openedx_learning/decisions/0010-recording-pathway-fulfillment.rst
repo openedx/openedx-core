@@ -10,6 +10,10 @@
    :alt: Fulfilling a Pathway is recorded once and kept, while Item statuses keep moving underneath it
    :width: 100%
 
+.. contents::
+   :local:
+   :depth: 3
+
 Status
 ******
 
@@ -19,11 +23,12 @@ Context
 *******
 
 This ADR builds on :ref:`openedx-learning-adr-0009`, which should be read first. That ADR describes how core keeps a
-status for each learner and Pathway Item, saying whether the Item is fulfilled right now. This one is about the next
-level up: what it means for a learner to fulfill a whole Pathway.
+``PathwayItemStatus`` for each learner and Pathway Item, saying whether the Item is fulfilled right now. This one is
+about the next level up: what it means for a learner to fulfill a whole Pathway.
 
-**Item statuses move.** An Item's status follows its sources. A learner whose course grade falls below passing has
-the Item return to unfulfilled, and staff can withdraw a waiver.
+**Item statuses move.** An Item's fulfillment always follows its source data. A learner whose course grade falls
+below passing has the Item return to unfulfilled, and staff can withdraw a waiver. There is no "stickiness" at that
+layer.
 
 **Pathways change.** A Pathway has one published version, which every learner sees. Authors can publish a version
 that adds an Item, including to a Pathway that some learners have already finished.
@@ -39,7 +44,7 @@ the other word.
 
 **Requirements.**
 
-* A learner fulfills a Pathway when every Item listed in it is fulfilled.
+* A learner fulfills a Pathway by fulfilling all of its Items.
 * Once a learner has fulfilled a Pathway, nothing automatic takes that away: not a grade change, not a withdrawn
   waiver, and not an Item being added to the Pathway.
 * Staff can revoke a learner's fulfillment of a Pathway, and reinstate it, with a recorded reason.
@@ -57,62 +62,89 @@ We will record the moment a learner first fulfills a Pathway, and keep that reco
 Only staff can change it.
 
 An Item status answers "is this fulfilled now?", and the answer moves as grades and waivers do. A Pathway status
-answers a different question: "has this learner earned this Pathway?" Once the answer is yes, it stays yes. The
-two are allowed to disagree. A learner can have fulfilled a Pathway and later show an unfulfilled Item in it,
+answers a different question: "has this learner earned this Pathway?" Once the answer is yes, it stays yes. This is
+the layer where fulfillment sticks.
+
+The two are allowed to disagree. A learner can have fulfilled a Pathway and later show an unfulfilled Item in it,
 because a grade fell or because the Item is new.
 
 .. Run `dot -Tsvg images/pathway-status-flow.dot > images/pathway-status-flow.svg` to regenerate the diagram after
    making changes to `images/pathway-status-flow.dot`.
 
 .. image:: images/pathway-status-flow.svg
-   :alt: How a learner's fulfillment of a Pathway is evaluated, recorded and announced
+   :alt: How a learner's fulfillment of a Pathway is evaluated, recorded, rolled up and announced
    :width: 100%
 
-What is stored
-==============
+Models
+======
 
 Two models in ``openedx_learning``, in the same arrangement as the Item pair from
 :ref:`openedx-learning-adr-0009`.
 
-``PathwayStatusUpdate`` is an append-only history of a learner's fulfillment of a Pathway. ``PathwayStatus`` is the
-current answer, with one row per learner and Pathway, worked out from that history. A learner with no status for a
-Pathway has not fulfilled it.
+.. Run `dot -Tsvg images/pathway-status-models.dot > images/pathway-status-models.svg` to regenerate the diagram
+   after making changes to `images/pathway-status-models.dot`.
+
+.. image:: images/pathway-status-models.svg
+   :alt: The Pathway status and status update models, and what they refer to
+   :width: 100%
+
+``PathwayStatusUpdate`` is an append-only history of a learner's fulfillment of a Pathway. Each row says whether the
+learner has fulfilled the Pathway as of that row, and what caused the update. An update made by staff also records
+who made it and their reason.
+
+``PathwayStatus`` is the current answer, with one row per learner and Pathway. It is rolled up from the history each
+time an update is added. It holds ``effective_update``, which is simply the newest update, and a copy of that
+update's ``is_fulfilled``. A learner with no status for a Pathway has not fulfilled it.
 
 The two pairs are alike in shape and not in behaviour. An Item's status follows its sources and can lapse. A
 Pathway's status is set once, and after that changes only when staff change it.
 
 The update that first marks a Pathway as fulfilled also records what the learner fulfilled it with: the Pathway
-version in force, and for each Item it listed, the Item status update that decided that Item. This is the evidence
-behind the record. It stays readable however the Pathway and its Items change later, and it is what a certificate
-would draw on to say what the learner did.
+version in force, and the effective update of each Item that it listed. This is the evidence behind the record.
+Those Item updates point at long-lived fulfillment options, so the evidence stays readable however the Pathway and
+its Items change later. It is also what a certificate would draw on to say what the learner did.
 
 A Pathway status is not a label shown to learners. The Pathway outline shows a label for each Item, and none for
 the Pathway as a whole.
 
-Evaluating and syncing
-======================
+Evaluating & syncing fulfillment
+================================
+
+The two terms carry over from :ref:`openedx-learning-adr-0009`, one level up:
+
+* **evaluate** means *"work out from stored Item statuses whether a learner qualifies right now"*
+* **sync** means *"evaluate, and if the learner qualifies for the first time, record it"*
 
 .. code-block:: python
 
-    def evaluate_pathway_fulfillment(pathway: Pathway, user: User) -> bool: ...
+    def evaluate_pathway_fulfillment(pathway: Pathway, user: User) -> bool:
+        """
+        Return whether the learner fulfills every Item that the published Pathway version lists.
 
-    def sync_pathway_fulfillment(pathway: Pathway, user: User) -> None: ...
+        False if nothing is published, or if the published version lists no Items.
+        Reads PathwayItemStatus rows and nothing else. Runs no plugin code.
+        """
 
-The names follow the rule from :ref:`openedx-learning-adr-0009`. To **evaluate** is to work out an answer and write
-nothing. To **sync** is to evaluate and then store the result.
+    def sync_pathway_fulfillment(pathway: Pathway, user: User) -> None:
+        """
+        If the learner is enrolled, has no PathwayStatus for the Pathway, and
+        evaluate_pathway_fulfillment is true, append a fulfilling PathwayStatusUpdate.
 
-``evaluate_pathway_fulfillment`` answers whether the learner would qualify right now. It is a query over stored
-Item statuses. It is true when the Pathway has a published version that lists at least one Item, and the learner's
-status for every listed Item is fulfilled. It knows nothing about how Items get fulfilled and runs no plugin code,
-so it is safe to call anywhere.
+        Otherwise, do nothing. Sync only ever records a yes, and only once.
+        """
 
-``sync_pathway_fulfillment`` records that answer, but only ever a yes, and only once. If the learner is enrolled,
-has no status for the Pathway, and ``evaluate_pathway_fulfillment`` is true, it adds an update marking the Pathway
-as fulfilled. Otherwise it does nothing.
+Core calls ``sync_pathway_fulfillment`` whenever a learner may have newly qualified:
 
-It is called whenever a learner may have newly qualified: after one of their Item statuses changes, and for every
-enrolled learner after a Pathway version is published. Enrolling in a Pathway syncs the learner's Item statuses, so
-a learner who had already done the work is caught by the first of these.
+* **An Item becomes fulfilled.** When a ``PathwayItemStatus`` changes to fulfilled, core syncs that learner for the
+  Pathway. This also covers Pathway enrollment, since enrolling syncs the learner's Items first.
+* **Publishing a Pathway version.** Core syncs every enrolled learner. If the new version adds an Item, that Item's
+  options are synced first, as described in :ref:`openedx-learning-adr-0009`, so that this check sees statuses that
+  are up to date.
+
+No plugin is involved in either. Unlike Items, there is nothing for a plugin to supply at this level.
+
+One gap is left to implementers, as it is for Items: concurrency. Two syncs for the same learner and Pathway can
+overlap, and only one of them should record the fulfillment.
 
 After a learner has fulfilled a Pathway
 =======================================
@@ -127,6 +159,8 @@ Nothing automatic changes a Pathway status once it is set.
 | staff withdraw a waiver for an Item               | stays fulfilled                                 |
 +---------------------------------------------------+-------------------------------------------------+
 | an author adds an Item to the Pathway             | stays fulfilled                                 |
++---------------------------------------------------+-------------------------------------------------+
+| the learner unenrolls from the Pathway            | stays fulfilled                                 |
 +---------------------------------------------------+-------------------------------------------------+
 | staff revoke it                                   | is not fulfilled, until staff reinstate it      |
 +---------------------------------------------------+-------------------------------------------------+
@@ -148,11 +182,11 @@ Sync acts only where a learner has no Pathway status. So a learner whose fulfill
 fulfilled again automatically, even if they still meet every requirement. After staff have stepped in, the record
 stays in their hands.
 
-What follows from fulfilling a Pathway
-======================================
+Pathway certificates
+====================
 
-Core emits an event when a learner fulfills a Pathway, and when staff revoke or reinstate that. The event names
-the learner, the Pathway, and the Catalog Pathway that learners enroll in.
+Core emits an event whenever a ``PathwayStatus`` changes: when a learner fulfills a Pathway, and when staff revoke
+or reinstate that. The event names the learner, the Pathway, and the Catalog Pathway that learners enroll in.
 
 Core knows nothing about certificates. The platform is expected to issue a Pathway certificate in response to the
 first event and withdraw it in response to a revocation. A certificate then mirrors the Pathway status and needs
@@ -167,12 +201,16 @@ How certificates are configured, stored and shown is outside this ADR.
 Alternatives Considered
 ***********************
 
-**Let a Pathway's fulfillment follow its Items.** A learner would count as having fulfilled a Pathway exactly while
-every listed Item is fulfilled, the way a course certificate follows the grade. Nothing would need recording. It was
-not chosen because a regrade, or an author adding an Item, would take a credential away from learners who had
-earned it, with nobody having decided to.
+* Instead of recording Pathway fulfillment once and keeping it, **let it follow the Items.** A learner would count
+  as having fulfilled a Pathway exactly while every listed Item is fulfilled, the way a course certificate follows
+  the grade. Nothing would need recording. It was not chosen because a regrade, or an author adding an Item, would
+  take a credential away from learners who had earned it, with nobody having decided to.
 
-**Let the certificate be the record.** The platform would issue a certificate when every Item is fulfilled, and the
-certificate would be the only lasting sign of it. It was not chosen because a Pathway may have no certificate set
-up when a learner finishes it, and because the rules for earning a Pathway would then live in the platform, apart
-from the Item statuses they depend on.
+* Instead of recording Pathway fulfillment in core, **let the certificate be the record.** The platform would issue
+  a certificate when every Item is fulfilled, and the certificate would be the only lasting sign of it. It was not
+  chosen because a Pathway may have no certificate set up when a learner finishes it, and because the rules for
+  earning a Pathway would then live in the platform, apart from the Item statuses they depend on.
+
+* Instead of keeping stickiness out of Items, **make Item fulfillment sticky too.** A learner would keep each Item
+  once earned. It was not chosen because it gives two places where fulfillment can stick. With Items always
+  following their source data, there is one rule per layer: Items track the truth, and the Pathway remembers.
