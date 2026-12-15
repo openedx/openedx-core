@@ -588,13 +588,13 @@ def test_object_tag_row_survives_a_group_archive_as_archived(
     assert CompetencyCriterion.objects.filter(pk=criterion.pk, object_tag_id=object_tag.pk).exists()
 
 
-def test_group_archive_with_group_level_progress_archives_every_rule_association(
+def test_group_archive_with_group_level_progress_archives_every_rule_object_tag(
     user, *, competency_taxonomy: CompetencyTaxonomy, tag: Tag, course_run: CourseRun,
     default_rule_profile: CompetencyRuleProfile, now: datetime,
 ) -> None:
     """
     A leaf archived because of a group-level status, with no criterion status anywhere, archives and
-    locks the association of each of its rules, so the assignments stop showing the tag.
+    locks the ObjectTag of each of its rules, so the assignments stop showing the tag.
     """
     root = CompetencyCriteriaGroup.objects.create(tag=tag)
     target = CompetencyCriteriaGroup.objects.create(tag=tag, course=course_run, parent=root)
@@ -620,12 +620,12 @@ def test_group_archive_with_group_level_progress_archives_every_rule_association
         assert criterion.archived is True
 
 
-def test_group_archive_leaves_an_association_an_active_rule_outside_the_subtree_uses(
+def test_group_archive_leaves_an_object_tag_an_active_rule_outside_the_subtree_uses(
     user, *, competency_taxonomy: CompetencyTaxonomy, tag: Tag, course_run: CourseRun,
     default_rule_profile: CompetencyRuleProfile, now: datetime,
 ) -> None:
     """
-    An association an active rule in a sibling group still uses stays active when the group to remove is archived.
+    An ObjectTag an active rule in a sibling group still uses stays active when the group to remove is archived.
     """
     root = CompetencyCriteriaGroup.objects.create(tag=tag)
     target = CompetencyCriteriaGroup.objects.create(tag=tag, course=course_run, parent=root)
@@ -653,13 +653,13 @@ def test_group_archive_leaves_an_association_an_active_rule_outside_the_subtree_
     assert active_criterion_in_sibling_group.archived is False
 
 
-def test_group_hard_delete_that_falls_back_to_archive_archives_the_association(
+def test_group_hard_delete_that_falls_back_to_archive_archives_the_object_tag(
     user, *, tag: Tag, course_run: CourseRun, object_tag: ObjectTag,
     default_rule_profile: CompetencyRuleProfile, now: datetime,
 ) -> None:
     """
     A hard delete that rolls back on a late status and falls through to the archive ends with the
-    association archived.
+    ObjectTag archived.
     """
     root = CompetencyCriteriaGroup.objects.create(tag=tag)
     target = CompetencyCriteriaGroup.objects.create(tag=tag, course=course_run, parent=root)
@@ -675,13 +675,13 @@ def test_group_hard_delete_that_falls_back_to_archive_archives_the_association(
     assert ObjectTag.objects.get(pk=object_tag.pk).archived is True
 
 
-def test_mixed_subtree_archives_the_shared_association_and_every_rule(
+def test_mixed_subtree_archives_the_shared_object_tag_and_every_rule(
     user, *, tag: Tag, course_run: CourseRun, object_tag: ObjectTag,
     default_rule_profile: CompetencyRuleProfile, now: datetime,
 ) -> None:
     """
-    Two rules on one association, only one of them with progress, archive the whole subtree and the
-    shared association.
+    Two rules on one ObjectTag, only one of them with progress, archive the whole subtree and the
+    shared ObjectTag.
     """
     root = CompetencyCriteriaGroup.objects.create(tag=tag)
     target = CompetencyCriteriaGroup.objects.create(tag=tag, course=course_run, parent=root)

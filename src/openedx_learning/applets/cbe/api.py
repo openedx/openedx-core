@@ -662,14 +662,14 @@ def create_competency_criterion(
     and archive behavior may change this function's shape without a deprecation cycle.
 
     Adds only this competency's ObjectTag to the object through ``tagging_api.add_tag_to_object()``,
-    reusing it if it already exists; an archived association for the same object and tag is revived
+    reusing it if it already exists; an archived ObjectTag for the same object and tag is revived
     in place. Other tags on the object, including other competencies' tags in the same taxonomy, are
     never changed, so a concurrent create or delete for another competency cannot be undone by this one.
     Once the transaction commits, the object is queued for CONTENT_OBJECT_ASSOCIATIONS_CHANGED, also when the
-    association already existed.
+    ObjectTag already existed.
     Raises ValidationError (keyed "object_id") when the taxonomy allows one tag per object and the
-    object already has an active association in it, or when the object is at the tag limit. Archived
-    associations do not count.
+    object already has an active ObjectTag in it, or when the object is at the tag limit. Archived
+    ObjectTags do not count.
 
     When no rule fields are supplied, resolves to the live profile scoped to the tag's taxonomy,
     else the live system default, rather than persisting null: ADR-0002 Decision 4 always
@@ -697,7 +697,7 @@ def create_competency_criterion(
     except ValueError as exc:
         # The tagging API reports its tag-count rules as ValueError; this API reports them keyed to the field.
         raise ValidationError({"object_id": str(exc)}) from exc
-    # Queued even when the association already existed, because telling the two apart would cost a query.
+    # Queued even when the ObjectTag already existed, because telling the two apart would cost a query.
     tagging_api.queue_content_object_associations_changed([object_id])
 
     if rule_profile_id is None and rule_type_override is None and rule_payload_override is None:
@@ -1359,9 +1359,9 @@ def delete_or_archive_competency_criterion(criterion_id: int, user: UserType) ->
     turn: hard-deleted if it has no children of any kind and no group-level status of its own, archived
     otherwise, including when only archived children remain. See ADR-0002 Decision 2.
 
-    The criterion's own association (ObjectTag), on a hard delete or an archive alike, is kept while an active
+    The criterion's own ObjectTag, on a hard delete or an archive alike, is kept while an active
     criterion uses it, archived when only archived criteria do, and otherwise deleted, or archived if it was
-    already locked. No other association on the object is touched.
+    already locked. No other ObjectTag on the object is touched.
 
     A repeat call on an archived criterion is a no-op that returns ``archived=True``, whether or not a
     learner status row references it. A criterion archived by a group subtree archive may have none.
@@ -1499,7 +1499,7 @@ def _archive_competency_criteria_subtree(
         ObjectTag.objects.select_for_update().filter(pk__in=object_tag_ids).order_by("pk").values_list("pk", flat=True)
     )
     # The criteria are written without #674's per-criterion cascade: every group in the subtree is archived
-    # here, and the one upward walk below covers the target's ancestors. The subtree's associations are
+    # here, and the one upward walk below covers the target's ancestors. The subtree's ObjectTags are
     # archived or deleted after the archive when no active criterion uses them, so an assignment nothing
     # measures stops showing the tag.
     for group in CompetencyCriteriaGroup.objects.filter(id__in=all_group_ids, archived=False):
@@ -1521,28 +1521,28 @@ def _subtree_has_learner_progress(group_ids: set[int], criterion_ids: list[int])
 
 def _archive_or_delete_unused_object_tags(object_tag_ids_of_removed_or_archived_criteria: set[int]) -> None:
     """
-    Settle each association (ObjectTag) in the given ids after criteria that used it were removed or archived.
+    Archive or delete each of the given ObjectTags that no active criterion uses.
 
-    The ids are those of the associations of the removed or archived criteria. Each id ends in one of
-    three states, and no other association on the object, in any taxonomy, is read or written:
+    The ids are those of the ObjectTags of criteria that were just removed or archived. Each id ends in one of
+    three states, and no other ObjectTag on the object, in any taxonomy, is read or written:
 
     - Left alone, if an active criterion still uses it.
     - Locked with ``lock_object_tags_for_deletion()`` and then deleted, which archives it, if only archived
       criteria use it. Hard-deleting it would cascade into those criteria through
-      ``CompetencyCriterion.object_tag``, so the association is archived and the archived criteria keep it.
-    - Deleted, if no criterion uses it. An association that is already locked is archived by the deletion
+      ``CompetencyCriterion.object_tag``, so the ObjectTag is archived and the archived criteria keep it.
+    - Deleted, if no criterion uses it. An ObjectTag that is already locked is archived by the deletion
       instead.
 
-    An id with no association row is skipped, so a repeat call is harmless.
+    An id with no ObjectTag row is skipped, so a repeat call is harmless.
 
-    Once the transaction commits, the objects of the associations this call archives or deletes are queued for
-    CONTENT_OBJECT_ASSOCIATIONS_CHANGED, once each. Associations that were already archived are not.
+    Once the transaction commits, the objects of the ObjectTags this call archives or deletes are queued for
+    CONTENT_OBJECT_ASSOCIATIONS_CHANGED, once each. ObjectTags that were already archived are not.
 
     The caller must hold the competency's ``Tag`` row lock, because the reference check is check-then-act.
     Without that lock, a create that reuses the same ObjectTag and commits between the check and the delete
-    would have its new criterion deleted by the cascade. The caller must also lock the association rows before
+    would have its new criterion deleted by the cascade. The caller must also lock the ObjectTag rows before
     it writes or deletes any criterion. A grade write and a tagging-layer delete, such as a Studio tag removal,
-    lock the association before the criterion too, so neither can deadlock with the caller.
+    lock the ObjectTag before the criterion too, so neither can deadlock with the caller.
     """
     if not object_tag_ids_of_removed_or_archived_criteria:
         return
@@ -1589,9 +1589,9 @@ def delete_or_archive_competency_criteria_group(group_id: int, user: UserType) -
     if any does. Either way, each ancestor left with no live children is then hard-deleted or
     archived, as for a criterion delete (ADR-0002 Decision 2).
 
-    Only the associations (ObjectTag) of the subtree's criteria are touched, hard delete or archive alike, and
+    Only the ObjectTags of the subtree's criteria are touched, hard delete or archive alike, and
     each is kept while an active criterion uses it, archived when only archived criteria do, and otherwise
-    deleted, or archived if it was already locked; no other association on the object is changed.
+    deleted, or archived if it was already locked; no other ObjectTag on the object is changed.
 
     The first read and the permission check run before any lock. The rest runs in one transaction that
     first takes a row lock on the competency's Tag row, the same lock a create or a criterion

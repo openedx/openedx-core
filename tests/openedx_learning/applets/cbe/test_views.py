@@ -545,11 +545,11 @@ def test_duplicate_association_supplying_a_different_existing_leaf_creates_a_sec
     assert criterion_group_ids == {first_group_id, other_leaf.id}
 
 
-def test_creating_a_rule_in_another_group_revives_an_archived_association(
+def test_creating_a_rule_in_another_group_revives_an_archived_object_tag(
     user_client: APIClient, user, tag: Tag, course_run: CourseRun,
 ) -> None:
     """
-    POSTing a rule for content whose association was archived, aimed at another group, returns 201.
+    POSTing a rule for content whose ObjectTag was archived, aimed at another group, returns 201.
 
     The criterion points at the original ObjectTag row, which is active again.
     """

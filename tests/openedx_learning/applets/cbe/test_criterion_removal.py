@@ -118,11 +118,11 @@ def test_archive_path_leaves_the_row_and_its_object_tag_in_place(
         assert other.archived is False
 
 
-def test_archiving_the_last_rule_archives_its_association(
+def test_archiving_the_last_rule_archives_its_object_tag(
     user, tag: Tag, object_tag: ObjectTag, default_rule_profile: CompetencyRuleProfile,
 ) -> None:
     """
-    Archiving the only rule on an association archives the association too, so the assignment stops
+    Archiving the only rule on an ObjectTag archives the ObjectTag too, so the assignment stops
     showing the tag. The archived rule and the learner's status row survive and still point at it.
     """
     group = CompetencyCriteriaGroup.objects.create(tag=tag)
@@ -142,10 +142,10 @@ def test_archiving_the_last_rule_archives_its_association(
     assert status.criterion.object_tag.tag_id == tag.id
 
 
-def test_archiving_one_of_two_rules_on_an_association_leaves_it_active(
+def test_archiving_one_of_two_rules_on_an_object_tag_leaves_it_active(
     user, tag: Tag, object_tag: ObjectTag, default_rule_profile: CompetencyRuleProfile, now: datetime,
 ) -> None:
-    """An association another active rule still uses stays active when one of its rules is archived."""
+    """An ObjectTag another active rule still uses stays active when one of its rules is archived."""
     root = CompetencyCriteriaGroup.objects.create(tag=tag)
     leaf_a = CompetencyCriteriaGroup.objects.create(tag=tag, parent=root)
     leaf_b = CompetencyCriteriaGroup.objects.create(tag=tag, parent=root)
@@ -378,10 +378,10 @@ def _make_archived_criterion(
     return criterion
 
 
-def test_archive_or_delete_unused_object_tags_leaves_an_association_an_active_criterion_uses(
+def test_archive_or_delete_unused_object_tags_leaves_an_object_tag_an_active_criterion_uses(
     tag: Tag, object_tag: ObjectTag, default_rule_profile: CompetencyRuleProfile,
 ) -> None:
-    """An association that an active criterion still uses is neither archived nor locked."""
+    """An ObjectTag that an active criterion still uses is neither archived nor locked."""
     root = CompetencyCriteriaGroup.objects.create(tag=tag)
     _make_criterion(CompetencyCriteriaGroup.objects.create(tag=tag, parent=root), object_tag, default_rule_profile)
     _make_criterion(CompetencyCriteriaGroup.objects.create(tag=tag, parent=root), object_tag, default_rule_profile)
@@ -393,10 +393,10 @@ def test_archive_or_delete_unused_object_tags_leaves_an_association_an_active_cr
     assert object_tag_after_archive.deletion_locked is False
 
 
-def test_archive_or_delete_unused_object_tags_locks_and_archives_an_association_only_archived_criteria_use(
+def test_archive_or_delete_unused_object_tags_locks_and_archives_an_object_tag_only_archived_criteria_use(
     tag: Tag, object_tag: ObjectTag, default_rule_profile: CompetencyRuleProfile,
 ) -> None:
-    """An association used only by archived criteria is locked and archived, and the criterion row survives."""
+    """An ObjectTag used only by archived criteria is locked and archived, and the criterion row survives."""
     criterion = _make_archived_criterion(
         CompetencyCriteriaGroup.objects.create(tag=tag), object_tag, default_rule_profile
     )
@@ -409,10 +409,10 @@ def test_archive_or_delete_unused_object_tags_locks_and_archives_an_association_
     assert CompetencyCriterion.objects.filter(pk=criterion.pk).exists()
 
 
-def test_archive_or_delete_unused_object_tags_deletes_an_association_nothing_references(
+def test_archive_or_delete_unused_object_tags_deletes_an_object_tag_nothing_references(
     competency_taxonomy: CompetencyTaxonomy, tag: Tag,
 ) -> None:
-    """An association no criterion references is deleted."""
+    """An ObjectTag no criterion references is deleted."""
     orphan = _make_object_tag(competency_taxonomy, tag, "obj-orphan")
 
     _archive_or_delete_unused_object_tags({orphan.id})
@@ -420,10 +420,10 @@ def test_archive_or_delete_unused_object_tags_deletes_an_association_nothing_ref
     assert not ObjectTag.objects.filter(pk=orphan.pk).exists()
 
 
-def test_archive_or_delete_unused_object_tags_is_idempotent_on_an_already_archived_association(
+def test_archive_or_delete_unused_object_tags_is_idempotent_on_an_already_archived_object_tag(
     tag: Tag, object_tag: ObjectTag, default_rule_profile: CompetencyRuleProfile,
 ) -> None:
-    """Running it on an association that is already locked and archived changes nothing, however often it runs."""
+    """Running it on an ObjectTag that is already locked and archived changes nothing, however often it runs."""
     criterion = _make_archived_criterion(
         CompetencyCriteriaGroup.objects.create(tag=tag), object_tag, default_rule_profile
     )
@@ -450,12 +450,12 @@ def test_archive_or_delete_unused_object_tags_skips_an_id_that_no_longer_exists(
     _archive_or_delete_unused_object_tags({removed_id})
 
 
-def test_hard_delete_of_a_rule_sharing_an_association_with_an_archived_rule_archives_it(
+def test_hard_delete_of_a_rule_sharing_an_object_tag_with_an_archived_rule_archives_it(
     user, tag: Tag, object_tag: ObjectTag, default_rule_profile: CompetencyRuleProfile,
 ) -> None:
     """
-    Hard-deleting the only live criterion on an association an archived criterion also uses archives the
-    association instead of deleting it, so the archived criterion row survives.
+    Hard-deleting the only live criterion on an ObjectTag an archived criterion also uses archives the
+    ObjectTag instead of deleting it, so the archived criterion row survives.
     """
     root = CompetencyCriteriaGroup.objects.create(tag=tag)
     live = _make_criterion(

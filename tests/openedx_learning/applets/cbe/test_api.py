@@ -793,7 +793,7 @@ def _archive_criterion_with_learner_status_and_return_it_with_an_active_leaf_gro
     user, tag: Tag, course_run: CourseRun,
 ) -> tuple[CompetencyCriterion, CompetencyCriteriaGroup]:
     """
-    Archive the association behind a criterion with learner progress.
+    Archive the ObjectTag behind a criterion with learner progress.
 
     Returns the archived criterion and the leaf group of a second criterion, on another object. That criterion
     keeps the course-level group live, so its leaf group is a valid create target.
@@ -813,11 +813,11 @@ def _archive_criterion_with_learner_status_and_return_it_with_an_active_leaf_gro
     return criterion, second_criterion.group
 
 
-def test_recreating_a_rule_in_a_different_group_revives_the_archived_association(
+def test_recreating_a_rule_in_a_different_group_revives_the_archived_object_tag(
     user, tag: Tag, course_run: CourseRun,
 ) -> None:
     """
-    A new rule in another group reuses the archived association row and un-archives it, keeping the lock.
+    A new rule in another group reuses the archived ObjectTag row and un-archives it, keeping the lock.
 
     The old rule stays archived and is not touched.
     """
@@ -836,10 +836,10 @@ def test_recreating_a_rule_in_a_different_group_revives_the_archived_association
     assert CompetencyCriterion.objects.get(pk=archived_criterion.pk).archived is True
 
 
-def test_recreating_a_rule_without_a_group_is_rejected_and_leaves_the_association_archived(
+def test_recreating_a_rule_without_a_group_is_rejected_and_leaves_the_object_tag_archived(
     user, tag: Tag, course_run: CourseRun,
 ) -> None:
-    """Without a group_id the archived rule blocks the create, so the association is not revived."""
+    """Without a group_id the archived rule blocks the create, so the ObjectTag is not revived."""
     archived_criterion, _other_leaf = _archive_criterion_with_learner_status_and_return_it_with_an_active_leaf_group(
         user, tag, course_run
     )
@@ -854,7 +854,7 @@ def test_recreating_a_rule_without_a_group_is_rejected_and_leaves_the_associatio
 def test_recreating_a_rule_in_the_same_group_is_rejected_after_a_real_archive(
     user, tag: Tag, course_run: CourseRun,
 ) -> None:
-    """The archived rule's own group stays blocked after the real archive path, and the association stays archived."""
+    """The archived rule's own group stays blocked after the real archive path, and the ObjectTag stays archived."""
     archived_criterion, _other_leaf = _archive_criterion_with_learner_status_and_return_it_with_an_active_leaf_group(
         user, tag, course_run
     )
@@ -876,7 +876,7 @@ def test_recreating_a_rule_in_the_same_group_is_rejected_after_a_real_archive(
     ],
     ids=["single_tag_taxonomy", "object_max_tags"],
 )
-def test_reviving_an_archived_association_respects_the_tag_limits(
+def test_reviving_an_archived_object_tag_respects_the_tag_limits(
     *,
     monkeypatch: pytest.MonkeyPatch,
     user,
@@ -886,9 +886,9 @@ def test_reviving_an_archived_association_respects_the_tag_limits(
     message: str,
 ) -> None:
     """
-    The object gets a second competency through its own rule while the first association is archived. Reviving
+    The object gets a second competency through its own rule while the first ObjectTag is archived. Reviving
     the first one then would exceed a limit (one tag in a single-tag taxonomy, or the per-object maximum), so the
-    create is rejected and the association stays archived.
+    create is rejected and the ObjectTag stays archived.
     """
     taxonomy = create_competency_taxonomy(name="Limited", allow_multiple=allow_multiple, export_id="limited-v1")
     first = make_tag(taxonomy, "T1")
@@ -914,10 +914,10 @@ def test_reviving_an_archived_association_respects_the_tag_limits(
     [(False, None), (True, 1)],
     ids=["single_tag_taxonomy", "object_max_tags"],
 )
-def test_archived_associations_do_not_count_toward_the_create_limits(
+def test_archived_object_tags_do_not_count_toward_the_create_limits(
     monkeypatch: pytest.MonkeyPatch, user, course_run: CourseRun, allow_multiple: bool, max_tags: int | None,
 ) -> None:
-    """An archived association does not block a create for another tag, under either tag limit."""
+    """An archived ObjectTag does not block a create for another tag, under either tag limit."""
     taxonomy = create_competency_taxonomy(name="Limited", allow_multiple=allow_multiple, export_id="limited-v1")
     first = make_tag(taxonomy, "T1")
     second = make_tag(taxonomy, "T2")
@@ -934,7 +934,7 @@ def test_archived_associations_do_not_count_toward_the_create_limits(
     assert ObjectTag.objects.get(pk=archived_criterion.object_tag_id).archived is True
 
 
-def test_a_revived_association_is_evaluated_for_the_new_rule_only(
+def test_a_revived_object_tag_is_evaluated_for_the_new_rule_only(
     user, tag: Tag, course_run: CourseRun,
 ) -> None:
     """
@@ -966,11 +966,11 @@ def test_a_revived_association_is_evaluated_for_the_new_rule_only(
     assert CompetencyCriterion.objects.get(pk=archived_criterion.pk).archived is True
 
 
-def test_deleting_the_revived_rule_leaves_the_association_archived_and_locked(
+def test_deleting_the_revived_rule_leaves_the_object_tag_archived_and_locked(
     user, tag: Tag, course_run: CourseRun,
 ) -> None:
     """
-    The revived rule has no learner progress and is hard-deleted. The association ends archived again, because the
+    The revived rule has no learner progress and is hard-deleted. The ObjectTag ends archived again, because the
     old archived rule still references it, and stays locked from the earlier grade.
     """
     archived_criterion, other_leaf = _archive_criterion_with_learner_status_and_return_it_with_an_active_leaf_group(

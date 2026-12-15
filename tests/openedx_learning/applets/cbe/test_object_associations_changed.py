@@ -82,7 +82,7 @@ def test_removing_the_last_rule_queues_its_object(
     *, user, tag: Tag, course_run: CourseRun, now: datetime, mock_delay: MagicMock, capture: CaptureOnCommit,
     archived: bool,
 ) -> None:
-    """Archiving or hard-deleting the only rule on an association removes the tag from the object, so it is queued."""
+    """Archiving or hard-deleting the only rule on an ObjectTag removes the tag from the object, so it is queued."""
     object_id = usage_key(course_run, "p1")
     criterion = associate_competency_criterion(tag_id=tag.id, object_id=object_id)
     if archived:
@@ -97,11 +97,11 @@ def test_removing_the_last_rule_queues_its_object(
 
 
 @pytest.mark.parametrize("archived", [True, False], ids=["archive", "hard delete"])
-def test_removing_one_of_two_rules_sharing_an_association_queues_nothing(
+def test_removing_one_of_two_rules_sharing_an_object_tag_queues_nothing(
     *, user, tag: Tag, course_run: CourseRun, now: datetime, mock_delay: MagicMock, capture: CaptureOnCommit,
     archived: bool,
 ) -> None:
-    """The other rule keeps the association active, so the object still shows the tag and nothing is queued."""
+    """The other rule keeps the ObjectTag active, so the object still shows the tag and nothing is queued."""
     object_id = usage_key(course_run, "p1")
     first = associate_competency_criterion(tag_id=tag.id, object_id=object_id)
     other_leaf = _create_leaf_group(tag, course_run)
@@ -122,7 +122,7 @@ def test_removing_one_of_two_rules_sharing_an_association_queues_nothing(
 def test_repeat_delete_of_an_archived_rule_queues_nothing(
     *, user, tag: Tag, course_run: CourseRun, now: datetime, mock_delay: MagicMock, capture: CaptureOnCommit,
 ) -> None:
-    """The association is already archived, so the object already does not show the tag."""
+    """The ObjectTag is already archived, so the object already does not show the tag."""
     criterion = associate_competency_criterion(tag_id=tag.id, object_id=usage_key(course_run, "p1"))
     _grade(user, criterion, now)
     delete_or_archive_competency_criterion(criterion.id, user)
@@ -177,7 +177,7 @@ def test_hard_delete_of_a_group_that_falls_back_to_archiving_queues_each_object_
     *, user, tag: Tag, course_run: CourseRun, now: datetime, mock_delay: MagicMock, capture: CaptureOnCommit,
 ) -> None:
     """
-    The delete's savepoint archives or deletes the associations, then rolls back when the ancestor cascade fails.
+    The delete's savepoint archives or deletes the ObjectTags, then rolls back when the ancestor cascade fails.
     The archive then does it again, so the objects are queued once and not once per attempt.
     """
     root = CompetencyCriteriaGroup.objects.create(tag=tag)
@@ -231,7 +231,7 @@ def test_creating_a_rule_queues_its_object(
     assert queued_object_id_chunks(mock_delay) == [[object_id]]
 
 
-def test_creating_a_rule_that_revives_an_archived_association_queues_its_object(
+def test_creating_a_rule_that_revives_an_archived_object_tag_queues_its_object(
     *, user, tag: Tag, course_run: CourseRun, now: datetime, mock_delay: MagicMock, capture: CaptureOnCommit,
 ) -> None:
     """The object shows the tag again, so it is queued."""
