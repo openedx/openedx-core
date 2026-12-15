@@ -914,6 +914,47 @@ class TestApiTagging(TestTagTaxonomyMixin, TestCase):
         assert str(add_excinfo.value) == str(tag_object_excinfo.value)
         assert not ObjectTag.objects.filter(object_id="limit_tag_count", taxonomy=self.taxonomy).exists()
 
+    def test_add_tag_to_object_revives_an_archived_object_tag_and_keeps_its_lock(self) -> None:
+        """An archived ObjectTag for the same object and tag is revived in place, still deletion locked."""
+        archived = ObjectTag.objects.create(
+            object_id="biology101", taxonomy=self.taxonomy, tag=self.archaea, archived=True, deletion_locked=True
+        )
+
+        object_tag = tagging_api.add_tag_to_object("biology101", self.archaea)
+
+        assert object_tag.pk == archived.pk
+        revived = ObjectTag.objects.get(pk=archived.pk)
+        assert revived.archived is False
+        assert revived.deletion_locked is True
+        assert ObjectTag.objects.filter(object_id="biology101").count() == 1
+
+    def test_add_tag_to_object_ignores_archived_object_tags_for_the_single_tag_limit(self) -> None:
+        """An archived ObjectTag does not make a single-valued taxonomy reject the next tag."""
+        assert not self.taxonomy.allow_multiple
+        ObjectTag.objects.create(object_id="biology101", taxonomy=self.taxonomy, tag=self.archaea, archived=True)
+
+        object_tag = tagging_api.add_tag_to_object("biology101", self.bacteria)
+
+        assert object_tag.tag_id == self.bacteria.id
+        assert object_tag.archived is False
+        with pytest.raises(ValueError, match="only allows one tag per object"):
+            tagging_api.add_tag_to_object("biology101", self.eubacteria)
+
+    def test_add_tag_to_object_ignores_archived_object_tags_for_the_object_limit(self) -> None:
+        """Archived ObjectTags do not count toward OBJECT_MAX_TAGS, and the limit still applies to the others."""
+        self.taxonomy.allow_multiple = True
+        self.taxonomy.save()
+        ObjectTag.objects.create(object_id="biology101", taxonomy=self.taxonomy, tag=self.archaea)
+        ObjectTag.objects.create(object_id="biology101", taxonomy=self.taxonomy, tag=self.archaebacteria, archived=True)
+        ObjectTag.objects.create(object_id="biology101", taxonomy=self.taxonomy, tag=self.eubacteria, archived=True)
+
+        with patch("openedx_tagging.api.OBJECT_MAX_TAGS", 2):
+            object_tag = tagging_api.add_tag_to_object("biology101", self.bacteria)
+            with pytest.raises(ValueError, match="Cannot add more than 2 tags"):
+                tagging_api.add_tag_to_object("biology101", self.chordata)
+
+        assert object_tag.archived is False
+
     def test_get_object_tags_deleted_disabled(self) -> None:
         """
         Test that get_object_tags doesn't return tags from disabled taxonomies
