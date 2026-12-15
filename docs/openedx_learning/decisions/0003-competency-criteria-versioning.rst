@@ -35,7 +35,7 @@ For the initial implementation, versioning and traceability of competency achiev
 
    - Before any related learner status exists, edits and deletes are allowed.
    - After any related learner status exists, disassociation/deletion is archive-only (soft delete), not hard delete.
-   - An association that only archived ``CompetencyCriteria`` rows still reference is archived and locked against hard deletion, whether or not a learner status exists for it, because a hard delete would cascade into those archived rows. This is the case for a criterion with no learner status of its own that is archived together with its group. Creating a criterion for the same content again revives the archived association in place, and the association keeps its lock.
+   - An association is also archived instead of deleted when every criterion that still references it is archived, even if no learner status exists for it, so that archived criteria are preserved. This happens when a criterion with no learner status of its own is archived together with its group because another criterion in that group has learner progress.
    - Ordinary reads (tag lists, object-tag-for-an-object lookups used by authoring UIs, and similar) exclude archived rows, so an archived association behaves as gone from those paths.
    - The read path that resolves a learner status row back to the ``ObjectTag`` it references is exempt from that exclusion: archived rows remain queryable on that path, so learner status records can continue to be traced back to their source association.
 
