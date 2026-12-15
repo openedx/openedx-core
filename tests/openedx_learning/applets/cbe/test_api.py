@@ -2019,7 +2019,7 @@ def test_get_competency_criteria_tree_scoped_prunes_a_leaf_whose_course_level_pa
     """
     A non-archived leaf under an archived course-level parent is absent, even when its own course is
     requested: the tree never returns a row whose ancestor is archived. Its criterion is also left
-    out of ``criteria_count``.
+    out of both counts.
     """
     other_course_run = make_course_run(organization, "Python200", "Fall2026")
     leaf_archived_parent = _create_leaf_group(tag, course_run)
@@ -2048,6 +2048,7 @@ def test_get_competency_criteria_tree_scoped_prunes_a_leaf_whose_course_level_pa
     assert leaf_archived_parent.id not in {g.id for g in tree.groups}
     assert [c.id for c in tree.criteria] == [criterion_other.id]
     assert tree.criteria_count == 1
+    assert tree.total_criteria_count == 1
 
 
 def test_get_competency_criteria_tree_scopes_a_branch_three_levels_below_its_course(
@@ -2107,8 +2108,8 @@ def test_total_criteria_count_excludes_criteria_under_an_archived_ancestor(
     """
     A branch archived through the API is left out of total_criteria_count, scoped or not, and both totals agree.
 
-    The scoped total checks only each criterion's own group, which is enough because archiving a group
-    through the API archives its whole subtree. This test builds the hidden branch through the API to guard that.
+    The hidden branch is archived through the API, so this covers the state the API really leaves: the whole
+    subtree archived.
     """
     other_course_run = make_course_run(organization, "Python200", "Fall2026")
     live_leaf = _create_leaf_group(tag, course_run)

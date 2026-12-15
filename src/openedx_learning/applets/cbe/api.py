@@ -419,14 +419,19 @@ def get_competency_criteria_tree(tag: Tag, course_keys: list[CourseKey] | None =
     if course_keys is None:
         total_criteria_count = len(criteria)
     else:
-        # The groups query saw only some branches, so the total needs its own count. Checking each criterion's
-        # own group is enough because the API never leaves a live group or criterion under an archived group.
-        # Rows written outside the API can break that, and this total can then differ from the unscoped one.
+        # The groups query saw only some branches, so the total needs its own count. The API never leaves a live
+        # group or criterion under an archived group, but rows written outside it can. Checking the group, its
+        # parent and its grandparent covers every level the API creates: leaf, course-level group and root. In a
+        # deeper tree written outside the API, this total can still differ from the unscoped one.
         total_criteria_count = 0
         if active_groups:
-            total_criteria_count = CompetencyCriterion.objects.filter(
-                group__tag=tag, group__archived=False, archived=False,
-            ).count()
+            total_criteria_count = (
+                CompetencyCriterion.objects.filter(group__tag=tag, group__archived=False, archived=False)
+                # exclude(), not filter(parent__archived=False), so a group with no parent or grandparent still counts.
+                .exclude(group__parent__archived=True)
+                .exclude(group__parent__parent__archived=True)
+                .count()
+            )
 
     return CompetencyCriteriaTree(
         groups=scoped_groups,
