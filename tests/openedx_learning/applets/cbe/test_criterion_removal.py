@@ -421,7 +421,7 @@ def test_reconcile_is_idempotent_on_an_already_archived_association(
     criterion = _make_archived_criterion(
         CompetencyCriteriaGroup.objects.create(tag=tag), object_tag, default_rule_profile
     )
-    lock_object_tags_for_deletion(object_tag.pk)
+    lock_object_tags_for_deletion([object_tag.pk])
     ObjectTag.objects.filter(pk=object_tag.pk).delete()
 
     _reconcile_object_tags({object_tag.id})

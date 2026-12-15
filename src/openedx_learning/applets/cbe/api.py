@@ -1375,9 +1375,9 @@ def delete_or_archive_competency_criterion(criterion_id: int, user: UserType) ->
     first takes a row lock on the competency's Tag row, the lock every CBE authoring writer of its
     criteria takes first, so a concurrent create waits until this call commits. The lock is held until the
     request commits, so other authoring writers for this competency, and inserts that reference its Tag
-    row, wait meanwhile. A hard delete then takes a row lock on the criterion's ObjectTag before it
-    deletes the criterion. A grade write and the tagging app's delete take those two row locks in the
-    same order, which prevents a deadlock with either.
+    row, wait meanwhile. The call then takes a row lock on the criterion's ObjectTag before it
+    deletes or archives the criterion. A grade write and the tagging app's delete take those two row
+    locks in the same order, which prevents a deadlock with either.
 
     The re-read under the lock and the ancestor walk's ``exists()`` checks rely on READ COMMITTED, the
     isolation level this repo always runs (see ``AGENTS.md``): they must see concurrent commits.
@@ -1425,6 +1425,8 @@ def delete_or_archive_competency_criterion(criterion_id: int, user: UserType) ->
         criterion = CompetencyCriterion.objects.select_related("group", "object_tag").get(pk=criterion_id)
         # An archived criterion stays archived: a group subtree archive leaves criteria archived with no status.
         if criterion.archived or _criterion_has_learner_progress(criterion_id):
+            # Lock the ObjectTag before the criterion, for the same reason as in the hard delete below.
+            ObjectTag.objects.select_for_update().filter(pk=criterion.object_tag_id).first()
             _archive_criterion(criterion, user)
             _reconcile_object_tags({criterion.object_tag_id})
             return CriterionDeletionResult(id=criterion_id, archived=True)
@@ -1491,6 +1493,11 @@ def _archive_competency_criteria_subtree(
     """
     Archive every group and criterion in the subtree, reconcile the subtree's associations, then cascade above it.
     """
+    object_tag_ids = {criterion.object_tag_id for criterion in criteria}
+    # Lock the ObjectTags in primary key order before writing any criterion, as the hard delete does.
+    list(
+        ObjectTag.objects.select_for_update().filter(pk__in=object_tag_ids).order_by("pk").values_list("pk", flat=True)
+    )
     # The criteria are written without #674's per-criterion cascade: every group in the subtree is archived
     # here, and the one upward walk below covers the target's ancestors. The subtree's associations are
     # reconciled after the archive, so an assignment nothing measures stops showing the tag.
@@ -1498,7 +1505,7 @@ def _archive_competency_criteria_subtree(
         _archive_group(group, user)
     for criterion in criteria:
         _write_criterion_archived(criterion, user)
-    _reconcile_object_tags({criterion.object_tag_id for criterion in criteria})
+    _reconcile_object_tags(object_tag_ids)
     if target_group.parent is not None:
         _cascade_remove_from_group(target_group.parent, user)
 
@@ -1532,11 +1539,9 @@ def _reconcile_object_tags(candidate_ids: set[int]) -> None:
 
     The caller must hold the competency's ``Tag`` row lock, because the reference check is check-then-act.
     The races that lock settles are recorded in the comment above the ``Tag`` lock in
-    :func:`delete_or_archive_competency_criterion`. A tagging-layer delete, such as a Studio tag removal,
-    can deadlock with this call, because the two take the same row locks in opposite orders. The tagging-layer
-    delete locks the association row and then cascades into criterion rows. This call runs after its caller
-    has written the criterion rows, and then locks the association rows. One side fails with a MySQL 1213
-    error and no data is corrupted.
+    :func:`delete_or_archive_competency_criterion`. The caller must also lock the association rows before it
+    writes or deletes any criterion. A grade write and a tagging-layer delete, such as a Studio tag removal,
+    lock the association before the criterion too, so neither can deadlock with the caller.
     """
     if not candidate_ids:
         return
@@ -1578,9 +1583,9 @@ def delete_or_archive_competency_criteria_group(group_id: int, user: UserType) -
 
     The first read and the permission check run before any lock. The rest runs in one transaction that
     first takes a row lock on the competency's Tag row, the same lock a create or a criterion
-    delete for that competency takes first, so those wait until this call commits. A hard delete then
-    takes row locks on the ObjectTags of the subtree's criteria before it deletes anything, the order a
-    grade write and the tagging app's delete also use, which prevents a deadlock with either.
+    delete for that competency takes first, so those wait until this call commits. The call then
+    takes row locks on the ObjectTags of the subtree's criteria before it deletes or archives anything,
+    the order a grade write and the tagging app's delete also use, which prevents a deadlock with either.
 
     A learner status written concurrently, after this call's progress check, makes the call
     archive the subtree instead of deleting it, provided a second progress check finds a status on
