@@ -215,10 +215,11 @@ def _find_archived_course_keys(groups: list[CompetencyCriteriaGroup]) -> set[Cou
 
     A course-level group is a group with a ``course`` whose parent is a root. That is the group
     :func:`_create_leaf_group` checks when it rejects a new criterion because that group is archived.
-    The result does not depend on which course runs the caller asked for.
+    Only course runs whose course-level group is in ``groups`` can be returned.
 
-    ``groups`` must hold every group of one competency, archived ones included, with ``course``
-    loaded.
+    ``groups`` must hold the root of each course-level group passed in, archived ones included, with
+    ``course`` loaded. A list narrowed to the requested course runs can still hold course-level
+    groups of other runs, so a caller that needs only the requested runs must filter the result.
     """
     root_ids = {group.id for group in groups if group.parent_id is None}
     archived_course_keys: set[CourseKey] = set()
