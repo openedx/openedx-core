@@ -419,16 +419,14 @@ def get_competency_criteria_tree(tag: Tag, course_keys: list[CourseKey] | None =
     if course_keys is None:
         total_criteria_count = len(criteria)
     else:
-        # The scoped walk above saw only some branches, so the count needs its own scan of the active tree.
-        # Thin (id, parent_id) rows keep it cheap. A single aggregate count over live criteria whose group is
-        # live is not used because it assumes no live group sits under an archived one, and the active-tree
-        # rule documented above does not.
-        active_tree_group_ids = _get_ids_of_groups_in_active_tree(
-            CompetencyCriteriaGroup.objects.filter(tag=tag, archived=False).values_list("id", "parent_id")
-        )
-        total_criteria_count = CompetencyCriterion.objects.filter(
-            group_id__in=active_tree_group_ids, archived=False,
-        ).count()
+        # The groups query saw only some branches, so the total needs its own count. Checking each criterion's
+        # own group is enough because the API never leaves a live group or criterion under an archived group.
+        # Rows written outside the API can break that, and this total can then differ from the unscoped one.
+        total_criteria_count = 0
+        if active_groups:
+            total_criteria_count = CompetencyCriterion.objects.filter(
+                group__tag=tag, group__archived=False, archived=False,
+            ).count()
 
     return CompetencyCriteriaTree(
         groups=scoped_groups,
@@ -450,28 +448,6 @@ def _tree_groups_queryset(tag: Tag, scoped_run_ids: set[int] | None) -> QuerySet
     if scoped_run_ids is not None:
         groups = groups.filter(Q(subtree_course__isnull=True) | Q(subtree_course_id__in=scoped_run_ids))
     return groups.select_related("course").order_by(F("parent_id").asc(nulls_first=True), "ordering", "id")
-
-
-def _get_ids_of_groups_in_active_tree(
-    non_archived_group_id_and_parent_id_pairs: Iterable[tuple[int, int | None]],
-) -> set[int]:
-    """
-    Return the ids of the groups in the active tree, given ``(id, parent_id)`` pairs of non-archived groups.
-
-    A group whose parent is missing from the pairs (for example an archived parent) is not in the active tree,
-    and neither is anything below it.
-    """
-    child_ids_by_parent_id: dict[int | None, list[int]] = {}
-    for group_id, parent_id in non_archived_group_id_and_parent_id_pairs:
-        child_ids_by_parent_id.setdefault(parent_id, []).append(group_id)
-    active_tree_group_ids: set[int] = set()
-    # Start at the roots and step down to children, so a group is added only after its parent.
-    group_ids_to_visit = list(child_ids_by_parent_id.get(None, []))
-    while group_ids_to_visit:
-        group_id = group_ids_to_visit.pop()
-        active_tree_group_ids.add(group_id)
-        group_ids_to_visit.extend(child_ids_by_parent_id.get(group_id, []))
-    return active_tree_group_ids
 
 
 def _create_leaf_group(
