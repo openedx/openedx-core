@@ -1,7 +1,7 @@
 .. _openedx-learning-adr-0010:
 
-10. Recording Pathway Fulfillment
-#################################
+10. Awarding Pathway Fulfillment & Credentials
+##############################################
 
 .. Run `dot -Tsvg images/pathway-status-nutshell.dot > images/pathway-status-nutshell.svg` to regenerate the
    diagram after making changes to `images/pathway-status-nutshell.dot`.
@@ -231,6 +231,66 @@ The page is a thin template over that snapshot, which a later frontend can read 
 emailed a link when the certificate is first issued.
 
 Pathway certificates and course certificates do not interact. Revoking one does not affect the other.
+
+Certificate details
+-------------------
+
+.. warning::
+
+   **TODO: rework this section.** These details are carried over from :ref:`openedx-learning-adr-0008` so that none
+   are lost. They have not yet been fitted into the rest of this ADR, and some may be implementation detail that
+   does not belong here.
+
+**Earning.**
+
+* There are no Pathway-level grades, thresholds or enrollment modes. Fulfilling every Item is the whole rule.
+* No manual issuing step is required.
+
+**Configuration.**
+
+* A certificate configuration can be created, previewed, edited and deleted while it is inactive.
+* It must be activated before certificates are issued.
+* It includes the issuing organization and one to four signatories. Each signatory has a name, a title, an
+  organization and a signature image.
+
+**Rendering.**
+
+* An issued certificate is rendered by the LMS as an HTML page, which the learner can print, analogous to course
+  certificates.
+* W3C Verifiable Credentials and Open Badges are not supported in Willow.
+* The LMS certificates code is built on legacy frontend code and is expected to be rewritten. To avoid adding to
+  that effort, the addition is kept as light as possible: a simple issued-certificate record, similar to
+  ``GeneratedCertificate``, and a minimal rendering view, which can later be migrated to whatever replaces the
+  current implementation.
+* The Credentials IDA is not used. Integrating with it would be a much larger project.
+
+**The stored snapshot.**
+
+* It holds the recipient's name, the Pathway's name, the issuer, the criteria met (the list of courses passed), and
+  the date earned.
+* The certificate is rendered from the snapshot and not from live data, so it looks the same even if the learner
+  later changes their name, or the Pathway is renamed, updated or archived.
+* Signatories are not part of the snapshot. As with course certificates, they are read from the current
+  configuration when the certificate is rendered. Preserving them per certificate would mean versioning
+  certificate configurations, which is out of scope for the MVP. So signatories are the one thing on an issued
+  certificate that later edits can change.
+
+**Events and email.**
+
+* Issuing a certificate emits an event, so that instances can report on credentials, e.g. in Aspects.
+* The email to the learner carries a link to view the certificate.
+
+**Independence from course certificates.**
+
+* Pathway certificates are earned from course grades, through the grades API, and not from course certificates.
+
+**Revocation.**
+
+* Staff can manually revoke an issued Pathway certificate. A revoked certificate is no longer viewable by the
+  learner.
+
+**Out of scope,** and able to be layered on later: criteria based on interaction progress, per-course credential
+rules, badges and microcredentials, and verifiable credentials.
 
 Alternatives Considered
 ***********************
