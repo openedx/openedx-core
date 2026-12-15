@@ -671,10 +671,6 @@ def create_competency_criterion(
     object already has an active association in it, or when the object is at the tag limit. Archived
     associations do not count.
 
-    This function does not check whether an archived rule for the same content already sits in ``group``.
-    ``associate_competency_criterion`` rejects that case before calling it, so a direct caller that passes the
-    archived rule's own group revives the association.
-
     When no rule fields are supplied, resolves to the live profile scoped to the tag's taxonomy,
     else the live system default, rather than persisting null: ADR-0002 Decision 4 always
     resolves to a concrete profile, and the model's own xor-override constraint forbids leaving
@@ -1434,7 +1430,7 @@ def delete_or_archive_competency_criterion(criterion_id: int, user: UserType) ->
             # Lock the ObjectTag before the criterion, for the same reason as in the hard delete below.
             ObjectTag.objects.select_for_update().filter(pk=criterion.object_tag_id).first()
             _archive_criterion(criterion, user)
-            _reconcile_object_tags({criterion.object_tag_id})
+            _archive_or_delete_unused_object_tags({criterion.object_tag_id})
             return CriterionDeletionResult(id=criterion_id, archived=True)
         group = criterion.group
         object_tag = criterion.object_tag
@@ -1444,7 +1440,7 @@ def delete_or_archive_competency_criterion(criterion_id: int, user: UserType) ->
         _set_history_user(criterion, user)
         criterion.delete()
         # Only this criterion's own ObjectTag is a candidate.
-        _reconcile_object_tags({object_tag.id})
+        _archive_or_delete_unused_object_tags({object_tag.id})
         _cascade_remove_from_group(group, user)
         return CriterionDeletionResult(id=criterion_id, archived=False)
 
@@ -1496,9 +1492,7 @@ def _archive_competency_criteria_subtree(
     criteria: list[CompetencyCriterion],
     user: UserType,
 ) -> None:
-    """
-    Archive every group and criterion in the subtree, reconcile the subtree's associations, then cascade above it.
-    """
+    """Archive the subtree's groups and criteria, archive or delete its unused ObjectTags, then cascade above it."""
     object_tag_ids = {criterion.object_tag_id for criterion in criteria}
     # Lock the ObjectTags in primary key order before writing any criterion, as the hard delete does.
     list(
@@ -1506,12 +1500,13 @@ def _archive_competency_criteria_subtree(
     )
     # The criteria are written without #674's per-criterion cascade: every group in the subtree is archived
     # here, and the one upward walk below covers the target's ancestors. The subtree's associations are
-    # reconciled after the archive, so an assignment nothing measures stops showing the tag.
+    # archived or deleted after the archive when no active criterion uses them, so an assignment nothing
+    # measures stops showing the tag.
     for group in CompetencyCriteriaGroup.objects.filter(id__in=all_group_ids, archived=False):
         _archive_group(group, user)
     for criterion in criteria:
         _write_criterion_archived(criterion, user)
-    _reconcile_object_tags(object_tag_ids)
+    _archive_or_delete_unused_object_tags(object_tag_ids)
     if target_group.parent is not None:
         _cascade_remove_from_group(target_group.parent, user)
 
@@ -1524,11 +1519,11 @@ def _subtree_has_learner_progress(group_ids: set[int], criterion_ids: list[int])
     )
 
 
-def _reconcile_object_tags(candidate_ids: set[int]) -> None:
+def _archive_or_delete_unused_object_tags(object_tag_ids_of_removed_or_archived_criteria: set[int]) -> None:
     """
-    Settle each association (ObjectTag) in ``candidate_ids`` after criteria that used it were removed or archived.
+    Settle each association (ObjectTag) in the given ids after criteria that used it were removed or archived.
 
-    ``candidate_ids`` are the ids of the associations of the removed or archived criteria. Each id ends in one of
+    The ids are those of the associations of the removed or archived criteria. Each id ends in one of
     three states, and no other association on the object, in any taxonomy, is read or written:
 
     - Left alone, if an active criterion still uses it.
@@ -1543,36 +1538,39 @@ def _reconcile_object_tags(candidate_ids: set[int]) -> None:
     Once the transaction commits, the objects of the associations this call archives or deletes are queued for
     CONTENT_OBJECT_ASSOCIATIONS_CHANGED, once each. Associations that were already archived are not.
 
-    Locking an association also keeps a later tagging-layer delete from cascading into the archived criteria,
-    because that delete then archives the row instead.
-
     The caller must hold the competency's ``Tag`` row lock, because the reference check is check-then-act.
-    The races that lock settles are recorded in the comment above the ``Tag`` lock in
-    :func:`delete_or_archive_competency_criterion`. The caller must also lock the association rows before it
-    writes or deletes any criterion. A grade write and a tagging-layer delete, such as a Studio tag removal,
+    Without that lock, a create that reuses the same ObjectTag and commits between the check and the delete
+    would have its new criterion deleted by the cascade. The caller must also lock the association rows before
+    it writes or deletes any criterion. A grade write and a tagging-layer delete, such as a Studio tag removal,
     lock the association before the criterion too, so neither can deadlock with the caller.
     """
-    if not candidate_ids:
+    if not object_tag_ids_of_removed_or_archived_criteria:
         return
-    active = set(
-        CompetencyCriterion.objects.filter(object_tag_id__in=candidate_ids, archived=False).values_list(
-            "object_tag_id", flat=True
-        )
+    criterion_states = list(
+        CompetencyCriterion.objects.filter(
+            object_tag_id__in=object_tag_ids_of_removed_or_archived_criteria
+        ).values_list("object_tag_id", "archived")
     )
-    to_remove = candidate_ids - active
-    # Read from CompetencyCriterion, whose foreign key guarantees these ObjectTag rows exist, which
-    # lock_object_tags_for_deletion() needs because it raises on an unknown id. The delete below ignores a
-    # missing id.
-    referenced = set(
-        CompetencyCriterion.objects.filter(object_tag_id__in=to_remove).values_list("object_tag_id", flat=True)
+    object_tag_ids_used_by_active_criteria = {
+        object_tag_id for object_tag_id, archived in criterion_states if not archived
+    }
+    object_tag_ids_with_criteria = {object_tag_id for object_tag_id, _archived in criterion_states}
+    object_tag_ids_to_archive_or_delete = (
+        object_tag_ids_of_removed_or_archived_criteria - object_tag_ids_used_by_active_criteria
     )
-    if referenced:
-        lock_object_tags_for_deletion(referenced)
+    object_tag_ids_used_only_by_archived_criteria = (
+        object_tag_ids_with_criteria - object_tag_ids_used_by_active_criteria
+    )
+    # Lock only the ids a criterion references: lock_object_tags_for_deletion() raises on an id with no row.
+    if object_tag_ids_used_only_by_archived_criteria:
+        lock_object_tags_for_deletion(object_tag_ids_used_only_by_archived_criteria)
     # Read before the delete, which archives or removes the rows. An archived row already hides the tag.
     removed_object_ids = set(
-        ObjectTag.objects.filter(pk__in=to_remove, archived=False).values_list("object_id", flat=True)
+        ObjectTag.objects.filter(pk__in=object_tag_ids_to_archive_or_delete, archived=False).values_list(
+            "object_id", flat=True
+        )
     )
-    ObjectTag.objects.filter(pk__in=to_remove).delete()
+    ObjectTag.objects.filter(pk__in=object_tag_ids_to_archive_or_delete).delete()
     tagging_api.queue_content_object_associations_changed(removed_object_ids)
 
 
@@ -1669,7 +1667,7 @@ def delete_or_archive_competency_criteria_group(group_id: int, user: UserType) -
                     )
                     _set_history_user(target_group, user)
                     target_group.delete()
-                    _reconcile_object_tags({criterion.object_tag_id for criterion in criteria})
+                    _archive_or_delete_unused_object_tags({criterion.object_tag_id for criterion in criteria})
                     if parent_group is not None:
                         _cascade_remove_from_group(parent_group, user)
             except IntegrityError:

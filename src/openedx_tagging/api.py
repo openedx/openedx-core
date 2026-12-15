@@ -719,13 +719,13 @@ def add_tag_to_object(object_id: str, tag: Tag) -> ObjectTag:
     if object_tag is not None and not object_tag.archived:
         return object_tag
 
-    # An active row would be the one after the active rows the object already has. Archived rows
-    # don't count toward either limit, as in tag_object(), and the row about to be revived is
-    # archived, so it never counts against itself.
-    active_tags = ObjectTag.objects.unarchived().filter(object_id=object_id)
+    # Count only unarchived ObjectTags. The one about to be revived is still archived here, so it is not counted.
+    unarchived_object_tags_on_object = ObjectTag.objects.unarchived().filter(object_id=object_id)
     if not taxonomy.allow_multiple:
-        _check_taxonomy_allows_tag_count(taxonomy, active_tags.filter(taxonomy_id=taxonomy.id).count() + 1)
-    _check_object_tag_limit(active_tags.count(), 1, object_id)
+        _check_taxonomy_allows_tag_count(
+            taxonomy, unarchived_object_tags_on_object.filter(taxonomy_id=taxonomy.id).count() + 1
+        )
+    _check_object_tag_limit(unarchived_object_tags_on_object.count(), 1, object_id)
 
     if object_tag is not None:
         object_tag.archived = False

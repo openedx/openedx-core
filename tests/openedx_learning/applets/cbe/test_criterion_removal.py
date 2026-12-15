@@ -20,7 +20,7 @@ from openedx_learning.api import (
     record_graded_object_statuses,
 )
 from openedx_learning.applets.cbe import api as cbe_api
-from openedx_learning.applets.cbe.api import _reconcile_object_tags
+from openedx_learning.applets.cbe.api import _archive_or_delete_unused_object_tags
 from openedx_learning.models import (
     CompetencyCriteriaGroup,
     CompetencyCriterion,
@@ -408,7 +408,7 @@ def test_reconcile_leaves_an_association_an_active_criterion_uses(
     _make_criterion(CompetencyCriteriaGroup.objects.create(tag=tag, parent=root), object_tag, default_rule_profile)
     _make_criterion(CompetencyCriteriaGroup.objects.create(tag=tag, parent=root), object_tag, default_rule_profile)
 
-    _reconcile_object_tags({object_tag.id})
+    _archive_or_delete_unused_object_tags({object_tag.id})
 
     row = ObjectTag.objects.get(pk=object_tag.pk)
     assert row.archived is False
@@ -423,7 +423,7 @@ def test_reconcile_locks_and_archives_an_association_only_archived_criteria_use(
         CompetencyCriteriaGroup.objects.create(tag=tag), object_tag, default_rule_profile
     )
 
-    _reconcile_object_tags({object_tag.id})
+    _archive_or_delete_unused_object_tags({object_tag.id})
 
     row = ObjectTag.objects.get(pk=object_tag.pk)
     assert row.archived is True
@@ -437,7 +437,7 @@ def test_reconcile_deletes_an_association_nothing_references(
     """An association no criterion references is deleted."""
     orphan = _make_object_tag(competency_taxonomy, tag, "obj-orphan")
 
-    _reconcile_object_tags({orphan.id})
+    _archive_or_delete_unused_object_tags({orphan.id})
 
     assert not ObjectTag.objects.filter(pk=orphan.pk).exists()
 
@@ -452,8 +452,8 @@ def test_reconcile_is_idempotent_on_an_already_archived_association(
     lock_object_tags_for_deletion([object_tag.pk])
     ObjectTag.objects.filter(pk=object_tag.pk).delete()
 
-    _reconcile_object_tags({object_tag.id})
-    _reconcile_object_tags({object_tag.id})
+    _archive_or_delete_unused_object_tags({object_tag.id})
+    _archive_or_delete_unused_object_tags({object_tag.id})
 
     row = ObjectTag.objects.get(pk=object_tag.pk)
     assert row.archived is True
@@ -470,7 +470,7 @@ def test_reconcile_skips_an_id_that_no_longer_exists(
     removed_id = removed.id
     removed.delete()
 
-    _reconcile_object_tags({removed_id})
+    _archive_or_delete_unused_object_tags({removed_id})
 
     row = ObjectTag.objects.get(pk=object_tag.pk)
     assert row.archived is False
