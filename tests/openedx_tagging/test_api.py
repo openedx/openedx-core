@@ -1979,6 +1979,26 @@ class TestArchiveLockedObjectTags(TestTagTaxonomyMixin, TestCase):
         assert ObjectTag.objects.filter(pk=locked.pk, _value="Therians").exists()
         assert reapplied.deletion_locked is True
 
+    @ddt.data("object_tag", "tag")
+    def test_tag_object_keeps_archived_object_tags(self, archived_by: str) -> None:
+        self._replace_object_tags("obj1", ["Mammalia", "Fungi"])
+        archived_object_tag = self._get_object_tag("obj1", "Mammalia")
+        # Not deletion-locked: a locked row passes even on code that removes every leftover row, which re-archives it.
+        if archived_by == "object_tag":
+            ObjectTag.objects.filter(pk=archived_object_tag.pk).update(archived=True)
+        else:
+            Tag.objects.filter(taxonomy=self.taxonomy, value="Mammalia").update(archived=True)
+        assert [t.value for t in tagging_api.get_object_tags("obj1")] == ["Fungi"]
+
+        self._replace_object_tags("obj1", ["Archaea"])
+
+        assert [t.value for t in tagging_api.get_object_tags("obj1")] == ["Archaea"]
+        assert ObjectTag.objects.filter(object_id="obj1", _value="Mammalia").count() == 1
+        still_archived = ObjectTag.objects.get(pk=archived_object_tag.pk)
+        assert still_archived.archived is (archived_by == "object_tag")
+        if archived_by == "tag":
+            assert Tag.objects.get(taxonomy=self.taxonomy, value="Mammalia").archived is True
+
     def test_tag_object_query_count_is_constant(self) -> None:
         """`tag_object()` removing a mixed set of tags runs the same queries however many tags it removes."""
         counts = []

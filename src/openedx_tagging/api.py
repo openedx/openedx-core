@@ -534,6 +534,23 @@ def _keep_or_restore_existing_object_tag(
     return True
 
 
+def _get_unarchived_object_tags(object_tags: list[ObjectTag]) -> list[ObjectTag]:
+    """
+    Return the given object tags that :meth:`ObjectTagQuerySet.unarchived` returns, in their original order.
+
+    The others are archived, or have an archived tag or taxonomy. ``get_object_tags()`` never returns them, so a
+    caller that builds its tags from it never saw them. Runs one query however many object tags there are.
+
+    :param object_tags: Saved object tags.
+    """
+    unarchived_pks = set(
+        ObjectTag.objects.filter(pk__in=[object_tag.pk for object_tag in object_tags])
+        .unarchived()
+        .values_list("pk", flat=True)
+    )
+    return [object_tag for object_tag in object_tags if object_tag.pk in unarchived_pks]
+
+
 def _save_object_tags(
     object_tags_to_remove: list[ObjectTag],
     object_tags_to_update: list[tuple[ObjectTag, list[str]]],
@@ -579,7 +596,7 @@ def tag_object(
 
     Raised Tag.DoesNotExist if the proposed tags are invalid for this taxonomy.
     Preserves existing (valid) tags, adds new (valid) tags, and removes omitted
-    (or invalid) tags.
+    (or invalid) tags, except archived ones, which are left alone.
     create_invalid: You can create invalid tags and avoid the previous behavior using.
 
     taxonomy_export_id: You can create object tags without taxonomy using this param
@@ -594,7 +611,9 @@ def tag_object(
     - A kept object tag's stored value is set to the tag's value, or to the applied value if it has no tag. If it
       is archived, it is un-archived and no longer marked as copied. Its ``deletion_locked`` is never changed.
     - For a value with no existing object tag, a new object tag is created.
-    - Every existing object tag that was not kept is archived if it is deletion-locked, and deleted otherwise.
+    - An existing object tag that was not kept is left alone if :meth:`ObjectTagQuerySet.unarchived` excludes it,
+      because ``get_object_tags()`` never returns it to the caller. Every other one is archived if it is
+      deletion-locked, and deleted otherwise.
     """
     if not isinstance(tags, list):
         raise ValueError(_("Tags must be a list, not {type}.").format(type=type(tags).__name__))
@@ -663,8 +682,9 @@ def tag_object(
                     )
                     object_tags_to_create.append(object_tag)
 
-    # Whatever is left in `existing_object_tags` was not asked for, so it is removed from the object.
-    _save_object_tags(existing_object_tags, object_tags_to_update, object_tags_to_create)
+    # Whatever is left in `existing_object_tags` was not asked for. Remove only the rows `unarchived()` returns;
+    # `get_object_tags()` never returns the rest, so the caller never saw them.
+    _save_object_tags(_get_unarchived_object_tags(existing_object_tags), object_tags_to_update, object_tags_to_create)
 
 
 def add_tag_to_object(object_id: str, tag: Tag) -> ObjectTag:
