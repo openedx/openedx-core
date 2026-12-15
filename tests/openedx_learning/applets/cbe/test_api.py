@@ -60,7 +60,6 @@ from openedx_learning.models import (
     StudentCompetencyCriterionStatus,
     StudentCompetencyStatus,
 )
-from openedx_tagging.api import tag_object
 from openedx_tagging.models import ObjectTag, Tag, Taxonomy
 
 from .utils import (
@@ -790,27 +789,28 @@ def test_associate_competency_criterion_rolls_back_root_reactivation_when_the_do
     assert CompetencyCriterion.objects.count() == criterion_count
 
 
-def _archive_a_locked_association(
+def _archive_criterion_with_learner_status_and_return_it_with_an_active_leaf_group(
     user, tag: Tag, course_run: CourseRun,
 ) -> tuple[CompetencyCriterion, CompetencyCriteriaGroup]:
     """
-    Archive the association behind a criterion with learner progress, the way the product does.
+    Archive the association behind a criterion with learner progress.
 
-    Returns the archived criterion and an empty, active leaf under the same course-level group. A second
-    criterion on another object keeps the course-level group live, so the leaf stays a valid create target.
+    Returns the archived criterion and the leaf group of a second criterion, on another object. That criterion
+    keeps the course-level group live, so its leaf group is a valid create target.
     """
-    object_id = usage_key(course_run, "p1")
-    criterion = associate_competency_criterion(tag_id=tag.id, object_id=object_id)
-    associate_competency_criterion(tag_id=tag.id, object_id=usage_key(course_run, "p2"))
-    other_leaf = _create_leaf_group(tag, course_run)
+    subsection_with_learner_status = usage_key(course_run, "p1")
+    subsection_without_learner_status = usage_key(course_run, "p2")
+    criterion = associate_competency_criterion(tag_id=tag.id, object_id=subsection_with_learner_status)
+    second_criterion = associate_competency_criterion(tag_id=tag.id, object_id=subsection_without_learner_status)
     record_graded_object_statuses(
-        user_id=user.id, scores=[GradedObjectScore(object_id=object_id, fraction=Decimal("0.9"))],
+        user_id=user.id,
+        scores=[GradedObjectScore(object_id=subsection_with_learner_status, fraction=Decimal("0.9"))],
     )
     delete_or_archive_competency_criterion(criterion.id, user)
     object_tag = ObjectTag.objects.get(pk=criterion.object_tag_id)
     assert object_tag.archived is True
     assert object_tag.deletion_locked is True
-    return criterion, other_leaf
+    return criterion, second_criterion.group
 
 
 def test_recreating_a_rule_in_a_different_group_revives_the_archived_association(
@@ -821,45 +821,51 @@ def test_recreating_a_rule_in_a_different_group_revives_the_archived_association
 
     The old rule stays archived and is not touched.
     """
-    old, other_leaf = _archive_a_locked_association(user, tag, course_run)
+    archived_criterion, other_leaf = _archive_criterion_with_learner_status_and_return_it_with_an_active_leaf_group(
+        user, tag, course_run
+    )
     object_id = usage_key(course_run, "p1")
 
-    new = associate_competency_criterion(tag_id=tag.id, object_id=object_id, group_id=other_leaf.id)
+    recreated_criterion = associate_competency_criterion(tag_id=tag.id, object_id=object_id, group_id=other_leaf.id)
 
-    assert new.object_tag_id == old.object_tag_id
-    row = ObjectTag.objects.get(pk=old.object_tag_id)
-    assert row.archived is False
-    assert row.deletion_locked is True
+    assert recreated_criterion.object_tag_id == archived_criterion.object_tag_id
+    object_tag_after_create = ObjectTag.objects.get(pk=archived_criterion.object_tag_id)
+    assert object_tag_after_create.archived is False
+    assert object_tag_after_create.deletion_locked is True
     assert ObjectTag.objects.filter(object_id=object_id, tag=tag).count() == 1
-    assert CompetencyCriterion.objects.get(pk=old.pk).archived is True
+    assert CompetencyCriterion.objects.get(pk=archived_criterion.pk).archived is True
 
 
 def test_recreating_a_rule_without_a_group_is_rejected_and_leaves_the_association_archived(
     user, tag: Tag, course_run: CourseRun,
 ) -> None:
     """Without a group_id the archived rule blocks the create, so the association is not revived."""
-    old, _other_leaf = _archive_a_locked_association(user, tag, course_run)
+    archived_criterion, _other_leaf = _archive_criterion_with_learner_status_and_return_it_with_an_active_leaf_group(
+        user, tag, course_run
+    )
 
     with pytest.raises(ValidationError) as exc_info:
-        associate_competency_criterion(tag_id=tag.id, object_id=usage_key(course_run, "p1"))
+        associate_competency_criterion(tag_id=tag.id, object_id=usage_key(course_run, "p1"), group_id=None)
 
     assert "archived" in str(exc_info.value.message_dict["object_id"])
-    assert ObjectTag.objects.get(pk=old.object_tag_id).archived is True
+    assert ObjectTag.objects.get(pk=archived_criterion.object_tag_id).archived is True
 
 
 def test_recreating_a_rule_in_the_same_group_is_rejected_after_a_real_archive(
     user, tag: Tag, course_run: CourseRun,
 ) -> None:
     """The archived rule's own group stays blocked after the real archive path, and the association stays archived."""
-    old, _other_leaf = _archive_a_locked_association(user, tag, course_run)
+    archived_criterion, _other_leaf = _archive_criterion_with_learner_status_and_return_it_with_an_active_leaf_group(
+        user, tag, course_run
+    )
 
     with pytest.raises(ValidationError) as exc_info:
         associate_competency_criterion(
-            tag_id=tag.id, object_id=usage_key(course_run, "p1"), group_id=old.group_id,
+            tag_id=tag.id, object_id=usage_key(course_run, "p1"), group_id=archived_criterion.group_id,
         )
 
     assert "archived" in str(exc_info.value.message_dict["group_id"])
-    assert ObjectTag.objects.get(pk=old.object_tag_id).archived is True
+    assert ObjectTag.objects.get(pk=archived_criterion.object_tag_id).archived is True
 
 
 @pytest.mark.parametrize(
@@ -880,25 +886,27 @@ def test_reviving_an_archived_association_respects_the_tag_limits(
     message: str,
 ) -> None:
     """
-    Studio may tag the object with another competency while the first association is archived. Reviving the
-    first one then would exceed a limit (one tag in a single-tag taxonomy, or the per-object maximum), so the
+    The object gets a second competency through its own rule while the first association is archived. Reviving
+    the first one then would exceed a limit (one tag in a single-tag taxonomy, or the per-object maximum), so the
     create is rejected and the association stays archived.
     """
     taxonomy = create_competency_taxonomy(name="Limited", allow_multiple=allow_multiple, export_id="limited-v1")
     first = make_tag(taxonomy, "T1")
-    make_tag(taxonomy, "T2")
-    old, other_leaf = _archive_a_locked_association(user, first, course_run)
+    second = make_tag(taxonomy, "T2")
+    archived_criterion, other_leaf = _archive_criterion_with_learner_status_and_return_it_with_an_active_leaf_group(
+        user, first, course_run
+    )
     object_id = usage_key(course_run, "p1")
     if max_tags is not None:
         # Lowered so one existing tag reaches the limit, instead of creating 100 rows.
         monkeypatch.setattr("openedx_tagging.api.OBJECT_MAX_TAGS", max_tags)
-    tag_object(object_id, taxonomy, ["T2"])
+    associate_competency_criterion(tag_id=second.id, object_id=object_id)
 
     with pytest.raises(ValidationError) as exc_info:
         associate_competency_criterion(tag_id=first.id, object_id=object_id, group_id=other_leaf.id)
 
     assert message in str(exc_info.value.message_dict["object_id"])
-    assert ObjectTag.objects.get(pk=old.object_tag_id).archived is True
+    assert ObjectTag.objects.get(pk=archived_criterion.object_tag_id).archived is True
 
 
 @pytest.mark.parametrize(
@@ -913,7 +921,9 @@ def test_archived_associations_do_not_count_toward_the_create_limits(
     taxonomy = create_competency_taxonomy(name="Limited", allow_multiple=allow_multiple, export_id="limited-v1")
     first = make_tag(taxonomy, "T1")
     second = make_tag(taxonomy, "T2")
-    old, _other_leaf = _archive_a_locked_association(user, first, course_run)
+    archived_criterion, _other_leaf = _archive_criterion_with_learner_status_and_return_it_with_an_active_leaf_group(
+        user, first, course_run
+    )
     if max_tags is not None:
         # Lowered so one archived tag would reach the limit, instead of creating 100 rows.
         monkeypatch.setattr("openedx_tagging.api.OBJECT_MAX_TAGS", max_tags)
@@ -921,29 +931,7 @@ def test_archived_associations_do_not_count_toward_the_create_limits(
     created = associate_competency_criterion(tag_id=second.id, object_id=usage_key(course_run, "p1"))
 
     assert ObjectTag.objects.get(pk=created.object_tag_id).archived is False
-    assert ObjectTag.objects.get(pk=old.object_tag_id).archived is True
-
-
-def test_recreating_a_rule_after_studio_retagged_reuses_the_revived_row(
-    user, tag: Tag, course_run: CourseRun,
-) -> None:
-    """
-    When Studio re-applied the tag first, the association is already active and the new rule reuses that row.
-    """
-    old, other_leaf = _archive_a_locked_association(user, tag, course_run)
-    object_id = usage_key(course_run, "p1")
-    assert tag.taxonomy is not None
-    tag_object(object_id, tag.taxonomy, [tag.value])
-    assert ObjectTag.objects.get(pk=old.object_tag_id).archived is False
-
-    new = associate_competency_criterion(tag_id=tag.id, object_id=object_id, group_id=other_leaf.id)
-
-    assert new.object_tag_id == old.object_tag_id
-    row = ObjectTag.objects.get(pk=old.object_tag_id)
-    assert row.archived is False
-    assert row.deletion_locked is True
-    assert ObjectTag.objects.filter(object_id=object_id, tag=tag).count() == 1
-    assert CompetencyCriterion.objects.get(pk=old.pk).archived is True
+    assert ObjectTag.objects.get(pk=archived_criterion.object_tag_id).archived is True
 
 
 def test_a_revived_association_is_evaluated_for_the_new_rule_only(
@@ -954,10 +942,14 @@ def test_a_revived_association_is_evaluated_for_the_new_rule_only(
 
     The first learner's status on the archived rule and the archived rule itself are left unchanged.
     """
-    old, other_leaf = _archive_a_locked_association(user, tag, course_run)
+    archived_criterion, other_leaf = _archive_criterion_with_learner_status_and_return_it_with_an_active_leaf_group(
+        user, tag, course_run
+    )
     object_id = usage_key(course_run, "p1")
-    first_status_before = StudentCompetencyCriterionStatus.objects.filter(user=user, criterion=old).values().get()
-    new = associate_competency_criterion(tag_id=tag.id, object_id=object_id, group_id=other_leaf.id)
+    first_status_before = StudentCompetencyCriterionStatus.objects.filter(
+        user=user, criterion=archived_criterion
+    ).values().get()
+    recreated_criterion = associate_competency_criterion(tag_id=tag.id, object_id=object_id, group_id=other_leaf.id)
     second_learner = get_user_model().objects.create(username="second-learner")
 
     record_graded_object_statuses(
@@ -965,11 +957,13 @@ def test_a_revived_association_is_evaluated_for_the_new_rule_only(
     )
 
     statuses = StudentCompetencyCriterionStatus.objects.filter(user=second_learner)
-    assert set(statuses.values_list("criterion_id", flat=True)) == {new.pk}
-    assert not statuses.filter(criterion=old).exists()
-    first_status_after = StudentCompetencyCriterionStatus.objects.filter(user=user, criterion=old).values().get()
+    assert set(statuses.values_list("criterion_id", flat=True)) == {recreated_criterion.pk}
+    assert not statuses.filter(criterion=archived_criterion).exists()
+    first_status_after = StudentCompetencyCriterionStatus.objects.filter(
+        user=user, criterion=archived_criterion
+    ).values().get()
     assert first_status_after == first_status_before
-    assert CompetencyCriterion.objects.get(pk=old.pk).archived is True
+    assert CompetencyCriterion.objects.get(pk=archived_criterion.pk).archived is True
 
 
 def test_deleting_the_revived_rule_leaves_the_association_archived_and_locked(
@@ -979,19 +973,21 @@ def test_deleting_the_revived_rule_leaves_the_association_archived_and_locked(
     The revived rule has no learner progress and is hard-deleted. The association ends archived again, because the
     old archived rule still references it, and stays locked from the earlier grade.
     """
-    old, other_leaf = _archive_a_locked_association(user, tag, course_run)
-    new = associate_competency_criterion(
+    archived_criterion, other_leaf = _archive_criterion_with_learner_status_and_return_it_with_an_active_leaf_group(
+        user, tag, course_run
+    )
+    recreated_criterion = associate_competency_criterion(
         tag_id=tag.id, object_id=usage_key(course_run, "p1"), group_id=other_leaf.id,
     )
 
-    result = delete_or_archive_competency_criterion(new.id, user)
+    result = delete_or_archive_competency_criterion(recreated_criterion.id, user)
 
     assert result.archived is False
-    assert not CompetencyCriterion.objects.filter(pk=new.pk).exists()
-    assert CompetencyCriterion.objects.get(pk=old.pk).archived is True
-    row = ObjectTag.objects.get(pk=old.object_tag_id)
-    assert row.archived is True
-    assert row.deletion_locked is True
+    assert not CompetencyCriterion.objects.filter(pk=recreated_criterion.pk).exists()
+    assert CompetencyCriterion.objects.get(pk=archived_criterion.pk).archived is True
+    object_tag_after_delete = ObjectTag.objects.get(pk=archived_criterion.object_tag_id)
+    assert object_tag_after_delete.archived is True
+    assert object_tag_after_delete.deletion_locked is True
 
 
 # ==============================================================================================

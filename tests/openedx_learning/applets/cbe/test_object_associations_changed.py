@@ -177,8 +177,8 @@ def test_hard_delete_of_a_group_that_falls_back_to_archiving_queues_each_object_
     *, user, tag: Tag, course_run: CourseRun, now: datetime, mock_delay: MagicMock, capture: CaptureOnCommit,
 ) -> None:
     """
-    The delete's savepoint reconciles the associations, then rolls back when the ancestor cascade fails. The
-    archive then reconciles them again, so the objects are queued once and not once per attempt.
+    The delete's savepoint archives or deletes the associations, then rolls back when the ancestor cascade fails.
+    The archive then does it again, so the objects are queued once and not once per attempt.
     """
     root = CompetencyCriteriaGroup.objects.create(tag=tag)
     course_level = CompetencyCriteriaGroup.objects.create(tag=tag, course=course_run, parent=root)

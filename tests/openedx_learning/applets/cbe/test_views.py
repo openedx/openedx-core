@@ -555,8 +555,9 @@ def test_creating_a_rule_in_another_group_revives_an_archived_association(
     """
     object_id = usage_key(course_run, "p1")
     first = user_client.post(criterion_create_url(tag.id), {"object_id": object_id}, format="json")
-    user_client.post(criterion_create_url(tag.id), {"object_id": usage_key(course_run, "p2")}, format="json")
-    other_leaf = _create_leaf_group(tag, course_run)
+    second = user_client.post(
+        criterion_create_url(tag.id), {"object_id": usage_key(course_run, "p2")}, format="json",
+    )
     record_graded_object_statuses(
         user_id=user.id, scores=[GradedObjectScore(object_id=object_id, fraction=Decimal("0.9"))],
     )
@@ -564,7 +565,7 @@ def test_creating_a_rule_in_another_group_revives_an_archived_association(
     assert ObjectTag.objects.get(pk=first.data["object_tag_id"]).archived is True
 
     response = user_client.post(
-        criterion_create_url(tag.id), {"object_id": object_id, "group_id": other_leaf.id}, format="json",
+        criterion_create_url(tag.id), {"object_id": object_id, "group_id": second.data["group_id"]}, format="json",
     )
 
     assert response.status_code == status.HTTP_201_CREATED

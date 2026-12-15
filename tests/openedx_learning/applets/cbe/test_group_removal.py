@@ -25,7 +25,7 @@ from openedx_learning.models import (
     StudentCompetencyCriteriaGroupStatus,
     StudentCompetencyCriterionStatus,
 )
-from openedx_tagging.api import tag_object
+from openedx_tagging.api import get_object_tags, tag_object
 from openedx_tagging.models import ObjectTag, Tag
 
 pytestmark = pytest.mark.django_db
@@ -236,7 +236,7 @@ def test_repeat_delete_on_an_archived_subtree_keeps_a_later_retag(
     default_rule_profile: CompetencyRuleProfile, now: datetime,
 ) -> None:
     """
-    A second delete of an already-archived subtree does not reconcile ObjectTags again, so an
+    A second delete of an already-archived subtree does not archive or delete ObjectTags again, so an
     ObjectTag an author re-applied after the first delete stays active.
     """
     root = CompetencyCriteriaGroup.objects.create(tag=tag)
@@ -582,9 +582,9 @@ def test_object_tag_row_survives_a_group_archive_as_archived(
     result = delete_or_archive_competency_criteria_group(target.id, user)
 
     assert result.archived is True
-    row = ObjectTag.objects.get(pk=object_tag.pk)
-    assert row.archived is True
-    assert row.deletion_locked is True
+    object_tag_after_archive = ObjectTag.objects.get(pk=object_tag.pk)
+    assert object_tag_after_archive.archived is True
+    assert object_tag_after_archive.deletion_locked is True
     assert CompetencyCriterion.objects.filter(pk=criterion.pk, object_tag_id=object_tag.pk).exists()
 
 
@@ -611,9 +611,10 @@ def test_group_archive_with_group_level_progress_archives_every_rule_association
 
     assert result.archived is True
     for object_tag in (object_tag_a, object_tag_b):
-        row = ObjectTag.objects.get(pk=object_tag.pk)
-        assert row.archived is True
-        assert row.deletion_locked is True
+        object_tag_after_archive = ObjectTag.objects.get(pk=object_tag.pk)
+        assert object_tag_after_archive.archived is True
+        assert object_tag_after_archive.deletion_locked is True
+        assert not list(get_object_tags(object_tag.object_id))
     for criterion in (criterion_a, criterion_b):
         criterion.refresh_from_db()
         assert criterion.archived is True
@@ -623,27 +624,33 @@ def test_group_archive_leaves_an_association_an_active_rule_outside_the_subtree_
     user, *, competency_taxonomy: CompetencyTaxonomy, tag: Tag, course_run: CourseRun,
     default_rule_profile: CompetencyRuleProfile, now: datetime,
 ) -> None:
-    """An association a live rule in a sibling leaf still uses stays active when the target leaf is archived."""
+    """
+    An association an active rule in a sibling group still uses stays active when the group to remove is archived.
+    """
     root = CompetencyCriteriaGroup.objects.create(tag=tag)
     target = CompetencyCriteriaGroup.objects.create(tag=tag, course=course_run, parent=root)
-    leaf = CompetencyCriteriaGroup.objects.create(tag=tag, parent=target)
-    sibling = CompetencyCriteriaGroup.objects.create(tag=tag, parent=target)
-    shared = _make_object_tag(competency_taxonomy, tag, "obj-shared")
-    own = _make_object_tag(competency_taxonomy, tag, "obj-own")
-    _make_criterion(leaf, shared, default_rule_profile)
-    _make_criterion(leaf, own, default_rule_profile)
-    live = _make_criterion(sibling, shared, default_rule_profile)
+    group_to_remove = CompetencyCriteriaGroup.objects.create(tag=tag, parent=target)
+    sibling_group_that_stays = CompetencyCriteriaGroup.objects.create(tag=tag, parent=target)
+    object_tag_used_in_both_groups = _make_object_tag(competency_taxonomy, tag, "obj-shared")
+    object_tag_used_only_in_removed_group = _make_object_tag(competency_taxonomy, tag, "obj-own")
+    _make_criterion(group_to_remove, object_tag_used_in_both_groups, default_rule_profile)
+    _make_criterion(group_to_remove, object_tag_used_only_in_removed_group, default_rule_profile)
+    active_criterion_in_sibling_group = _make_criterion(
+        sibling_group_that_stays, object_tag_used_in_both_groups, default_rule_profile
+    )
     StudentCompetencyCriteriaGroupStatus.objects.create(
-        user=user, group=leaf, status_id=MasteryStatus.DEMONSTRATED, created=now, modified=now,
+        user=user, group=group_to_remove, status_id=MasteryStatus.DEMONSTRATED, created=now, modified=now,
     )
 
-    result = delete_or_archive_competency_criteria_group(leaf.id, user)
+    result = delete_or_archive_competency_criteria_group(group_to_remove.id, user)
 
     assert result.archived is True
-    assert ObjectTag.objects.get(pk=shared.pk).archived is False
-    assert ObjectTag.objects.get(pk=own.pk).archived is True
-    live.refresh_from_db()
-    assert live.archived is False
+    object_tag_used_in_both_groups_after_archive = ObjectTag.objects.get(pk=object_tag_used_in_both_groups.pk)
+    assert object_tag_used_in_both_groups_after_archive.archived is False
+    assert object_tag_used_in_both_groups_after_archive.deletion_locked is False
+    assert ObjectTag.objects.get(pk=object_tag_used_only_in_removed_group.pk).archived is True
+    active_criterion_in_sibling_group.refresh_from_db()
+    assert active_criterion_in_sibling_group.archived is False
 
 
 def test_group_hard_delete_that_falls_back_to_archive_archives_the_association(
@@ -678,8 +685,10 @@ def test_mixed_subtree_archives_the_shared_association_and_every_rule(
     """
     root = CompetencyCriteriaGroup.objects.create(tag=tag)
     target = CompetencyCriteriaGroup.objects.create(tag=tag, course=course_run, parent=root)
-    criterion_a = _make_criterion(target, object_tag, default_rule_profile)
-    criterion_b = _make_criterion(target, object_tag, default_rule_profile)
+    leaf_a = CompetencyCriteriaGroup.objects.create(tag=tag, parent=target)
+    leaf_b = CompetencyCriteriaGroup.objects.create(tag=tag, parent=target)
+    criterion_a = _make_criterion(leaf_a, object_tag, default_rule_profile)
+    criterion_b = _make_criterion(leaf_b, object_tag, default_rule_profile)
     StudentCompetencyCriterionStatus.objects.create(
         user=user, criterion=criterion_b, status_id=MasteryStatus.DEMONSTRATED, created=now, modified=now,
     )
