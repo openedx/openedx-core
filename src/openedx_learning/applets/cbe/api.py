@@ -665,6 +665,8 @@ def create_competency_criterion(
     reusing it if it already exists; an archived association for the same object and tag is revived
     in place. Other tags on the object, including other competencies' tags in the same taxonomy, are
     never changed, so a concurrent create or delete for another competency cannot be undone by this one.
+    Once the transaction commits, the object is queued for CONTENT_OBJECT_ASSOCIATIONS_CHANGED, also when the
+    association already existed.
     Raises ValidationError (keyed "object_id") when the taxonomy allows one tag per object and the
     object already has an active association in it, or when the object is at the tag limit. Archived
     associations do not count.
@@ -699,6 +701,8 @@ def create_competency_criterion(
     except ValueError as exc:
         # The tagging API reports its tag-count rules as ValueError; this API reports them keyed to the field.
         raise ValidationError({"object_id": str(exc)}) from exc
+    # Queued even when the association already existed, because telling the two apart would cost a query.
+    tagging_api.queue_content_object_associations_changed([object_id])
 
     if rule_profile_id is None and rule_type_override is None and rule_payload_override is None:
         profile = _get_applicable_rule_profile(tag.taxonomy_id)
@@ -1534,6 +1538,9 @@ def _reconcile_object_tags(candidate_ids: set[int]) -> None:
 
     An id with no association row is skipped, so a repeat call is harmless.
 
+    Once the transaction commits, the objects of the associations this call archives or deletes are queued for
+    CONTENT_OBJECT_ASSOCIATIONS_CHANGED, once each. Associations that were already archived are not.
+
     Locking an association also keeps a later tagging-layer delete from cascading into the archived criteria,
     because that delete then archives the row instead.
 
@@ -1559,7 +1566,12 @@ def _reconcile_object_tags(candidate_ids: set[int]) -> None:
     )
     if referenced:
         lock_object_tags_for_deletion(referenced)
+    # Read before the delete, which archives or removes the rows. An archived row already hides the tag.
+    removed_object_ids = set(
+        ObjectTag.objects.filter(pk__in=to_remove, archived=False).values_list("object_id", flat=True)
+    )
     ObjectTag.objects.filter(pk__in=to_remove).delete()
+    tagging_api.queue_content_object_associations_changed(removed_object_ids)
 
 
 def delete_or_archive_competency_criteria_group(group_id: int, user: UserType) -> GroupDeletionResult:
