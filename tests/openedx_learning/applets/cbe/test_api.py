@@ -886,9 +886,9 @@ def test_reviving_an_archived_object_tag_respects_the_tag_limits(
     message: str,
 ) -> None:
     """
-    The object gets a second competency through its own rule while the first ObjectTag is archived. Reviving
-    the first one then would exceed a limit (one tag in a single-tag taxonomy, or the per-object maximum), so the
-    create is rejected and the ObjectTag stays archived.
+    While T1's ObjectTag is archived, the object gets T2 through a rule for T2. Reviving T1's ObjectTag would
+    then exceed a limit (one tag in a single-tag taxonomy, or the per-object maximum), so a new rule for T1 is
+    rejected and T1's ObjectTag stays archived.
     """
     taxonomy = create_competency_taxonomy(name="Limited", allow_multiple=allow_multiple, export_id="limited-v1")
     first = make_tag(taxonomy, "T1")

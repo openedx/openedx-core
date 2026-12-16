@@ -135,4 +135,4 @@ Changelog
 
 2026-11-11:
 
-* Amended Decision 3 for issue #817: an association that only archived criteria reference is archived and locked even when no learner status exists for it, and creating a criterion for the same content again revives it in place.
+* Amended Decision 3 for issue #817: an association is also archived instead of deleted when every criterion that still references it is archived, even if no learner status exists for it.

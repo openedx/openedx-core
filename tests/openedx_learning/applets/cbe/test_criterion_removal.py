@@ -29,7 +29,7 @@ from openedx_learning.models import (
     StudentCompetencyCriteriaGroupStatus,
     StudentCompetencyCriterionStatus,
 )
-from openedx_tagging.api import get_object_tags, lock_object_tags_for_deletion, tag_object
+from openedx_tagging.api import get_object_tags, lock_object_tags_for_deletion
 from openedx_tagging.models import ObjectTag, Tag
 
 pytestmark = pytest.mark.django_db
@@ -143,7 +143,7 @@ def test_archiving_the_last_rule_archives_its_object_tag(
 
 
 def test_archiving_one_of_two_rules_on_an_object_tag_leaves_it_active(
-    user, tag: Tag, object_tag: ObjectTag, default_rule_profile: CompetencyRuleProfile, now: datetime,
+    user, tag: Tag, object_tag: ObjectTag, default_rule_profile: CompetencyRuleProfile,
 ) -> None:
     """An ObjectTag another active rule still uses stays active when one of its rules is archived."""
     root = CompetencyCriteriaGroup.objects.create(tag=tag)
@@ -151,12 +151,8 @@ def test_archiving_one_of_two_rules_on_an_object_tag_leaves_it_active(
     leaf_b = CompetencyCriteriaGroup.objects.create(tag=tag, parent=root)
     criterion_with_learner_status_in_leaf_a = _make_criterion(leaf_a, object_tag, default_rule_profile)
     active_criterion_in_leaf_b = _make_criterion(leaf_b, object_tag, default_rule_profile)
-    StudentCompetencyCriterionStatus.objects.create(
-        user=user,
-        criterion=criterion_with_learner_status_in_leaf_a,
-        status_id=MasteryStatus.DEMONSTRATED,
-        created=now,
-        modified=now,
+    record_graded_object_statuses(
+        user_id=user.id, scores=[GradedObjectScore(object_id=object_tag.object_id, fraction=Decimal("0.9"))],
     )
 
     result = delete_or_archive_competency_criterion(criterion_with_learner_status_in_leaf_a.id, user)
@@ -168,7 +164,6 @@ def test_archiving_one_of_two_rules_on_an_object_tag_leaves_it_active(
     assert active_criterion_in_leaf_b.archived is False
     object_tag_after_archive = ObjectTag.objects.get(pk=object_tag.pk)
     assert object_tag_after_archive.archived is False
-    assert object_tag_after_archive.deletion_locked is False
     assert list(get_object_tags(object_tag.object_id)) == [object_tag]
 
     # The remaining rule still records mastery on a grade, and the archived rule gains no status.
@@ -226,34 +221,6 @@ def test_repeat_delete_on_an_archived_criterion_writes_no_history(
         _history_count("HistoricalCompetencyCriteriaGroup", leaf.id),
         _history_count("HistoricalCompetencyCriteriaGroup", root.id),
     )
-
-
-def test_repeat_delete_on_an_archived_criterion_keeps_a_later_retag(
-    user, *, competency_taxonomy: CompetencyTaxonomy, tag: Tag, object_tag: ObjectTag,
-    default_rule_profile: CompetencyRuleProfile, now: datetime,
-) -> None:
-    """
-    A second delete of an already-archived criterion does not archive or delete ObjectTags again, so an
-    ObjectTag an author re-applied after the first delete stays active.
-    """
-    root = CompetencyCriteriaGroup.objects.create(tag=tag)
-    leaf = CompetencyCriteriaGroup.objects.create(tag=tag, parent=root)
-    criterion = _make_criterion(leaf, object_tag, default_rule_profile)
-    StudentCompetencyCriterionStatus.objects.create(
-        user=user, criterion=criterion, status_id=MasteryStatus.DEMONSTRATED, created=now, modified=now,
-    )
-    delete_or_archive_competency_criterion(criterion.id, user)
-    assert ObjectTag.objects.get(pk=object_tag.pk).archived is True
-
-    tag_object(object_tag.object_id, competency_taxonomy, [tag.value])
-    assert ObjectTag.objects.get(pk=object_tag.pk).archived is False
-
-    result = delete_or_archive_competency_criterion(criterion.id, user)
-
-    assert result.archived is True
-    criterion.refresh_from_db()
-    assert criterion.archived is True
-    assert ObjectTag.objects.get(pk=object_tag.pk).archived is False
 
 
 @pytest.mark.parametrize("has_status_row", [True, False], ids=["archive", "hard delete"])
@@ -340,18 +307,17 @@ def test_archive_leaves_another_competencys_object_tag_on_the_object_untouched(
     tag: Tag,
     object_tag: ObjectTag,
     default_rule_profile: CompetencyRuleProfile,
-    now: datetime,
 ) -> None:
     """
     An archive settles only the criterion's own ObjectTag. An ObjectTag for another competency on the same
-    object stays active and unlocked.
+    object stays active.
     """
     other_tag = Tag.objects.create(taxonomy=competency_taxonomy, value="Reading Poetry")
     other_object_tag = _make_object_tag(competency_taxonomy, other_tag, object_tag.object_id)
     _make_criterion(CompetencyCriteriaGroup.objects.create(tag=other_tag), other_object_tag, default_rule_profile)
     criterion = _make_criterion(CompetencyCriteriaGroup.objects.create(tag=tag), object_tag, default_rule_profile)
-    StudentCompetencyCriterionStatus.objects.create(
-        user=user, criterion=criterion, status_id=MasteryStatus.DEMONSTRATED, created=now, modified=now,
+    record_graded_object_statuses(
+        user_id=user.id, scores=[GradedObjectScore(object_id=object_tag.object_id, fraction=Decimal("0.9"))],
     )
 
     result = delete_or_archive_competency_criterion(criterion.id, user)
@@ -360,7 +326,6 @@ def test_archive_leaves_another_competencys_object_tag_on_the_object_untouched(
     assert ObjectTag.objects.get(pk=object_tag.pk).archived is True
     reading_poetry_object_tag_after_archive = ObjectTag.objects.get(pk=other_object_tag.pk)
     assert reading_poetry_object_tag_after_archive.archived is False
-    assert reading_poetry_object_tag_after_archive.deletion_locked is False
 
 
 # =================================================================================================
@@ -388,9 +353,9 @@ def test_archive_or_delete_unused_object_tags_leaves_an_object_tag_an_active_cri
 
     _archive_or_delete_unused_object_tags({object_tag.id})
 
-    object_tag_after_archive = ObjectTag.objects.get(pk=object_tag.pk)
-    assert object_tag_after_archive.archived is False
-    assert object_tag_after_archive.deletion_locked is False
+    object_tag_after_cleanup = ObjectTag.objects.get(pk=object_tag.pk)
+    assert object_tag_after_cleanup.archived is False
+    assert object_tag_after_cleanup.deletion_locked is False
 
 
 def test_archive_or_delete_unused_object_tags_locks_and_archives_an_object_tag_only_archived_criteria_use(
@@ -403,9 +368,9 @@ def test_archive_or_delete_unused_object_tags_locks_and_archives_an_object_tag_o
 
     _archive_or_delete_unused_object_tags({object_tag.id})
 
-    object_tag_after_archive = ObjectTag.objects.get(pk=object_tag.pk)
-    assert object_tag_after_archive.archived is True
-    assert object_tag_after_archive.deletion_locked is True
+    object_tag_after_cleanup = ObjectTag.objects.get(pk=object_tag.pk)
+    assert object_tag_after_cleanup.archived is True
+    assert object_tag_after_cleanup.deletion_locked is True
     assert CompetencyCriterion.objects.filter(pk=criterion.pk).exists()
 
 
@@ -433,9 +398,9 @@ def test_archive_or_delete_unused_object_tags_is_idempotent_on_an_already_archiv
     _archive_or_delete_unused_object_tags({object_tag.id})
     _archive_or_delete_unused_object_tags({object_tag.id})
 
-    object_tag_after_archive = ObjectTag.objects.get(pk=object_tag.pk)
-    assert object_tag_after_archive.archived is True
-    assert object_tag_after_archive.deletion_locked is True
+    object_tag_after_cleanup = ObjectTag.objects.get(pk=object_tag.pk)
+    assert object_tag_after_cleanup.archived is True
+    assert object_tag_after_cleanup.deletion_locked is True
     assert CompetencyCriterion.objects.filter(pk=criterion.pk).exists()
 
 

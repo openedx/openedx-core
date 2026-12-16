@@ -1363,7 +1363,7 @@ def delete_or_archive_competency_criterion(criterion_id: int, user: UserType) ->
     criterion uses it, archived when only archived criteria do, and otherwise deleted, or archived if it was
     already locked. No other ObjectTag on the object is touched.
 
-    A repeat call on an archived criterion is a no-op that returns ``archived=True``, whether or not a
+    A repeat call on an archived criterion leaves it archived and returns ``archived=True``, whether or not a
     learner status row references it. A criterion archived by a group subtree archive may have none.
 
     Raises ``CompetencyCriterion.DoesNotExist`` if no such criterion exists (including one deleted
@@ -1424,10 +1424,12 @@ def delete_or_archive_competency_criterion(criterion_id: int, user: UserType) ->
         # Re-read under the Tag lock: a concurrent delete may have won; DoesNotExist propagates to the caller.
         criterion = CompetencyCriterion.objects.select_related("group", "object_tag").get(pk=criterion_id)
         # An archived criterion stays archived: a group subtree archive leaves criteria archived with no status.
-        if criterion.archived:
-            return CriterionDeletionResult(id=criterion_id, archived=True)
-        if _criterion_has_learner_progress(criterion_id):
-            # Lock the ObjectTag before the criterion, for the same reason as in the hard delete below.
+        if criterion.archived or _criterion_has_learner_progress(criterion_id):
+            # Lock the ObjectTag before archiving the criterion. The archive writes to the criterion row, and the
+            # cleanup after it may archive the ObjectTag. A grade write locks the ObjectTag first and then inserts a
+            # status row that locks the criterion, so taking them in the other order can deadlock, and the database
+            # then fails one of the two requests. A constraint can't prevent this, because it doesn't control the
+            # order in which transactions take row locks.
             ObjectTag.objects.select_for_update().filter(pk=criterion.object_tag_id).first()
             _archive_criterion(criterion, user)
             _archive_or_delete_unused_object_tags({criterion.object_tag_id})
@@ -1494,7 +1496,10 @@ def _archive_competency_criteria_subtree(
 ) -> None:
     """Archive the subtree's groups and criteria, archive or delete its unused ObjectTags, then cascade above it."""
     object_tag_ids = {criterion.object_tag_id for criterion in criteria}
-    # Lock the ObjectTags in primary key order before writing any criterion, as the hard delete does.
+    # Take the row locks of the subtree's ObjectTags, in primary key order, before any criterion is archived. A
+    # grade write and the tagging app's delete both lock an ObjectTag before its criterion, and archiving the
+    # criteria first can deadlock with either of them. A constraint can't prevent this, because it doesn't control
+    # the order in which transactions take row locks.
     list(
         ObjectTag.objects.select_for_update().filter(pk__in=object_tag_ids).order_by("pk").values_list("pk", flat=True)
     )
@@ -1551,10 +1556,12 @@ def _archive_or_delete_unused_object_tags(object_tag_ids_of_removed_or_archived_
             object_tag_id__in=object_tag_ids_of_removed_or_archived_criteria
         ).values_list("object_tag_id", "archived")
     )
+    # A hard delete calls this after deleting its criterion, so a given ObjectTag may have no criterion left. Those
+    # ObjectTags are not locked here, so the delete below removes them unless they were already locked.
+    object_tag_ids_with_criteria = {object_tag_id for object_tag_id, _archived in criterion_states}
     object_tag_ids_used_by_active_criteria = {
         object_tag_id for object_tag_id, archived in criterion_states if not archived
     }
-    object_tag_ids_with_criteria = {object_tag_id for object_tag_id, _archived in criterion_states}
     object_tag_ids_to_archive_or_delete = (
         object_tag_ids_of_removed_or_archived_criteria - object_tag_ids_used_by_active_criteria
     )
@@ -1613,7 +1620,7 @@ def delete_or_archive_competency_criteria_group(group_id: int, user: UserType) -
     inside the learner's grade transaction, as it does for a single criterion (see
     :func:`delete_or_archive_competency_criterion`).
 
-    A repeat call on an archived group is a no-op that returns ``archived=True``.
+    A repeat call on an archived group leaves it archived and returns ``archived=True``.
 
     The hard delete removes descendants through Django's cascade, which writes their history rows without
     ``history_user``. When the call comes through the REST view, simple_history's ``HistoryRequestMiddleware``
@@ -1680,7 +1687,7 @@ def delete_or_archive_competency_criteria_group(group_id: int, user: UserType) -
                 # target_group.delete() sets the instance's pk to None even though the savepoint rolled the row
                 # back, so re-read it.
                 target_group = CompetencyCriteriaGroup.objects.get(pk=group_id)
-        if should_archive and not target_group.archived:
+        if should_archive:
             _archive_competency_criteria_subtree(target_group, subtree_ids, criteria, user)
         # History tables don't record the ObjectTags a hard delete removes, so this line is the record of it.
         log.info(
