@@ -1352,6 +1352,27 @@ class TestImportAcceptanceScenarios(TestCase):
         assert import_export_api.export_tags(self.taxonomy, ParserFormat.JSON) == before
         return log
 
+    @staticmethod
+    def _cycle_error(position: int, parent_id: str | None) -> str:
+        """
+        Return the parent cycle message for the 1-based row ``position`` that names ``parent_id``.
+        """
+        return f"Row {position}'s parent_id ({parent_id}) creates a parent cycle."
+
+    @staticmethod
+    def _deleted_parent_error(position: int, parent_id: str | None) -> str:
+        return (
+            f"Row {position}: Parent tag {parent_id} is deleted by this import, because the file has no row "
+            f"for it. Add a row for {parent_id} or change the parent_id."
+        )
+
+    def _first_row_of(self, file_rows: list[TagItem], members: list[TagItem]) -> tuple[int, str | None]:
+        """
+        Return the 1-based position in ``file_rows`` and the parent_id of the first row among ``members``.
+        """
+        position = min(file_rows.index(member) for member in members)
+        return position + 1, file_rows[position].parent_id
+
     def _assert_tree_after_import(
         self,
         *,
@@ -1485,19 +1506,20 @@ class TestImportAcceptanceScenarios(TestCase):
             TagItem(id="COMP-C", value="Child", parent_id="COMP-X"),
         ])
         object_tags = self._associate(pks, "COMP-C")
-        rows = [
-            TagItem(id="COMP-X", value="Yank", previous_id="COMP-Y"),
-            TagItem(id="COMP-C", value="Child", parent_id="COMP-X"),
-        ]
-        for order in self._orders(len(rows)):
-            with self.subTest(order=order), self._rolled_back():
-                result, _log, _plan = self._import([rows[i] for i in order])
-                assert result
-                assert not Tag.objects.filter(pk=pks["COMP-X"]).exists()
-                assert Tag.objects.get(pk=pks["COMP-C"]).parent_id == pks["COMP-Y"]
-                assert Tag.objects.get(pk=pks["COMP-Y"]).external_id == "COMP-X"
-                self._assert_associations_kept(object_tags)
-                assert self._exported_parents() == {"Yank": None, "Child": "COMP-X"}
+        for parent_id in ("COMP-X", "comp-x"):
+            rows = [
+                TagItem(id="COMP-X", value="Yank", previous_id="COMP-Y"),
+                TagItem(id="COMP-C", value="Child", parent_id=parent_id),
+            ]
+            for order in self._orders(len(rows)):
+                with self.subTest(order=order, parent_id=parent_id), self._rolled_back():
+                    result, _log, _plan = self._import([rows[i] for i in order])
+                    assert result
+                    assert not Tag.objects.filter(pk=pks["COMP-X"]).exists()
+                    assert Tag.objects.get(pk=pks["COMP-C"]).parent_id == pks["COMP-Y"]
+                    assert Tag.objects.get(pk=pks["COMP-Y"]).external_id == "COMP-X"
+                    self._assert_associations_kept(object_tags)
+                    assert self._exported_parents() == {"Yank": None, "Child": "COMP-X"}
 
     def test_kept_tags_under_deleted_ancestors_become_roots(self) -> None:
         """
@@ -1536,11 +1558,82 @@ class TestImportAcceptanceScenarios(TestCase):
             kept = [TagItem(id=tag.id, value=tag.value) for tag in before if tag.id in kept_ids]
             with self.subTest(case=name), self._rolled_back():
                 pks = self._seed(before)
+                object_tags = self._associate(pks, *kept_ids)
                 result, _log, _plan = self._import(kept)
                 assert result
+                self._assert_associations_kept(object_tags)
                 assert set(self.taxonomy.tag_set.values_list("pk", flat=True)) == {pks[t.id] for t in kept}
                 assert all(tag.parent_id is None for tag in self.taxonomy.tag_set.all())
                 assert self._exported_parents() == {t.value: None for t in kept}
+
+    def test_kept_child_of_deleted_tag_moves_under_named_kept_tag(self) -> None:
+        """
+        A kept tag whose old parent the import deletes moves under the kept tag its row names,
+        and keeps its pk.
+        """
+        pks = self._seed([
+            TagItem(id="tag_1", value="Tag one"),
+            TagItem(id="tag_3", value="Tag three"),
+            TagItem(id="tag_4", value="Tag four", parent_id="tag_3"),
+        ])
+        rows = [
+            TagItem(id="tag_1", value="Tag one"),
+            TagItem(id="tag_4", value="Tag four", parent_id="tag_1"),
+        ]
+        self._assert_tree_after_import(
+            rows=rows,
+            expected_parents={"tag_1": None, "tag_4": "tag_1"},
+            pks={"tag_1": pks["tag_1"], "tag_4": pks["tag_4"]},
+        )
+
+    def test_rows_naming_a_deleted_tag_are_rejected(self) -> None:
+        """
+        A row whose parent_id names a tag that the import deletes is rejected with the deleted
+        parent error, whether the row moves, keeps, creates or renames a tag, and whatever the
+        case of the parent_id.
+        """
+        one = TagItem(id="tag_1", value="Tag one")
+        three = TagItem(id="tag_3", value="Tag three")
+        four_under_three = TagItem(id="tag_4", value="Tag four", parent_id="tag_3")
+        two_under_one = TagItem(id="tag_2", value="Tag two", parent_id="tag_1")
+        two_under_three = TagItem(id="tag_2", value="Tag two", parent_id="tag_3")
+        new_under_three = TagItem(id="new_tag", value="New tag", parent_id="tag_3")
+        one_renamed_under_three = TagItem(id="tag_50", value="Tag one", previous_id="tag_1", parent_id="tag_3")
+        upper_three = TagItem(id="TAG_3", value="Tag three")
+        four_under_upper_three = TagItem(id="tag_4", value="Tag four", parent_id="TAG_3")
+        chain = [
+            TagItem(id="tag_2", value="Tag two"),
+            TagItem(id="tag_3", value="Tag three", parent_id="tag_2"),
+            four_under_three,
+        ]
+        # Each case is (starting tags, file rows, the file rows that name a deleted tag).
+        cases = {
+            "moved under a deleted tag": ([one, two_under_one, three], [one, two_under_three], [two_under_three]),
+            "keeps its deleted parent": ([three, four_under_three], [four_under_three], [four_under_three]),
+            "new tag under a deleted tag": ([one, three], [one, new_under_three], [new_under_three]),
+            "renamed tag under a deleted tag": ([one, three], [one_renamed_under_three], [one_renamed_under_three]),
+            "case variant": ([three, four_under_three], [four_under_upper_three], [four_under_upper_three]),
+            "parent inside a deleted chain": (chain, [four_under_three], [four_under_three]),
+            "stored id in another case": (
+                [upper_three, four_under_upper_three], [four_under_three], [four_under_three],
+            ),
+            "every row naming it": (
+                [three, four_under_three],
+                [four_under_three, new_under_three],
+                [four_under_three, new_under_three],
+            ),
+        }
+        for name, case in cases.items():
+            tags_before, import_rows, rows_naming_deleted_parent = case
+            for order in self._orders(len(import_rows)):
+                with self.subTest(case=name, order=order), self._rolled_back():
+                    self._seed(tags_before)
+                    file_rows = [import_rows[i] for i in order]
+                    messages = [
+                        self._deleted_parent_error(file_rows.index(bad_row) + 1, bad_row.parent_id)
+                        for bad_row in rows_naming_deleted_parent
+                    ]
+                    self._assert_rejected(file_rows, messages=messages, error_count=len(messages))
 
     # deep_tag is at the fifth level, so a child of deep_tag is at the sixth, the deepest allowed.
     deep_chain = (
@@ -1652,6 +1745,159 @@ class TestImportAcceptanceScenarios(TestCase):
                     ],
                     error_count=2,
                     parser_format=parser_format,
+                )
+
+    def test_unknown_parent_names_its_row_not_its_step(self) -> None:
+        """
+        An unknown parent error names the row in the file. The seeded tags that the file omits
+        are deleted first, so the row's step number in the Plan differs from its row number.
+        """
+        self._seed([TagItem(id="OLD-1", value="Old one"), TagItem(id="OLD-2", value="Old two")])
+        rows = [
+            TagItem(id="NEW-1", value="New one"),
+            TagItem(id="NEW-2", value="New two"),
+            TagItem(id="NEW-3", value="New three"),
+            TagItem(id="NEW-4", value="New four", parent_id="tag_100"),
+        ]
+        for order in self._orders(len(rows)):
+            with self.subTest(order=order):
+                file_rows = [rows[i] for i in order]
+                position = file_rows.index(rows[3]) + 1
+                self._assert_rejected(
+                    file_rows,
+                    messages=[
+                        f"Row {position}: Unknown parent tag (tag_100). Add a row for the parent to your file."
+                    ],
+                    error_count=1,
+                )
+
+    def test_rows_naming_the_same_unknown_parent_are_told_apart(self) -> None:
+        self._seed([
+            TagItem(id="MOVED", value="Moved"),
+            TagItem(id="OLD-ID", value="Renamed"),
+            TagItem(id="OMITTED", value="Omitted"),
+        ])
+        created = TagItem(id="CREATED", value="Created", parent_id="tag_100")
+        moved = TagItem(id="MOVED", value="Moved", parent_id="tag_100")
+        renamed = TagItem(id="NEW-ID", value="Renamed", previous_id="OLD-ID", parent_id="tag_100")
+        rows = [created, moved, renamed]
+        step_name = {"CREATED": "create", "MOVED": "update_parent", "NEW-ID": "rename_external_id"}
+        for order in self._orders(len(rows)):
+            with self.subTest(order=order):
+                file_rows = [rows[i] for i in order]
+                self._assert_rejected(
+                    file_rows,
+                    messages=[
+                        f"Action error in '{step_name[row.id]}' (#{position + 1}): Row {position}: "
+                        "Unknown parent tag (tag_100). Add a row for the parent to your file."
+                        for position, row in enumerate(file_rows, start=1)
+                    ],
+                    error_count=3,
+                )
+
+    def test_cycles_get_one_cycle_error_and_no_unknown_parent_error(self) -> None:
+        cases = {
+            "new tag naming itself": (
+                [],
+                [TagItem(id="new_a", value="New A", parent_id="new_a")],
+            ),
+            "two new tags": (
+                [],
+                [
+                    TagItem(id="new_a", value="New A", parent_id="new_b"),
+                    TagItem(id="new_b", value="New B", parent_id="new_a"),
+                ],
+            ),
+            "two new tags, other way round": (
+                [],
+                [
+                    TagItem(id="new_b", value="New B", parent_id="new_a"),
+                    TagItem(id="new_a", value="New A", parent_id="new_b"),
+                ],
+            ),
+            "three new tags": (
+                [],
+                [
+                    TagItem(id="new_a", value="New A", parent_id="new_b"),
+                    TagItem(id="new_b", value="New B", parent_id="new_c"),
+                    TagItem(id="new_c", value="New C", parent_id="new_a"),
+                ],
+            ),
+            "renamed tag and new tag": (
+                [TagItem(id="tag_1", value="Tag one")],
+                [
+                    TagItem(id="tag_50", value="Tag one", previous_id="tag_1", parent_id="new_x"),
+                    TagItem(id="new_x", value="New X", parent_id="tag_50"),
+                ],
+            ),
+            "existing tag and new tag": (
+                [TagItem(id="tag_1", value="Tag one")],
+                [
+                    TagItem(id="tag_1", value="Tag one", parent_id="new_x"),
+                    TagItem(id="new_x", value="New X", parent_id="tag_1"),
+                ],
+            ),
+        }
+        for name, (seed, rows) in cases.items():
+            with self.subTest(case=name), self._rolled_back():
+                self._seed(seed)
+                for order in self._orders(len(rows)):
+                    with self.subTest(case=name, order=order):
+                        file_rows = [rows[i] for i in order]
+                        position, parent_id = self._first_row_of(file_rows, rows)
+                        self._assert_rejected(
+                            file_rows, messages=[self._cycle_error(position, parent_id)], error_count=1,
+                        )
+
+    def test_unknown_parent_outside_a_cycle_still_reported(self) -> None:
+        cycle = [
+            TagItem(id="new_a", value="New A", parent_id="new_b"),
+            TagItem(id="new_b", value="New B", parent_id="new_a"),
+        ]
+        rows = [*cycle, TagItem(id="new_q", value="New Q", parent_id="tag_100")]
+        for order in self._orders(len(rows)):
+            with self.subTest(order=order):
+                file_rows = [rows[i] for i in order]
+                cycle_position, cycle_parent_id = self._first_row_of(file_rows, cycle)
+                unknown_position = file_rows.index(rows[2]) + 1
+                self._assert_rejected(
+                    file_rows,
+                    messages=[
+                        self._cycle_error(cycle_position, cycle_parent_id),
+                        f"Row {unknown_position}: Unknown parent tag (tag_100). "
+                        "Add a row for the parent to your file.",
+                    ],
+                    error_count=2,
+                )
+
+    def test_cycle_rows_keep_their_other_parent_errors(self) -> None:
+        """
+        A row on a parent cycle that names a parent this file renames still gets the stale parent
+        error, next to the parent cycle error.
+        """
+        self._seed([
+            TagItem(id="tag_1", value="Tag one"),
+            TagItem(id="tag_2", value="Tag two", parent_id="tag_1"),
+            TagItem(id="tag_3", value="Tag three"),
+        ])
+        rows = [
+            TagItem(id="tag_3", value="Tag one", previous_id="tag_1"),
+            TagItem(id="tag_1", value="Tag three", previous_id="tag_3", parent_id="tag_2"),
+            TagItem(id="tag_2", value="Tag two", parent_id="tag_1"),
+        ]
+        for order in self._orders(len(rows)):
+            with self.subTest(order=order):
+                file_rows = [rows[i] for i in order]
+                position, parent_id = self._first_row_of(file_rows, rows[1:])
+                stale_position = file_rows.index(rows[2]) + 1
+                self._assert_rejected(
+                    file_rows,
+                    messages=[
+                        self._cycle_error(position, parent_id),
+                        f"Row {stale_position}: Parent tag tag_1 is renamed to tag_3 in this file; "
+                        "use tag_3 as the parent_id.",
+                    ],
+                    error_count=2,
                 )
 
     def test_swap_child_naming_parent_id_in_another_case(self) -> None:

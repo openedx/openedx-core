@@ -129,13 +129,7 @@ def get_course_run_ids(course_keys: Iterable[CourseKey]) -> dict[CourseKey, int]
     course_keys = list(course_keys)
     if not course_keys:
         return {}
-    # course_key's accessor is typed CourseKey | None regardless of null=False (opaque_keys'
-    # own stub), so filter here instead of asserting past mypy.
-    return {
-        key: run_id
-        for key, run_id in CourseRun.objects.filter(course_key__in=course_keys).values_list("course_key", "id")
-        if key is not None
-    }
+    return dict(CourseRun.objects.filter(course_key__in=course_keys).values_list("course_key", "id"))
 
 
 def sync_course_run_details(

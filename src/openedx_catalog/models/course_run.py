@@ -14,6 +14,7 @@ from django.db.models.lookups import GreaterThan
 from django.utils.translation import gettext_lazy as _
 from opaque_keys import InvalidKeyError
 from opaque_keys.edx.django.models import CourseKeyField
+from opaque_keys.edx.keys import CourseKey
 from opaque_keys.edx.locator import CourseLocator
 
 from openedx_django_lib.fields import TypedBigAutoField, case_insensitive_char_field, case_sensitive_char_field
@@ -94,7 +95,10 @@ class CourseRun(models.Model):
         help_text=_("The internal database ID for this course. Should not be exposed to users nor in APIs."),
         editable=False,
     )
-    course_key = CourseKeyField(
+    # django-stubs >= 6.1.3 ignores opaque-keys' `_pyi_private_*` field type hints, so declare them explicitly.
+    # The course_key field is never None when read from the database; it _may_ be None temporarily when instantiating a
+    # new CourseRun() instance, before `clean()` has been called, but it's not worth declaring that in the typing.
+    course_key: "models.Field[CourseKey | str | None, CourseKey]" = CourseKeyField(
         case_sensitive=True,
         db_index=True,
         verbose_name=_("Course Key"),

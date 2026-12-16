@@ -184,7 +184,7 @@ def test_get_course_run(python100_summer26: CourseRun) -> None:
 def test_get_course_run_ids_empty_input_returns_empty_dict_with_no_queries(django_assert_num_queries) -> None:
     """An empty course_keys input returns {} and costs zero queries: nothing to look up."""
     with django_assert_num_queries(0):
-        assert api.get_course_run_ids([]) == {}
+        assert api.get_course_run_ids([]) == {}  # pylint: disable=use-implicit-booleaness-not-comparison
 
 
 def test_get_course_run_ids_unknown_key_is_absent_from_the_result() -> None:
@@ -193,7 +193,7 @@ def test_get_course_run_ids_unknown_key_is_absent_from_the_result() -> None:
 
     result = api.get_course_run_ids([unknown_key])
 
-    assert result == {}
+    assert result == {}  # pylint: disable=use-implicit-booleaness-not-comparison
 
 
 def test_get_course_run_ids_duplicate_key_yields_one_entry(python100_summer26: CourseRun) -> None:

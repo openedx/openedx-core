@@ -19,14 +19,14 @@ from django.utils.translation import gettext_lazy as _
 from opaque_keys import InvalidKeyError
 from opaque_keys.edx.keys import CourseKey, UsageKey
 
-from openedx_catalog.api import get_course_run, get_course_run_ids
+from openedx_catalog.api import get_course_run
 from openedx_catalog.models_api import CourseRun
 from openedx_tagging import api as tagging_api
-from openedx_tagging.api import create_taxonomy, get_ancestor_tags, get_descendant_tags
+from openedx_tagging.api import create_taxonomy, get_ancestor_tags, get_descendant_tags, lock_object_tags_for_deletion
 from openedx_tagging.models import ObjectTag, Tag, Taxonomy
 from openedx_tagging.rules import ObjectTagPermissionItem, UserType
 
-from .data import CriterionDeletionResult, GradedObjectScore, GroupDeletionResult
+from .data import CriterionDeletionResult, EffectiveRule, GradedObjectScore, GroupDeletionResult
 from .models import (
     CompetencyCourseRun,
     CompetencyCriteriaGroup,
@@ -49,6 +49,7 @@ __all__ = [
     "CompetencyCriteriaTree",
     "CompetencyCriterionArchivedError",
     "CriterionDeletionResult",
+    "EffectiveRule",
     "GradedObjectScore",
     "GroupDeletionResult",
     "associate_competency_criterion",
@@ -62,6 +63,7 @@ __all__ = [
     "get_competency_criteria_tree",
     "get_competency_rule_profiles",
     "get_courses_with_live_criteria",
+    "get_effective_competency_rule",
     "is_competency_taxonomy",
     "record_graded_object_statuses",
     "resolve_competency_tag",
@@ -177,95 +179,138 @@ def resolve_competency_tag(tag_id: int) -> Tag:
 @dataclass(frozen=True, kw_only=True, slots=True)
 class CompetencyCriteriaTree:
     """
-    One competency's non-archived CompetencyCriteriaGroup tree and CompetencyCriterion leaves.
+    One competency's active group tree, its criteria, and the course runs whose rules are archived.
 
     UNSTABLE: the criteria-authoring family is incomplete, so this shape may change without a
     deprecation cycle. ``groups`` and ``criteria`` are flat lists: each group carries its
     ``parent_id`` and each criterion its ``group_id``, and both always name a group in ``groups``.
 
     ``criteria_count`` is ``len(criteria)``. ``total_criteria_count`` counts the criteria under
-    every reachable group before any course scoping.
+    every group in the active tree before any course scoping.
+
+    ``archived_course_keys`` lists, sorted by ``str`` and once each, the course runs whose
+    course-level group for this competency is archived, limited to the requested ``course_keys``
+    when a scope is given.
     """
 
     groups: list[CompetencyCriteriaGroup]
     criteria: list[CompetencyCriterion]
     criteria_count: int
     total_criteria_count: int
+    archived_course_keys: list[CourseKey]
 
 
-def get_competency_criteria_tree(tag: Tag, course_keys: list[CourseKey] | None = None) -> CompetencyCriteriaTree:
+def _course_key_of(group: CompetencyCriteriaGroup) -> CourseKey | None:
     """
-    Return the non-archived CompetencyCriteriaGroup tree and CompetencyCriterion leaves for ``tag``.
-
-    UNSTABLE: the criteria-authoring family is incomplete, so its group update and archive
-    behavior may change this function's shape without a deprecation cycle.
-
-    A group is reachable only if it and every ancestor up to its root are non-archived. A
-    criterion is returned only if it is non-archived and its group is returned, so the result
-    always forms one tree: no returned ``parent_id`` or ``group_id`` names a row that was left out.
-
-    ``course_keys`` scopes the result by course run. A course run's groups are its course-level
-    group (the group whose ``course`` is that run) and every group nested below it, at any depth.
-    The groups above any course are the ones not nested in any course-level group.
-
-    - ``None`` (the default) returns every reachable group.
-    - A list returns the groups above any course plus the groups of the named course runs.
-      ``[]`` returns only the groups above any course.
-    - A key that matches no course run is dropped, and a repeated key counts once, at its
-      first position. A list in which no key resolves returns only the groups above any course.
-
-    Groups come back with the groups above any course first, then the named courses in the order
-    requested, and within each of those by ``(parent_id, ordering, id)`` with root-level rows first.
-    Criteria are ordered by their group's position in ``groups``, then ``id``.
-
-    ``criteria_count`` is ``len(criteria)``. ``total_criteria_count`` is the number of criteria
-    under every reachable group before ``course_keys`` is applied, so a caller scoped down to
-    zero criteria can still tell the competency is not empty.
+    Return the key of the course run ``group`` is set to, or None when its ``course`` is not set.
     """
-    groups = list(
-        CompetencyCriteriaGroup.objects.filter(tag=tag, archived=False)
-        .select_related("course")
-        .order_by(F("parent_id").asc(nulls_first=True), "ordering", "id")
-    )
-    if not groups:
-        return CompetencyCriteriaTree(groups=[], criteria=[], criteria_count=0, total_criteria_count=0)
+    if group.course is None:
+        return None
+    course_key = group.course.course_key
+    # A saved CourseRun always has a key; the assert narrows the type for mypy.
+    assert course_key is not None
+    return course_key
 
+
+def _find_archived_course_keys(groups: list[CompetencyCriteriaGroup]) -> set[CourseKey]:
+    """
+    Return the key of every course run whose course-level group is archived.
+
+    A course-level group is a group with a ``course`` whose parent is a root. That is the group
+    :func:`_create_leaf_group` checks when it rejects a new criterion because that group is archived.
+    The result does not depend on which course runs the caller asked for.
+
+    ``groups`` must hold every group of one competency, archived ones included, with ``course``
+    loaded.
+    """
+    root_ids = {group.id for group in groups if group.parent_id is None}
+    archived_course_keys: set[CourseKey] = set()
+    for group in groups:
+        if group.archived and group.parent_id in root_ids:
+            course_key = _course_key_of(group)
+            if course_key is not None:
+                archived_course_keys.add(course_key)
+    return archived_course_keys
+
+
+def _find_active_groups(
+    groups: list[CompetencyCriteriaGroup],
+) -> tuple[list[CompetencyCriteriaGroup], dict[int, CourseKey | None]]:
+    """
+    Return ``(active_groups, group_id_to_branch_course_key_map)`` for the active tree of ``groups``.
+
+    A group is in the active tree when it and all its ancestors are non-archived. An archived
+    group is skipped together with everything below it.
+
+    A course run's *branch* starts at the first group with a ``course`` on a path down from a root
+    and includes every group below it. ``group_id_to_branch_course_key_map`` maps the id of each
+    active group to the key of the course run whose branch it is in, or to None for the root.
+
+    ``groups`` must hold every group of one competency, archived ones included, with ``course``
+    loaded; any order works, and ``active_groups`` follows it.
+    """
     # Walk down from the roots instead of relying on row order. A group's parent is fixed once
     # saved, but a QuerySet.update() can still give a group a parent with a larger id, and
     # ordering by parent_id would then visit that child before its parent.
-    groups_by_parent_id: dict[int | None, list[CompetencyCriteriaGroup]] = {}
+    children_by_parent_id: dict[int | None, list[CompetencyCriteriaGroup]] = {}
     for group in groups:
-        groups_by_parent_id.setdefault(group.parent_id, []).append(group)
-    # Maps each reachable group id to the course run id of its branch, or None above any course.
-    branch_course_ids: dict[int, int | None] = {}
-    pending = [(group, group.course_id) for group in groups_by_parent_id.get(None, [])]
-    while pending:
-        group, branch_course_id = pending.pop()
-        branch_course_ids[group.id] = branch_course_id
-        for child in groups_by_parent_id.get(group.id, []):
-            pending.append((child, branch_course_id if branch_course_id is not None else child.course_id))
-    reachable_groups = [group for group in groups if group.id in branch_course_ids]
+        children_by_parent_id.setdefault(group.parent_id, []).append(group)
 
-    if course_keys is None:
-        scoped_groups = reachable_groups
-    else:
-        run_ids_by_key = get_course_run_ids(course_keys)
-        rank_by_run_id = {
-            run_ids_by_key[key]: rank
-            for rank, key in enumerate((key for key in dict.fromkeys(course_keys) if key in run_ids_by_key), start=1)
-        }
-        # Groups above any course rank 0, so a scoped tree never orphans a child from its parent, and
-        # a branch ranks by its course. A branch whose course was not requested is left out.
-        # sorted() is stable, so each rank keeps the query order.
-        ranked_groups = []
-        for group in reachable_groups:
-            group_course_id = branch_course_ids[group.id]
-            if group_course_id is None:
-                ranked_groups.append((0, group))
-            elif group_course_id in rank_by_run_id:
-                ranked_groups.append((rank_by_run_id[group_course_id], group))
-        scoped_groups = [group for _, group in sorted(ranked_groups, key=lambda ranked: ranked[0])]
+    group_id_to_branch_course_key_map: dict[int, CourseKey | None] = {}
+    # Each entry is an active group still to visit, with the key of the course run whose branch
+    # its parent sits in (None if the parent is in no branch).
+    to_visit: list[tuple[CompetencyCriteriaGroup, CourseKey | None]] = [
+        (root, None) for root in children_by_parent_id.get(None, []) if not root.archived
+    ]
+    while to_visit:
+        group, parent_branch_course_key = to_visit.pop()
+        # A group below a course-level group inherits that group's course run. Otherwise the
+        # group starts a branch if it has a course, and is in no branch if it has none.
+        branch_course_key = parent_branch_course_key if parent_branch_course_key is not None else _course_key_of(group)
+        group_id_to_branch_course_key_map[group.id] = branch_course_key
+        to_visit.extend(
+            (child, branch_course_key) for child in children_by_parent_id.get(group.id, []) if not child.archived
+        )
+    active_groups = [group for group in groups if group.id in group_id_to_branch_course_key_map]
+    return active_groups, group_id_to_branch_course_key_map
 
+
+def _scope_groups_to_requested_course_runs(
+    active_groups: list[CompetencyCriteriaGroup],
+    group_id_to_branch_course_key_map: dict[int, CourseKey | None],
+    course_keys_in_request_order: list[CourseKey],
+) -> list[CompetencyCriteriaGroup]:
+    """
+    Return the root, then the branch of each requested course run in the order requested.
+
+    For a tree the API creates, this keeps the root, keeps the groups of the course runs in
+    ``course_keys_in_request_order`` in that order, and drops the groups of every other course run.
+    A repeated key counts once, at its first position. Groups of one course run keep their order
+    in ``active_groups``.
+
+    ``group_id_to_branch_course_key_map`` is the second value returned by
+    :func:`_find_active_groups`.
+    """
+    position_by_course_key = {
+        course_key: position
+        for position, course_key in enumerate(dict.fromkeys(course_keys_in_request_order), start=1)
+    }
+    positioned_groups = []
+    for group in active_groups:
+        branch_course_key = group_id_to_branch_course_key_map[group.id]
+        if branch_course_key is None:
+            # Position 0 sorts the root ahead of every branch, so a child follows its parent.
+            positioned_groups.append((0, group))
+        elif branch_course_key in position_by_course_key:
+            positioned_groups.append((position_by_course_key[branch_course_key], group))
+    # sorted() is stable, so groups at one position keep their order in active_groups.
+    return [group for _, group in sorted(positioned_groups, key=lambda positioned: positioned[0])]
+
+
+def _fetch_criteria_in_group_order(scoped_groups: list[CompetencyCriteriaGroup]) -> list[CompetencyCriterion]:
+    """
+    Return the non-archived criteria of ``scoped_groups``, ordered by their group's position in the list, then ``id``.
+    """
     position_by_group_id = {group.id: position for position, group in enumerate(scoped_groups)}
     criteria = list(
         CompetencyCriterion.objects.filter(group_id__in=position_by_group_id.keys(), archived=False)
@@ -274,11 +319,113 @@ def get_competency_criteria_tree(tag: Tag, course_keys: list[CourseKey] | None =
     )
     # sort() is stable, so criteria of one group keep their id order.
     criteria.sort(key=lambda criterion: position_by_group_id[criterion.group_id])
+    return criteria
+
+
+def get_competency_criteria_tree(tag: Tag, course_keys: list[CourseKey] | None = None) -> CompetencyCriteriaTree:
+    """
+    Return the active criteria tree of the competency ``tag``, and the course runs whose rules are archived.
+
+    UNSTABLE: the criteria-authoring family is incomplete, so its group update and archive
+    behavior may change this function's shape without a deprecation cycle.
+
+    **The tree.** A competency has at most one criteria tree. Its root group has one child per
+    course run the competency is used in, the course-level group, which holds that run's leaf
+    groups and criteria::
+
+        root group                    (no course run)
+        |-- course-level group: X     (course run X)
+        |   `-- leaf group -> criteria
+        |-- course-level group: Y     (course run Y, archived)
+        |   `-- leaf group -> criteria
+        `-- course-level group: Z     (course run Z)
+            `-- leaf group -> criteria
+
+    A course run's branch is its course-level group and everything below it. The root belongs to
+    no course run, and it always comes back while it is active.
+
+    **Archived rows are left out.** An archived group is left out with everything below it, and so
+    is an archived criterion. The result is always one connected tree: every returned
+    ``parent_id`` and ``group_id`` names a returned group.
+
+    **Scoping by course run.** ``course_keys`` picks which branches come back, and the root always
+    comes back:
+
+    - ``None`` (the default) returns the whole tree.
+    - A list such as ``[Z, X]`` returns the root, then Z's branch, then X's branch. Branches of
+      course runs it does not name are left out.
+    - ``[]`` returns only the root.
+
+    A key that matches no course run is ignored, and a repeated key counts once, at its first
+    position. If no key matches, only the root comes back.
+
+    **Order.** ``groups`` and ``criteria`` are flat lists; ``parent_id`` and ``group_id`` rebuild
+    the tree. ``groups`` starts with the root, and is empty when the root is archived or the
+    competency has no groups. With a ``course_keys`` list, each requested branch follows in the
+    order named, and the groups inside each branch are sorted by ``(parent_id, ordering, id)``.
+    With ``None``, the whole list is sorted that way, so the branches are interleaved. That sort
+    keeps the children of one parent next to each other, ordered by parent id, so it is neither
+    depth-first nor strictly level by level. ``criteria`` follow their group's position in
+    ``groups``, then ``id``.
+
+    **Counts.** ``criteria_count`` is the number of criteria returned. ``total_criteria_count`` is
+    the number of active criteria in the whole tree, ignoring ``course_keys``, so a caller that
+    scoped the result down to zero criteria can still tell the competency has some.
+
+    **Course runs whose rules are archived.** ``archived_course_keys`` lists the course runs whose
+    course-level group is archived. Such a course run can no longer take new criteria for this
+    competency, and its branch is missing from ``groups``, so without this list it would look like
+    a course run with no rules yet. The list holds course run keys sorted by ``str``, each once,
+    and is ``[]`` when none are archived. It follows the ``course_keys`` scope: ``None`` lists
+    every such course run, a list keeps only the course runs it names, and ``[]`` lists none.
+
+    Only an archived course-level group puts its course run on the list:
+
+    - An archived leaf group or criterion under an active course-level group does not, even when
+      the leaf group carries the same course.
+    - An archived root does not hide the archived course-level groups below it. The root is
+      archived automatically once its last course-level group is, so an archived root is the
+      normal state of a competency whose course runs are all archived. The root is never listed
+      itself: it has no parent, so it is not a course-level group.
+    - Precisely, a group is listed when it is archived, has a ``course``, and its parent is the
+      root. That is the group the API checks when it rejects a new criterion for a course run.
+
+    For the tree above, ``course_keys=[Z, X]`` returns the root, Z's branch, and X's branch, with
+    ``archived_course_keys=[]``. ``course_keys=[Y]`` returns only the root, with
+    ``archived_course_keys=[Y]``.
+    """
+    # Archived rows are fetched too: they are skipped for the tree but still read to find the
+    # course runs whose course-level group is archived.
+    groups = list(
+        CompetencyCriteriaGroup.objects.filter(tag=tag)
+        .select_related("course")
+        .order_by(F("parent_id").asc(nulls_first=True), "ordering", "id")
+    )
+    if not groups:
+        return CompetencyCriteriaTree(
+            groups=[], criteria=[], criteria_count=0, total_criteria_count=0, archived_course_keys=[],
+        )
+
+    active_groups, group_id_to_branch_course_key_map = _find_active_groups(groups)
+    archived_course_keys = _find_archived_course_keys(groups)
+
+    if course_keys is None:
+        scoped_groups = active_groups
+    else:
+        # The request order orders the returned branches. The requested keys also limit the
+        # archived list. A key that matches no branch has no effect.
+        scoped_groups = _scope_groups_to_requested_course_runs(
+            active_groups, group_id_to_branch_course_key_map, course_keys,
+        )
+        requested_course_keys = set(course_keys)
+        archived_course_keys = {key for key in archived_course_keys if key in requested_course_keys}
+
+    criteria = _fetch_criteria_in_group_order(scoped_groups)
     if course_keys is None:
         total_criteria_count = len(criteria)
     else:
         total_criteria_count = CompetencyCriterion.objects.filter(
-            group_id__in=branch_course_ids.keys(), archived=False,
+            group_id__in=group_id_to_branch_course_key_map.keys(), archived=False,
         ).count()
 
     return CompetencyCriteriaTree(
@@ -286,6 +433,7 @@ def get_competency_criteria_tree(tag: Tag, course_keys: list[CourseKey] | None =
         criteria=criteria,
         criteria_count=len(criteria),
         total_criteria_count=total_criteria_count,
+        archived_course_keys=sorted(archived_course_keys, key=str),
     )
 
 
@@ -454,8 +602,6 @@ def get_blocked_courses(tag: Tag, course_keys: Iterable[CourseKey] | None = None
     conflicts = get_courses_with_live_criteria(ancestor_and_descendant_ids, course_keys=course_keys)
     rows = []
     for course_run, conflicting_tag in conflicts.items():
-        # Typed optional, but save() always sets it.
-        assert course_run.course_key is not None, f"CourseRun {course_run.id} has no course_key"
         rows.append(BlockedCourse(
             course_key=course_run.course_key,
             conflicting_tag_id=conflicting_tag.id,
@@ -915,25 +1061,49 @@ def bulk_update_competency_criteria(
         return criteria
 
 
-def _effective_rule(criterion: CompetencyCriterion) -> tuple[str, Any]:
-    """Return (rule_type, payload) for whichever of criterion's profile or override is set."""
+def get_effective_competency_rule(criterion: CompetencyCriterion) -> EffectiveRule:
+    """
+    Return the mastery rule ``criterion`` is graded against: its profile's rule, or its own override.
+
+    This is the rule ``record_graded_object_statuses()`` applies, so callers that show or store a
+    criterion's rule, such as analytics sinks, stay in step with grading. It reads
+    ``criterion.rule_profile`` when one is set, so load it with ``select_related("rule_profile")``
+    to avoid a query per criterion. Archived criteria and archived profiles are returned as they
+    are: this function does not decide whether a criterion is live.
+
+    This is the rule as it stands now, which may not be the one a stored status was earned under:
+    rule edits apply only going forward (ADR-0003, Decision 4) and statuses are never lowered.
+
+    UNSTABLE: see :class:`EffectiveRule`.
+    """
     if criterion.rule_profile_id is not None:
         # The oel_cbe_criterion_profile_xor_override_check constraint guarantees rule_profile is
         # set whenever rule_profile_id is; this assertion only narrows that fact for mypy.
         assert criterion.rule_profile is not None
-        return criterion.rule_profile.rule_type, criterion.rule_profile.rule_payload
-    # Same constraint, the other way around: rule_type_override is set whenever rule_profile_id
+        return EffectiveRule(
+            rule_type=criterion.rule_profile.rule_type,
+            rule_payload=criterion.rule_profile.rule_payload,
+            source="profile",
+            rule_profile_id=criterion.rule_profile_id,
+        )
+    # Same constraint, the other way around: both override fields are set whenever rule_profile_id
     # is not.
     assert criterion.rule_type_override is not None
-    return criterion.rule_type_override, criterion.rule_payload_override
+    assert criterion.rule_payload_override is not None
+    return EffectiveRule(
+        rule_type=criterion.rule_type_override,
+        rule_payload=criterion.rule_payload_override,
+        source="override",
+        rule_profile_id=None,
+    )
 
 
 def record_graded_object_statuses(*, user_id: int, scores: Sequence[GradedObjectScore]) -> int:
     """
     Record a learner's leaf-level competency status for each graded object in ``scores``.
 
-    UNSTABLE: the rollup and learner-status read entry points still to come may change what this
-    function returns without a deprecation cycle.
+    UNSTABLE: the rollup and learner-status read entry points still to come may change this function's
+    behavior or what it returns without a deprecation cycle.
 
     Call this only from inside the same transaction that also writes the grade: this function opens
     no transaction of its own and lets any storage error propagate rather than swallowing it, so the
@@ -950,7 +1120,13 @@ def record_graded_object_statuses(*, user_id: int, scores: Sequence[GradedObject
     primary-key order within one call, and two calls in one transaction would form two ascending runs
     that can deadlock with a concurrent bulk update.
 
+    The tag association (``ObjectTag``) behind each evaluated criterion is locked against deletion before any
+    status is written, in the same transaction, so that a later removal archives it instead of deleting it.
+    The lock is permanent.
+
     :raises TransactionManagementError: if called outside an atomic block.
+    :raises ObjectTag.DoesNotExist: if a tag association behind an evaluated criterion is removed while this
+        function runs. No status is written, and retrying the grade write is safe.
     """
     # In autocommit mode get_or_create() would commit a leaf row on its own, apart from the grade.
     if not connection.in_atomic_block:
@@ -974,13 +1150,12 @@ def record_graded_object_statuses(*, user_id: int, scores: Sequence[GradedObject
         .order_by("pk")
     )
 
-    now = datetime.now(tz=timezone.utc)
-    changed = 0
+    criteria_and_statuses_to_record: list[tuple[CompetencyCriterion, MasteryStatus]] = []
     for criterion in criteria:
         fraction = fraction_by_object_id[criterion.object_tag.object_id]
-        rule_type, payload = _effective_rule(criterion)
+        rule = get_effective_competency_rule(criterion)
         try:
-            demonstrated = evaluate_rule(rule_type, payload, fraction)
+            demonstrated = evaluate_rule(rule.rule_type, rule.rule_payload, fraction)
         except ValidationError as exc:
             log.warning(
                 "Skipping CompetencyCriterion %s for user %s on object %s: its rule cannot be applied: %s",
@@ -988,13 +1163,28 @@ def record_graded_object_statuses(*, user_id: int, scores: Sequence[GradedObject
             )
             continue
         status = MasteryStatus.DEMONSTRATED if demonstrated else MasteryStatus.ATTEMPTED_NOT_DEMONSTRATED
+        criteria_and_statuses_to_record.append((criterion, status))
+
+    # Set the deletion lock before writing any status. Setting it takes a row lock on the association, and a status
+    # insert takes a row lock on its criterion. The tagging app's delete and the criterion and group deletes take
+    # those two row locks in the same order, which prevents a deadlock with them.
+    lock_object_tags_for_deletion(
+        {
+            criterion.object_tag_id
+            for criterion, _ in criteria_and_statuses_to_record
+            if not criterion.object_tag.deletion_locked
+        }
+    )
+
+    now = datetime.now(tz=timezone.utc)
+    changed = 0
+    for criterion, status in criteria_and_statuses_to_record:
         changed += raise_status(
             StudentCompetencyCriterionStatus.objects,
             lookup={"user_id": user_id, "criterion_id": criterion.pk},
             status=status,
             now=now,
         )
-
     return changed
 
 
@@ -1179,30 +1369,38 @@ def delete_or_archive_competency_criterion(criterion_id: int, user: UserType) ->
     ``PermissionDenied`` if ``user`` fails the permission check, and Django's ``ValidationError`` if
     the archive path's ``full_clean()`` rejects an invalid stored rule payload.
 
-    The first read and the permission check run before the lock. The rest runs in one transaction that
-    takes only one explicit lock, on the competency's Tag row, the lock every CBE authoring writer of its
+    The first read and the permission check run before any lock. The rest runs in one transaction that
+    first takes a row lock on the competency's Tag row, the lock every CBE authoring writer of its
     criteria takes first, so a concurrent create waits until this call commits. The lock is held until the
     request commits, so other authoring writers for this competency, and inserts that reference its Tag
-    row, wait meanwhile.
+    row, wait meanwhile. A hard delete then takes a row lock on the criterion's ObjectTag before it
+    deletes the criterion. A grade write and the tagging app's delete take those two row locks in the
+    same order, which prevents a deadlock with either.
 
     The re-read under the lock and the ancestor walk's ``exists()`` checks rely on READ COMMITTED, the
     isolation level this repo always runs (see ``AGENTS.md``): they must see concurrent commits.
 
     A learner's grade saved at the same moment as a hard delete never loses data silently, but it can
     fail one side with an error. The delete checks for a status row and then deletes the criterion, and a
-    grade write that inserts a status row in between is not waited for. There are three variants when
+    grade write that inserts a status row in between is not waited for. There are four variants when
     the grade is the one that gets in first:
 
     - A status row committed before the status check: the delete archives the criterion, the normal path.
     - A status row committed after the check and before ``criterion.delete()`` collects its rows:
       ``ProtectedError``.
-    - A status row inserted but not yet committed when the delete runs: the delete waits for the grade
-      transaction, then fails the foreign-key check with ``IntegrityError``.
+    - A grade write that has set the deletion lock on the ObjectTag and not yet committed: the delete
+      waits for the grade transaction at its ObjectTag row lock, then fails with ``ProtectedError``.
+    - A status row inserted but not yet committed when the delete runs, on an ObjectTag that was already
+      deletion-locked: the delete waits for the grade transaction, then fails the foreign-key check with
+      ``IntegrityError``.
 
     ``ProtectedError`` is a subclass of ``IntegrityError``. Either one rolls this transaction back and
     leaves the criterion in place, and the REST view maps both to a retryable 409, since a second delete
-    archives the criterion. If the DELETE comes first instead, the grade's INSERT waits for it to commit
-    and then fails inside the learner's grade transaction.
+    archives the criterion. If the delete comes first instead, the grade fails inside the learner's grade
+    transaction. When the delete also removes the criterion's ObjectTag, which it does unless another
+    criterion references it, the grade's lock call waits for the delete to commit, finds the ObjectTag
+    gone, and raises ``ObjectTag.DoesNotExist`` before any status is written. Otherwise the grade's status
+    insert waits for the delete to commit and fails the foreign-key check with ``IntegrityError``.
     """
     criterion = CompetencyCriterion.objects.select_related("group__tag__taxonomy", "object_tag").get(pk=criterion_id)
     # The create path only accepts competency tags, and a group's tag never changes, so its taxonomy is set.
@@ -1229,6 +1427,9 @@ def delete_or_archive_competency_criterion(criterion_id: int, user: UserType) ->
             return CriterionDeletionResult(id=criterion_id, archived=True)
         group = criterion.group
         object_tag = criterion.object_tag
+        # Take the ObjectTag's row lock before the criterion's. A grade write and the tagging app's delete both
+        # take the two in that order, and deleting the criterion first can deadlock with either of them.
+        ObjectTag.objects.select_for_update().filter(pk=object_tag.id).first()
         _set_history_user(criterion, user)
         criterion.delete()
         # Only this criterion's own ObjectTag is a candidate, and only while no other criterion uses it.
@@ -1337,9 +1538,11 @@ def delete_or_archive_competency_criteria_group(group_id: int, user: UserType) -
     On a hard delete, only the ObjectTags of the subtree's criteria that no other criterion
     references are removed; no other tag on the object is touched.
 
-    The first read and the permission check run before the lock. The rest runs in one transaction that
-    takes only one explicit lock, on the competency's Tag row, the same lock a create or a criterion
-    delete for that competency takes first, so those wait until this call commits.
+    The first read and the permission check run before any lock. The rest runs in one transaction that
+    first takes a row lock on the competency's Tag row, the same lock a create or a criterion
+    delete for that competency takes first, so those wait until this call commits. A hard delete then
+    takes row locks on the ObjectTags of the subtree's criteria before it deletes anything, the order a
+    grade write and the tagging app's delete also use, which prevents a deadlock with either.
 
     A learner status written concurrently, after this call's progress check, makes the call
     archive the subtree instead of deleting it, provided a second progress check finds a status on
@@ -1398,6 +1601,15 @@ def delete_or_archive_competency_criteria_group(group_id: int, user: UserType) -
                 # fail on its PROTECT foreign key, and only this block must roll back.
                 with transaction.atomic():
                     parent_group = target_group.parent
+                    # Take the row locks of the subtree's ObjectTags, in primary key order, before any criterion
+                    # is deleted. A grade write and the tagging app's delete both lock an ObjectTag before its
+                    # criterion, and deleting the criteria first can deadlock with either of them.
+                    list(
+                        ObjectTag.objects.select_for_update()
+                        .filter(pk__in={criterion.object_tag_id for criterion in criteria})
+                        .order_by("pk")
+                        .values_list("pk", flat=True)
+                    )
                     _set_history_user(target_group, user)
                     target_group.delete()
                     _delete_orphaned_object_tags({criterion.object_tag_id for criterion in criteria})
