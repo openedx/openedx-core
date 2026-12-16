@@ -698,8 +698,8 @@ def add_tag_to_object(object_id: str, tag: Tag) -> ObjectTag:
     so a concurrent write of another tag on the same object, even one in the same taxonomy, is not
     undone by this call. If ``tag`` is already applied to the object, its existing ObjectTag is
     returned and nothing is written; an archived ObjectTag for the same object and tag is revived in
-    place (``archived=False``) and returned, keeping its ``deletion_locked`` flag, because the unique
-    constraint allows one row per object and tag and a new row would drop that lock.
+    place (``archived=False``, and no longer marked as copied) and returned, keeping its ``deletion_locked``
+    flag, because the unique constraint allows one row per object and tag and a new row would drop that lock.
 
     Raises ValueError if the taxonomy of ``tag`` allows only one tag per object and the object
     already has a different tag in it, or if the object already has the maximum number of tags
@@ -728,8 +728,8 @@ def add_tag_to_object(object_id: str, tag: Tag) -> ObjectTag:
     _check_object_tag_limit(unarchived_object_tags_on_object.count(), 1, object_id)
 
     if object_tag is not None:
-        object_tag.archived = False
-        object_tag.save(update_fields=["archived"])
+        changed_fields = _restore_existing_object_tag(object_tag, tag.value)
+        object_tag.save(update_fields=changed_fields)
         return object_tag
     object_tag = ObjectTag(taxonomy=taxonomy, object_id=object_id, tag=tag)
     object_tag.full_clean()

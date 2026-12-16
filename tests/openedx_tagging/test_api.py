@@ -917,7 +917,12 @@ class TestApiTagging(TestTagTaxonomyMixin, TestCase):
     def test_add_tag_to_object_revives_an_archived_object_tag_and_keeps_its_lock(self) -> None:
         """An archived ObjectTag for the same object and tag is revived in place, still deletion locked."""
         archived = ObjectTag.objects.create(
-            object_id="biology101", taxonomy=self.taxonomy, tag=self.archaea, archived=True, deletion_locked=True
+            object_id="biology101",
+            taxonomy=self.taxonomy,
+            tag=self.archaea,
+            archived=True,
+            deletion_locked=True,
+            is_copied=True,
         )
 
         object_tag = tagging_api.add_tag_to_object("biology101", self.archaea)
@@ -925,6 +930,7 @@ class TestApiTagging(TestTagTaxonomyMixin, TestCase):
         assert object_tag.pk == archived.pk
         revived = ObjectTag.objects.get(pk=archived.pk)
         assert revived.archived is False
+        assert revived.is_copied is False
         assert revived.deletion_locked is True
         assert ObjectTag.objects.filter(object_id="biology101").count() == 1
 
