@@ -16,9 +16,19 @@ class AssetAdmin(ReadOnlyModelAdmin):
     Django admin for Asset model
     """
 
-    list_display = ("id", "path", "learning_package", "permissions", "allow_scripts", "created", "created_by")
+    list_display = (
+        "id",
+        "path",
+        "legacy_flat_path",
+        "draft_title",
+        "learning_package",
+        "permissions",
+        "allow_scripts",
+        "created",
+        "created_by",
+    )
     list_filter = ("learning_package",)
-    search_fields = ("path",)
+    search_fields = ("path", "legacy_flat_path")
 
     def get_queryset(self, request):
         queryset = super().get_queryset(request)
@@ -26,7 +36,13 @@ class AssetAdmin(ReadOnlyModelAdmin):
             "learning_package",
             "publishable_entity",
             "publishable_entity__created_by",
+            "publishable_entity__draft__version__assetversion",
         )
+
+    def draft_title(self, obj: Asset) -> str:
+        if obj.versioning.draft:
+            return obj.versioning.draft.title
+        return "-"
 
 
 @admin.register(AssetVersion)

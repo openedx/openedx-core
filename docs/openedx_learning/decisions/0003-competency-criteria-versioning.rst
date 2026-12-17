@@ -35,6 +35,7 @@ For the initial implementation, versioning and traceability of competency achiev
 
    - Before any related learner status exists, edits and deletes are allowed.
    - After any related learner status exists, disassociation/deletion is archive-only (soft delete), not hard delete.
+   - An association is also archived instead of deleted when every criterion that still references it is archived, even if no learner status exists for it, so that archived criteria are preserved. This happens when a criterion with no learner status of its own is archived together with its group because another criterion in that group has learner progress.
    - Ordinary reads (tag lists, object-tag-for-an-object lookups used by authoring UIs, and similar) exclude archived rows, so an archived association behaves as gone from those paths.
    - The read path that resolves a learner status row back to the ``ObjectTag`` it references is exempt from that exclusion: archived rows remain queryable on that path, so learner status records can continue to be traced back to their source association.
 
@@ -128,3 +129,10 @@ Rejected Alternatives
 11. Drop the database-level foreign key constraint on the learner column.
      - Cons:
          - This repo's convention is a real foreign key to ``settings.AUTH_USER_MODEL``. Reports of contention on the user row exist elsewhere in the ecosystem, but are not understood well enough here to design around.
+
+Changelog
+---------
+
+2026-11-11:
+
+* Amended Decision 3 for issue #817: an association is also archived instead of deleted when every criterion that still references it is archived, even if no learner status exists for it.

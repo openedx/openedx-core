@@ -94,7 +94,6 @@ def create_course_content(
     exists.
     """
     course_run = _get_course_run(course_run)
-    assert course_run.course_key is not None  # for type checking; the column is not nullable
     try:
         with atomic():
             if learning_package is None:

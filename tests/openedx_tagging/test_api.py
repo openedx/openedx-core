@@ -9,7 +9,7 @@ from unittest.mock import patch
 import ddt  # type: ignore[import]
 import pytest
 from django.core.exceptions import ValidationError
-from django.db import connection
+from django.db import IntegrityError, connection
 from django.db.models import QuerySet
 from django.test import TestCase
 from django.test.utils import CaptureQueriesContext
@@ -19,7 +19,7 @@ from openedx_tagging.api import _get_current_tags as get_current_tags_unpatched
 from openedx_tagging.models import ObjectTag, Tag, Taxonomy
 
 from .test_models import TestTagTaxonomyMixin, get_tag
-from .utils import pretty_format_tags
+from .utils import OBJECT_IDS_TASK_PATCH_TARGET, concurrent_write, pretty_format_tags, queued_object_id_chunks
 
 tag_values_for_autocomplete_test = [
     'Archaea',
@@ -914,6 +914,53 @@ class TestApiTagging(TestTagTaxonomyMixin, TestCase):
         assert str(add_excinfo.value) == str(tag_object_excinfo.value)
         assert not ObjectTag.objects.filter(object_id="limit_tag_count", taxonomy=self.taxonomy).exists()
 
+    def test_add_tag_to_object_revives_an_archived_object_tag_and_keeps_its_lock(self) -> None:
+        """An archived ObjectTag for the same object and tag is revived in place, still deletion locked."""
+        archived = ObjectTag.objects.create(
+            object_id="biology101",
+            taxonomy=self.taxonomy,
+            tag=self.archaea,
+            archived=True,
+            deletion_locked=True,
+            is_copied=True,
+        )
+
+        object_tag = tagging_api.add_tag_to_object("biology101", self.archaea)
+
+        assert object_tag.pk == archived.pk
+        revived = ObjectTag.objects.get(pk=archived.pk)
+        assert revived.archived is False
+        assert revived.is_copied is False
+        assert revived.deletion_locked is True
+        assert ObjectTag.objects.filter(object_id="biology101").count() == 1
+
+    def test_add_tag_to_object_ignores_archived_object_tags_for_the_single_tag_limit(self) -> None:
+        """An archived ObjectTag does not make a single-valued taxonomy reject the next tag."""
+        assert not self.taxonomy.allow_multiple
+        ObjectTag.objects.create(object_id="biology101", taxonomy=self.taxonomy, tag=self.archaea, archived=True)
+
+        object_tag = tagging_api.add_tag_to_object("biology101", self.bacteria)
+
+        assert object_tag.tag_id == self.bacteria.id
+        assert object_tag.archived is False
+        with pytest.raises(ValueError, match="only allows one tag per object"):
+            tagging_api.add_tag_to_object("biology101", self.eubacteria)
+
+    def test_add_tag_to_object_ignores_archived_object_tags_for_the_object_limit(self) -> None:
+        """Archived ObjectTags do not count toward OBJECT_MAX_TAGS, and the limit still applies to the others."""
+        self.taxonomy.allow_multiple = True
+        self.taxonomy.save()
+        ObjectTag.objects.create(object_id="biology101", taxonomy=self.taxonomy, tag=self.archaea)
+        ObjectTag.objects.create(object_id="biology101", taxonomy=self.taxonomy, tag=self.archaebacteria, archived=True)
+        ObjectTag.objects.create(object_id="biology101", taxonomy=self.taxonomy, tag=self.eubacteria, archived=True)
+
+        with patch("openedx_tagging.api.OBJECT_MAX_TAGS", 2):
+            object_tag = tagging_api.add_tag_to_object("biology101", self.bacteria)
+            with pytest.raises(ValueError, match="Cannot add more than 2 tags"):
+                tagging_api.add_tag_to_object("biology101", self.chordata)
+
+        assert object_tag.archived is False
+
     def test_get_object_tags_deleted_disabled(self) -> None:
         """
         Test that get_object_tags doesn't return tags from disabled taxonomies
@@ -1567,6 +1614,65 @@ class TestDeletionLock(TestTagTaxonomyMixin, TestCase):
                 tagging_api.lock_object_tags_for_deletion([vanishing.pk, surviving.pk])
         assert not self._is_locked(surviving)
 
+    @ddt.data(
+        ("taxonomy", "Mammalia", Tag),
+        ("free_text_taxonomy", "anything", Taxonomy),
+    )
+    @ddt.unpack
+    def test_lock_refuses_association_orphaned_before_the_write(
+        self, taxonomy_attr: str, value: str, deleted_model: type[Tag] | type[Taxonomy],
+    ) -> None:
+        """
+        A tag or taxonomy delete that commits while the lock waits leaves the association pointing at nothing,
+        so the lock is refused.
+        """
+        taxonomy = getattr(self, taxonomy_attr)
+        object_tag = self._tag_object("obj1", value, taxonomy=taxonomy)
+        real_update = QuerySet.update
+
+        def delete_then_update(queryset: QuerySet[Any], **kwargs: Any) -> int:
+            # The delete runs updates of its own, so only the lock's update triggers it.
+            if "deletion_locked" in kwargs:
+                with patch.object(QuerySet, "update", real_update):
+                    deleted_model.objects.filter(objecttag=object_tag).delete()
+            return real_update(queryset, **kwargs)
+
+        with patch.object(QuerySet, "update", delete_then_update):
+            with pytest.raises(ObjectTag.DoesNotExist, match=str(object_tag.pk)):
+                tagging_api.lock_object_tags_for_deletion([object_tag.pk])
+        assert not self._is_locked(object_tag)
+
+    def test_lock_accepts_association_repaired_before_the_write(self) -> None:
+        """
+        An association whose missing tag is filled in while the lock waits has lost nothing, so it is locked.
+        """
+        tagging_api.tag_object("obj1", self.taxonomy, ["Ghost"], create_invalid=True)
+        object_tag = ObjectTag.objects.get(object_id="obj1")
+        assert object_tag.tag_id is None
+        real_update = QuerySet.update
+
+        def repair_then_update(queryset: QuerySet[Any], **kwargs: Any) -> int:
+            if "deletion_locked" in kwargs:
+                with patch.object(QuerySet, "update", real_update):
+                    tagging_api.add_tag_to_taxonomy(self.taxonomy, "Ghost")
+                    tagging_api.resync_object_tags(ObjectTag.objects.filter(pk=object_tag.pk))
+            return real_update(queryset, **kwargs)
+
+        with patch.object(QuerySet, "update", repair_then_update):
+            tagging_api.lock_object_tags_for_deletion([object_tag.pk])
+
+        object_tag.refresh_from_db()
+        assert object_tag.tag_id is not None
+        assert object_tag.deletion_locked
+
+    def test_lock_accepts_association_that_already_had_no_taxonomy(self) -> None:
+        object_tag = self._tag_object("obj1")
+        Taxonomy.objects.filter(pk=self.taxonomy.pk).delete()
+
+        tagging_api.lock_object_tags_for_deletion([object_tag.pk])
+
+        assert self._is_locked(object_tag)
+
     def test_lock_tolerates_a_concurrent_lock(self) -> None:
         object_tag = self._tag_object("obj1")
         real_update = QuerySet.update
@@ -1920,6 +2026,26 @@ class TestArchiveLockedObjectTags(TestTagTaxonomyMixin, TestCase):
         assert ObjectTag.objects.filter(pk=locked.pk, _value="Therians").exists()
         assert reapplied.deletion_locked is True
 
+    @ddt.data("object_tag", "tag")
+    def test_tag_object_keeps_archived_object_tags(self, archived_by: str) -> None:
+        self._replace_object_tags("obj1", ["Mammalia", "Fungi"])
+        archived_object_tag = self._get_object_tag("obj1", "Mammalia")
+        # Not deletion-locked: a locked row passes even on code that removes every leftover row, which re-archives it.
+        if archived_by == "object_tag":
+            ObjectTag.objects.filter(pk=archived_object_tag.pk).update(archived=True)
+        else:
+            Tag.objects.filter(taxonomy=self.taxonomy, value="Mammalia").update(archived=True)
+        assert [t.value for t in tagging_api.get_object_tags("obj1")] == ["Fungi"]
+
+        self._replace_object_tags("obj1", ["Archaea"])
+
+        assert [t.value for t in tagging_api.get_object_tags("obj1")] == ["Archaea"]
+        assert ObjectTag.objects.filter(object_id="obj1", _value="Mammalia").count() == 1
+        still_archived = ObjectTag.objects.get(pk=archived_object_tag.pk)
+        assert still_archived.archived is (archived_by == "object_tag")
+        if archived_by == "tag":
+            assert Tag.objects.get(taxonomy=self.taxonomy, value="Mammalia").archived is True
+
     def test_tag_object_query_count_is_constant(self) -> None:
         """`tag_object()` removing a mixed set of tags runs the same queries however many tags it removes."""
         counts = []
@@ -1984,3 +2110,253 @@ class TestArchiveLockedObjectTags(TestTagTaxonomyMixin, TestCase):
         assert copied.pk == locked.pk
         assert copied.value == "alpha"
         assert copied.archived is False
+
+
+@ddt.ddt
+class TestDeleteTaxonomy(TestTagTaxonomyMixin, TestCase):
+    """
+    Test that delete_taxonomy() archives a taxonomy that a deletion-locked association depends on.
+    """
+
+    def _tag_obj1_with_tag(self, tag_value: str, lock_for_deletion: bool) -> ObjectTag:
+        """Tag "obj1" with `tag_value` from `self.taxonomy`, and lock that association if `lock_for_deletion`."""
+        tagging_api.tag_object("obj1", self.taxonomy, [tag_value])
+        object_tag = ObjectTag.objects.get(object_id="obj1", taxonomy=self.taxonomy)
+        if lock_for_deletion:
+            tagging_api.lock_object_tags_for_deletion([object_tag.pk])
+        return object_tag
+
+    def test_locked_taxonomy_is_archived(self) -> None:
+        object_tag = self._tag_obj1_with_tag("Mammalia", lock_for_deletion=True)
+        tag_ids = set(self.taxonomy.tag_set.values_list("pk", flat=True))
+
+        tagging_api.delete_taxonomy(self.taxonomy)
+
+        assert self.taxonomy.archived is True
+        assert Taxonomy.objects.get(pk=self.taxonomy.pk).archived is True
+        assert set(Tag.objects.filter(taxonomy=self.taxonomy, archived=False).values_list("pk", flat=True)) == tag_ids
+        object_tag.refresh_from_db()
+        assert (object_tag.tag_id, object_tag.taxonomy_id) == (self.mammalia.pk, self.taxonomy.pk)
+
+    def test_unlocked_taxonomy_is_deleted(self) -> None:
+        self._tag_obj1_with_tag("Mammalia", lock_for_deletion=False)
+
+        tagging_api.delete_taxonomy(self.taxonomy)
+
+        assert not Taxonomy.objects.filter(pk=self.taxonomy.pk).exists()
+        assert self.taxonomy.archived is False
+
+    def test_locked_association_that_already_had_no_taxonomy_does_not_block_deletes(self) -> None:
+        """
+        A deletion-locked association whose taxonomy was already gone is not mistaken for one this delete orphaned.
+        """
+        other_taxonomy = tagging_api.create_taxonomy("Already deleted")
+        tagging_api.add_tag_to_taxonomy(other_taxonomy, "tag")
+        tagging_api.tag_object("orphan", other_taxonomy, ["tag"])
+        orphan = ObjectTag.objects.get(object_id="orphan")
+        Taxonomy.objects.filter(pk=other_taxonomy.pk).delete()
+        tagging_api.lock_object_tags_for_deletion([orphan.pk])
+
+        tagging_api.delete_taxonomy(self.taxonomy)
+
+        assert not Taxonomy.objects.filter(pk=self.taxonomy.pk).exists()
+
+    def test_archived_locked_association_still_archives_taxonomy(self) -> None:
+        object_tag = self._tag_obj1_with_tag("Mammalia", lock_for_deletion=True)
+        ObjectTag.objects.filter(pk=object_tag.pk).update(archived=True)
+
+        # The first check is skipped, so that the check each delete attempt makes is the one under test.
+        with patch.object(tagging_api, "is_taxonomy_locked_for_deletion", return_value=False):
+            tagging_api.delete_taxonomy(self.taxonomy)
+
+        assert Taxonomy.objects.get(pk=self.taxonomy.pk).archived is True
+
+    def test_lock_that_appears_after_the_first_check_still_archives(self) -> None:
+        """
+        A deletion-locked association that the first look for deletion-locked associations missed is found when
+        the delete attempt looks again just before deleting.
+        """
+        self._tag_obj1_with_tag("Mammalia", lock_for_deletion=True)
+        tagging_api.tag_object("obj2", self.taxonomy, ["Bacteria"])
+
+        with patch.object(tagging_api, "is_taxonomy_locked_for_deletion", return_value=False):
+            tagging_api.delete_taxonomy(self.taxonomy)
+
+        assert Taxonomy.objects.get(pk=self.taxonomy.pk).archived is True
+        assert ObjectTag.objects.get(object_id="obj2").taxonomy_id == self.taxonomy.pk
+
+    def test_delete_is_tried_again_after_the_database_refuses_it_once(self) -> None:
+        self._tag_obj1_with_tag("Mammalia", lock_for_deletion=False)
+        real_delete = QuerySet.delete
+        refusals = [IntegrityError("foreign key")]
+
+        def refuse_once_then_delete(queryset: QuerySet[Any]) -> tuple[int, dict[str, int]]:
+            if queryset.model is Taxonomy and refusals:
+                raise refusals.pop()
+            return real_delete(queryset)
+
+        with patch.object(QuerySet, "delete", refuse_once_then_delete):
+            tagging_api.delete_taxonomy(self.taxonomy)
+
+        assert not Taxonomy.objects.filter(pk=self.taxonomy.pk).exists()
+
+    def test_association_added_and_locked_during_the_delete_archives_the_taxonomy(self) -> None:
+        """
+        An association that another transaction adds and deletion-locks while the taxonomy is being deleted keeps
+        its tag and taxonomy, and the taxonomy is archived.
+        """
+        def add_locked_association() -> None:
+            tagging_api.tag_object("late", self.taxonomy, ["Mammalia"])
+            tagging_api.lock_object_tags_for_deletion([ObjectTag.objects.get(object_id="late").pk])
+
+        with concurrent_write(Taxonomy, add_locked_association):
+            tagging_api.delete_taxonomy(self.taxonomy)
+
+        assert Taxonomy.objects.get(pk=self.taxonomy.pk).archived is True
+        late = ObjectTag.objects.get(object_id="late")
+        assert (late.tag_id, late.taxonomy_id) == (self.mammalia.pk, self.taxonomy.pk)
+
+    def test_unlocked_association_added_during_the_delete_does_not_archive(self) -> None:
+        with concurrent_write(Taxonomy, lambda: tagging_api.tag_object("late", self.taxonomy, ["Mammalia"])):
+            tagging_api.delete_taxonomy(self.taxonomy)
+
+        assert not Taxonomy.objects.filter(pk=self.taxonomy.pk).exists()
+        assert ObjectTag.objects.get(object_id="late").taxonomy_id is None
+
+    @ddt.data("taxonomy", "tags")
+    def test_database_refusal_on_every_attempt_is_raised_as_it_is(self, what: str) -> None:
+        self._tag_obj1_with_tag("Mammalia", lock_for_deletion=False)
+
+        with patch.object(QuerySet, "delete", side_effect=IntegrityError("foreign key")):
+            with pytest.raises(IntegrityError, match="foreign key"):
+                if what == "taxonomy":
+                    tagging_api.delete_taxonomy(self.taxonomy)
+                else:
+                    tagging_api.delete_tags_from_taxonomy(self.taxonomy, ["Mammalia"], with_subtags=False)
+
+        object_tag = ObjectTag.objects.get(object_id="obj1")
+        assert (object_tag.tag_id, object_tag.taxonomy_id) == (self.mammalia.pk, self.taxonomy.pk)
+
+    @patch(OBJECT_IDS_TASK_PATCH_TARGET)
+    def test_unlocked_taxonomy_delete_notifies_as_before(self, mock_delay) -> None:
+        self._tag_obj1_with_tag("Mammalia", lock_for_deletion=False)
+
+        with self.captureOnCommitCallbacks(execute=True):
+            tagging_api.delete_taxonomy(self.taxonomy)
+
+        assert queued_object_id_chunks(mock_delay) == [["obj1"]]
+
+    @patch(OBJECT_IDS_TASK_PATCH_TARGET)
+    def test_archived_taxonomy_notifies_each_tagged_object_once(self, mock_delay) -> None:
+        self._tag_obj1_with_tag("Mammalia", lock_for_deletion=True)
+        tagging_api.tag_object("obj2", self.taxonomy, ["Bacteria"])
+        tagging_api.tag_object("obj3", self.taxonomy, ["DPANN"])
+
+        with self.captureOnCommitCallbacks(execute=True):
+            tagging_api.delete_taxonomy(self.taxonomy)
+
+        assert queued_object_id_chunks(mock_delay) == [["obj1", "obj2", "obj3"]]
+
+    @patch(OBJECT_IDS_TASK_PATCH_TARGET)
+    def test_objects_in_other_taxonomies_are_not_notified(self, mock_delay) -> None:
+        self._tag_obj1_with_tag("Mammalia", lock_for_deletion=True)
+        tagging_api.tag_object("other-taxonomy", self.free_text_taxonomy, ["anything"])
+
+        with self.captureOnCommitCallbacks(execute=True):
+            tagging_api.delete_taxonomy(self.taxonomy)
+
+        assert queued_object_id_chunks(mock_delay) == [["obj1"]]
+
+    def test_instance_is_archived_when_queueing_raises(self) -> None:
+        self._tag_obj1_with_tag("Mammalia", lock_for_deletion=True)
+
+        with patch.object(tagging_api, "queue_content_object_associations_changed", side_effect=RuntimeError("down")):
+            with pytest.raises(RuntimeError, match="down"):
+                tagging_api.delete_taxonomy(self.taxonomy)
+
+        assert self.taxonomy.archived is True
+
+    @patch(OBJECT_IDS_TASK_PATCH_TARGET)
+    def test_object_with_several_tags_in_archived_taxonomy_is_notified_once(self, mock_delay) -> None:
+        self.taxonomy.allow_multiple = True
+        self.taxonomy.save()
+        tagging_api.tag_object("multi", self.taxonomy, ["Bacteria", "Archaea", "DPANN", "Mammalia"])
+        tagging_api.lock_object_tags_for_deletion(
+            list(ObjectTag.objects.filter(object_id="multi").values_list("pk", flat=True))
+        )
+
+        with self.captureOnCommitCallbacks(execute=True):
+            tagging_api.delete_taxonomy(self.taxonomy)
+
+        assert queued_object_id_chunks(mock_delay) == [["multi"]]
+
+    @patch(OBJECT_IDS_TASK_PATCH_TARGET)
+    def test_archiving_taxonomy_whose_only_object_tag_was_previously_archived_queues_nothing(self, mock_delay) -> None:
+        previously_archived_object_tag = self._tag_obj1_with_tag("Mammalia", lock_for_deletion=True)
+        ObjectTag.objects.filter(pk=previously_archived_object_tag.pk).update(archived=True)
+
+        with self.captureOnCommitCallbacks(execute=True):
+            tagging_api.delete_taxonomy(self.taxonomy)
+
+        assert Taxonomy.objects.get(pk=self.taxonomy.pk).archived is True
+        assert mock_delay.call_count == 0
+
+    @patch(OBJECT_IDS_TASK_PATCH_TARGET)
+    def test_already_archived_taxonomy_is_not_notified_again(self, mock_delay) -> None:
+        self._tag_obj1_with_tag("Mammalia", lock_for_deletion=True)
+        tagging_api.delete_taxonomy(self.taxonomy)
+
+        with self.captureOnCommitCallbacks(execute=True):
+            tagging_api.delete_taxonomy(self.taxonomy)
+
+        assert Taxonomy.objects.get(pk=self.taxonomy.pk).archived is True
+        assert mock_delay.call_count == 0
+
+    @patch(OBJECT_IDS_TASK_PATCH_TARGET)
+    def test_archived_free_text_taxonomy_notifies_its_objects(self, mock_delay) -> None:
+        tagging_api.tag_object("free", self.free_text_taxonomy, ["anything"])
+        tagging_api.lock_object_tags_for_deletion([ObjectTag.objects.get(object_id="free").pk])
+
+        with self.captureOnCommitCallbacks(execute=True):
+            tagging_api.delete_taxonomy(self.free_text_taxonomy)
+
+        assert Taxonomy.objects.get(pk=self.free_text_taxonomy.pk).archived is True
+        assert queued_object_id_chunks(mock_delay) == [["free"]]
+
+    @patch(OBJECT_IDS_TASK_PATCH_TARGET)
+    def test_archive_stands_when_queueing_fails(self, mock_delay) -> None:
+        mock_delay.side_effect = RuntimeError("broker down")
+        self._tag_obj1_with_tag("Mammalia", lock_for_deletion=True)
+
+        with self.assertLogs("openedx_tagging.tasks", level="ERROR") as logs:
+            with self.captureOnCommitCallbacks(execute=True):
+                tagging_api.delete_taxonomy(self.taxonomy)
+
+        assert Taxonomy.objects.get(pk=self.taxonomy.pk).archived is True
+        assert [record.getMessage() for record in logs.records] == [
+            "Could not queue CONTENT_OBJECT_ASSOCIATIONS_CHANGED events. "
+            "Chunk size: 1. First object ID: obj1. Last object ID: obj1."
+        ]
+
+    def _taxonomy_with_tagged_objects(self, name: str, count: int) -> Taxonomy:
+        """Create a taxonomy whose one tag is on `count` objects, the first of them through a locked association."""
+        taxonomy = tagging_api.create_taxonomy(name)
+        tagging_api.add_tag_to_taxonomy(taxonomy, "tag")
+        for index in range(count):
+            tagging_api.tag_object(f"{name}-{index}", taxonomy, ["tag"])
+        tagging_api.lock_object_tags_for_deletion([ObjectTag.objects.get(object_id=f"{name}-0").pk])
+        return taxonomy
+
+    @patch(OBJECT_IDS_TASK_PATCH_TARGET)
+    def test_notification_query_count_does_not_grow_with_objects(self, mock_delay) -> None:
+        one = self._taxonomy_with_tagged_objects("one", 1)
+        five = self._taxonomy_with_tagged_objects("five", 5)
+
+        with self.captureOnCommitCallbacks(execute=True):
+            with CaptureQueriesContext(connection) as one_object:
+                tagging_api.delete_taxonomy(one)
+            with CaptureQueriesContext(connection) as five_objects:
+                tagging_api.delete_taxonomy(five)
+
+        assert [len(chunk) for chunk in queued_object_id_chunks(mock_delay)] == [1, 5]
+        assert len(one_object) == len(five_objects)

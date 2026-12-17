@@ -25,6 +25,7 @@ from openedx_learning.models import (
     StudentCompetencyCriteriaGroupStatus,
     StudentCompetencyCriterionStatus,
 )
+from openedx_tagging.api import get_object_tags
 from openedx_tagging.models import ObjectTag, Tag
 
 pytestmark = pytest.mark.django_db
@@ -480,7 +481,7 @@ def test_integrity_error_unrelated_to_learner_progress_is_raised_instead_of_arch
     target = CompetencyCriteriaGroup.objects.create(tag=tag, course=course_run, parent=root)
     criterion = _make_criterion(target, object_tag, default_rule_profile)
 
-    with patch.object(cbe_api, "_delete_orphaned_object_tags", side_effect=IntegrityError):
+    with patch.object(cbe_api, "_archive_or_delete_unused_object_tags", side_effect=IntegrityError):
         with pytest.raises(IntegrityError):
             delete_or_archive_competency_criteria_group(target.id, user)
 
@@ -535,24 +536,141 @@ def test_archive_when_status_exists_only_on_a_descendant_group(
     assert ObjectTag.objects.filter(id=object_tag.id).exists()
 
 
-def test_object_tag_is_untouched_on_archive(
+def test_object_tag_row_survives_a_group_archive_as_archived(
     user, *, tag: Tag, course_run: CourseRun, object_tag: ObjectTag,
     default_rule_profile: CompetencyRuleProfile, now: datetime,
 ) -> None:
-    """Archiving a subtree leaves the criterion's ObjectTag row exactly as it was."""
+    """
+    Archiving a subtree whose only rule has a criterion status keeps the object_tag row, now archived
+    and locked, and keeps the archived criterion that still points at it.
+    """
     root = CompetencyCriteriaGroup.objects.create(tag=tag)
     target = CompetencyCriteriaGroup.objects.create(tag=tag, course=course_run, parent=root)
     criterion = _make_criterion(target, object_tag, default_rule_profile)
     StudentCompetencyCriterionStatus.objects.create(
         user=user, criterion=criterion, status_id=MasteryStatus.DEMONSTRATED, created=now, modified=now,
     )
-    before = (object_tag.object_id, object_tag.tag_id)
+    result = delete_or_archive_competency_criteria_group(target.id, user)
+
+    assert result.archived is True
+    object_tag_after_archive = ObjectTag.objects.get(pk=object_tag.pk)
+    assert object_tag_after_archive.archived is True
+    assert object_tag_after_archive.deletion_locked is True
+    assert CompetencyCriterion.objects.filter(pk=criterion.pk, object_tag_id=object_tag.pk).exists()
+
+
+def test_group_archive_with_group_level_progress_archives_every_rule_object_tag(
+    user, *, competency_taxonomy: CompetencyTaxonomy, tag: Tag, course_run: CourseRun,
+    default_rule_profile: CompetencyRuleProfile, now: datetime,
+) -> None:
+    """
+    A leaf archived because of a group-level status, with no criterion status anywhere, archives and
+    locks the ObjectTag of each of its rules, so the assignments stop showing the tag.
+    """
+    root = CompetencyCriteriaGroup.objects.create(tag=tag)
+    target = CompetencyCriteriaGroup.objects.create(tag=tag, course=course_run, parent=root)
+    leaf = CompetencyCriteriaGroup.objects.create(tag=tag, parent=target)
+    object_tag_a = _make_object_tag(competency_taxonomy, tag, "obj-a")
+    object_tag_b = _make_object_tag(competency_taxonomy, tag, "obj-b")
+    criterion_a = _make_criterion(leaf, object_tag_a, default_rule_profile)
+    criterion_b = _make_criterion(leaf, object_tag_b, default_rule_profile)
+    StudentCompetencyCriteriaGroupStatus.objects.create(
+        user=user, group=leaf, status_id=MasteryStatus.DEMONSTRATED, created=now, modified=now,
+    )
+
+    result = delete_or_archive_competency_criteria_group(leaf.id, user)
+
+    assert result.archived is True
+    for object_tag in (object_tag_a, object_tag_b):
+        object_tag_after_archive = ObjectTag.objects.get(pk=object_tag.pk)
+        assert object_tag_after_archive.archived is True
+        assert object_tag_after_archive.deletion_locked is True
+        assert not list(get_object_tags(object_tag.object_id))
+    for criterion in (criterion_a, criterion_b):
+        criterion.refresh_from_db()
+        assert criterion.archived is True
+
+
+def test_group_archive_leaves_an_object_tag_an_active_rule_outside_the_subtree_uses(
+    user, *, competency_taxonomy: CompetencyTaxonomy, tag: Tag, course_run: CourseRun,
+    default_rule_profile: CompetencyRuleProfile, now: datetime,
+) -> None:
+    """
+    An ObjectTag an active rule in a sibling group still uses stays active when the group to remove is archived.
+    """
+    root = CompetencyCriteriaGroup.objects.create(tag=tag)
+    target = CompetencyCriteriaGroup.objects.create(tag=tag, course=course_run, parent=root)
+    group_to_remove = CompetencyCriteriaGroup.objects.create(tag=tag, parent=target)
+    sibling_group_that_stays = CompetencyCriteriaGroup.objects.create(tag=tag, parent=target)
+    object_tag_used_in_both_groups = _make_object_tag(competency_taxonomy, tag, "obj-shared")
+    object_tag_used_only_in_removed_group = _make_object_tag(competency_taxonomy, tag, "obj-own")
+    _make_criterion(group_to_remove, object_tag_used_in_both_groups, default_rule_profile)
+    _make_criterion(group_to_remove, object_tag_used_only_in_removed_group, default_rule_profile)
+    active_criterion_in_sibling_group = _make_criterion(
+        sibling_group_that_stays, object_tag_used_in_both_groups, default_rule_profile
+    )
+    StudentCompetencyCriteriaGroupStatus.objects.create(
+        user=user, group=group_to_remove, status_id=MasteryStatus.DEMONSTRATED, created=now, modified=now,
+    )
+
+    result = delete_or_archive_competency_criteria_group(group_to_remove.id, user)
+
+    assert result.archived is True
+    object_tag_used_in_both_groups_after_archive = ObjectTag.objects.get(pk=object_tag_used_in_both_groups.pk)
+    assert object_tag_used_in_both_groups_after_archive.archived is False
+    assert object_tag_used_in_both_groups_after_archive.deletion_locked is False
+    assert ObjectTag.objects.get(pk=object_tag_used_only_in_removed_group.pk).archived is True
+    active_criterion_in_sibling_group.refresh_from_db()
+    assert active_criterion_in_sibling_group.archived is False
+
+
+def test_group_hard_delete_that_falls_back_to_archive_archives_the_object_tag(
+    user, *, tag: Tag, course_run: CourseRun, object_tag: ObjectTag,
+    default_rule_profile: CompetencyRuleProfile, now: datetime,
+) -> None:
+    """
+    A hard delete that rolls back on a late status and falls through to the archive ends with the
+    ObjectTag archived.
+    """
+    root = CompetencyCriteriaGroup.objects.create(tag=tag)
+    target = CompetencyCriteriaGroup.objects.create(tag=tag, course=course_run, parent=root)
+    criterion = _make_criterion(target, object_tag, default_rule_profile)
+    StudentCompetencyCriterionStatus.objects.create(
+        user=user, criterion=criterion, status_id=MasteryStatus.DEMONSTRATED, created=now, modified=now,
+    )
+
+    with _progress_check_misses_the_status_once():
+        result = delete_or_archive_competency_criteria_group(target.id, user)
+
+    assert result.archived is True
+    assert ObjectTag.objects.get(pk=object_tag.pk).archived is True
+
+
+def test_mixed_subtree_archives_the_shared_object_tag_and_every_rule(
+    user, *, tag: Tag, course_run: CourseRun, object_tag: ObjectTag,
+    default_rule_profile: CompetencyRuleProfile, now: datetime,
+) -> None:
+    """
+    Two rules on one ObjectTag, only one of them with progress, archive the whole subtree and the
+    shared ObjectTag.
+    """
+    root = CompetencyCriteriaGroup.objects.create(tag=tag)
+    target = CompetencyCriteriaGroup.objects.create(tag=tag, course=course_run, parent=root)
+    leaf_a = CompetencyCriteriaGroup.objects.create(tag=tag, parent=target)
+    leaf_b = CompetencyCriteriaGroup.objects.create(tag=tag, parent=target)
+    criterion_a = _make_criterion(leaf_a, object_tag, default_rule_profile)
+    criterion_b = _make_criterion(leaf_b, object_tag, default_rule_profile)
+    StudentCompetencyCriterionStatus.objects.create(
+        user=user, criterion=criterion_b, status_id=MasteryStatus.DEMONSTRATED, created=now, modified=now,
+    )
 
     result = delete_or_archive_competency_criteria_group(target.id, user)
 
     assert result.archived is True
-    object_tag.refresh_from_db()
-    assert (object_tag.object_id, object_tag.tag_id) == before
+    assert ObjectTag.objects.get(pk=object_tag.pk).archived is True
+    for criterion in (criterion_a, criterion_b):
+        criterion.refresh_from_db()
+        assert criterion.archived is True
 
 
 # =================================================================================================
