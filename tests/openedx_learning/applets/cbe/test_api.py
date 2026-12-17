@@ -3,11 +3,13 @@ Tests for the CBE public API surface (openedx_learning.api).
 """
 import re
 from collections.abc import Iterator
+from decimal import Decimal
 from typing import Any
 
 import pytest
 import rules
 from django.apps import apps
+from django.contrib.auth import get_user_model
 from django.core.exceptions import NON_FIELD_ERRORS, PermissionDenied, ValidationError
 from django.db import connection
 from django.db.models import F
@@ -23,15 +25,18 @@ from openedx_learning.api import (
     BlockedCourse,
     CompetencyCriteriaGroupArchivedError,
     CompetencyCriterionArchivedError,
+    GradedObjectScore,
     associate_competency_criterion,
     bulk_update_competency_criteria,
     create_competency_criterion,
     create_competency_taxonomy,
+    delete_or_archive_competency_criterion,
     get_blocked_courses,
     get_competency_criteria_tree,
     get_competency_rule_profiles,
     get_courses_with_live_criteria,
     is_competency_taxonomy,
+    record_graded_object_statuses,
     resolve_supplied_leaf_group,
     select_competency_taxonomies,
     update_competency_criteria_group,
@@ -782,6 +787,207 @@ def test_associate_competency_criterion_rolls_back_root_reactivation_when_the_do
     assert root.archived is True
     assert CompetencyCriteriaGroup.objects.count() == group_count
     assert CompetencyCriterion.objects.count() == criterion_count
+
+
+def _archive_criterion_with_learner_status_and_return_it_with_an_active_leaf_group(
+    user, tag: Tag, course_run: CourseRun,
+) -> tuple[CompetencyCriterion, CompetencyCriteriaGroup]:
+    """
+    Archive the ObjectTag behind a criterion with learner progress.
+
+    Returns the archived criterion and the leaf group of a second criterion, on another object. That criterion
+    keeps the course-level group live, so its leaf group is a valid create target.
+    """
+    subsection_with_learner_status = usage_key(course_run, "p1")
+    subsection_without_learner_status = usage_key(course_run, "p2")
+    criterion = associate_competency_criterion(tag_id=tag.id, object_id=subsection_with_learner_status)
+    second_criterion = associate_competency_criterion(tag_id=tag.id, object_id=subsection_without_learner_status)
+    record_graded_object_statuses(
+        user_id=user.id,
+        scores=[GradedObjectScore(object_id=subsection_with_learner_status, fraction=Decimal("0.9"))],
+    )
+    delete_or_archive_competency_criterion(criterion.id, user)
+    object_tag = ObjectTag.objects.get(pk=criterion.object_tag_id)
+    assert object_tag.archived is True
+    assert object_tag.deletion_locked is True
+    return criterion, second_criterion.group
+
+
+def test_recreating_a_rule_in_a_different_group_revives_the_archived_object_tag(
+    user, tag: Tag, course_run: CourseRun,
+) -> None:
+    """
+    A new rule in another group reuses the archived ObjectTag row and un-archives it, keeping the lock.
+
+    The old rule stays archived and is not touched.
+    """
+    archived_criterion, other_leaf = _archive_criterion_with_learner_status_and_return_it_with_an_active_leaf_group(
+        user, tag, course_run
+    )
+    object_id = usage_key(course_run, "p1")
+
+    recreated_criterion = associate_competency_criterion(tag_id=tag.id, object_id=object_id, group_id=other_leaf.id)
+
+    assert recreated_criterion.object_tag_id == archived_criterion.object_tag_id
+    object_tag_after_create = ObjectTag.objects.get(pk=archived_criterion.object_tag_id)
+    assert object_tag_after_create.archived is False
+    assert object_tag_after_create.deletion_locked is True
+    assert ObjectTag.objects.filter(object_id=object_id, tag=tag).count() == 1
+    assert CompetencyCriterion.objects.get(pk=archived_criterion.pk).archived is True
+
+
+def test_recreating_a_rule_without_a_group_is_rejected_and_leaves_the_object_tag_archived(
+    user, tag: Tag, course_run: CourseRun,
+) -> None:
+    """Without a group_id the archived rule blocks the create, so the ObjectTag is not revived."""
+    archived_criterion, _other_leaf = _archive_criterion_with_learner_status_and_return_it_with_an_active_leaf_group(
+        user, tag, course_run
+    )
+
+    with pytest.raises(ValidationError) as exc_info:
+        associate_competency_criterion(tag_id=tag.id, object_id=usage_key(course_run, "p1"), group_id=None)
+
+    assert "archived" in str(exc_info.value.message_dict["object_id"])
+    assert ObjectTag.objects.get(pk=archived_criterion.object_tag_id).archived is True
+
+
+def test_recreating_a_rule_in_the_same_group_is_rejected_after_a_real_archive(
+    user, tag: Tag, course_run: CourseRun,
+) -> None:
+    """The archived rule's own group stays blocked after the real archive path, and the ObjectTag stays archived."""
+    archived_criterion, _other_leaf = _archive_criterion_with_learner_status_and_return_it_with_an_active_leaf_group(
+        user, tag, course_run
+    )
+
+    with pytest.raises(ValidationError) as exc_info:
+        associate_competency_criterion(
+            tag_id=tag.id, object_id=usage_key(course_run, "p1"), group_id=archived_criterion.group_id,
+        )
+
+    assert "archived" in str(exc_info.value.message_dict["group_id"])
+    assert ObjectTag.objects.get(pk=archived_criterion.object_tag_id).archived is True
+
+
+@pytest.mark.parametrize(
+    ("allow_multiple", "max_tags", "message"),
+    [
+        (False, None, "only allows one tag"),
+        (True, 1, "Cannot add more than 1 tags"),
+    ],
+    ids=["single_tag_taxonomy", "object_max_tags"],
+)
+def test_reviving_an_archived_object_tag_respects_the_tag_limits(
+    *,
+    monkeypatch: pytest.MonkeyPatch,
+    user,
+    course_run: CourseRun,
+    allow_multiple: bool,
+    max_tags: int | None,
+    message: str,
+) -> None:
+    """
+    While T1's ObjectTag is archived, the object gets T2 through a rule for T2. Reviving T1's ObjectTag would
+    then exceed a limit (one tag in a single-tag taxonomy, or the per-object maximum), so a new rule for T1 is
+    rejected and T1's ObjectTag stays archived.
+    """
+    taxonomy = create_competency_taxonomy(name="Limited", allow_multiple=allow_multiple, export_id="limited-v1")
+    first = make_tag(taxonomy, "T1")
+    second = make_tag(taxonomy, "T2")
+    archived_criterion, other_leaf = _archive_criterion_with_learner_status_and_return_it_with_an_active_leaf_group(
+        user, first, course_run
+    )
+    object_id = usage_key(course_run, "p1")
+    if max_tags is not None:
+        # Lowered so one existing tag reaches the limit, instead of creating 100 rows.
+        monkeypatch.setattr("openedx_tagging.api.OBJECT_MAX_TAGS", max_tags)
+    associate_competency_criterion(tag_id=second.id, object_id=object_id)
+
+    with pytest.raises(ValidationError) as exc_info:
+        associate_competency_criterion(tag_id=first.id, object_id=object_id, group_id=other_leaf.id)
+
+    assert message in str(exc_info.value.message_dict["object_id"])
+    assert ObjectTag.objects.get(pk=archived_criterion.object_tag_id).archived is True
+
+
+@pytest.mark.parametrize(
+    ("allow_multiple", "max_tags"),
+    [(False, None), (True, 1)],
+    ids=["single_tag_taxonomy", "object_max_tags"],
+)
+def test_archived_object_tags_do_not_count_toward_the_create_limits(
+    monkeypatch: pytest.MonkeyPatch, user, course_run: CourseRun, allow_multiple: bool, max_tags: int | None,
+) -> None:
+    """An archived ObjectTag does not block a create for another tag, under either tag limit."""
+    taxonomy = create_competency_taxonomy(name="Limited", allow_multiple=allow_multiple, export_id="limited-v1")
+    first = make_tag(taxonomy, "T1")
+    second = make_tag(taxonomy, "T2")
+    archived_criterion, _other_leaf = _archive_criterion_with_learner_status_and_return_it_with_an_active_leaf_group(
+        user, first, course_run
+    )
+    if max_tags is not None:
+        # Lowered so one archived tag would reach the limit, instead of creating 100 rows.
+        monkeypatch.setattr("openedx_tagging.api.OBJECT_MAX_TAGS", max_tags)
+
+    created = associate_competency_criterion(tag_id=second.id, object_id=usage_key(course_run, "p1"))
+
+    assert ObjectTag.objects.get(pk=created.object_tag_id).archived is False
+    assert ObjectTag.objects.get(pk=archived_criterion.object_tag_id).archived is True
+
+
+def test_a_revived_object_tag_is_evaluated_for_the_new_rule_only(
+    user, tag: Tag, course_run: CourseRun,
+) -> None:
+    """
+    A learner's grade after the revive produces a status for the new rule and none for the archived one.
+
+    The first learner's status on the archived rule and the archived rule itself are left unchanged.
+    """
+    archived_criterion, other_leaf = _archive_criterion_with_learner_status_and_return_it_with_an_active_leaf_group(
+        user, tag, course_run
+    )
+    object_id = usage_key(course_run, "p1")
+    first_status_before = StudentCompetencyCriterionStatus.objects.filter(
+        user=user, criterion=archived_criterion
+    ).values().get()
+    recreated_criterion = associate_competency_criterion(tag_id=tag.id, object_id=object_id, group_id=other_leaf.id)
+    second_learner = get_user_model().objects.create(username="second-learner")
+
+    record_graded_object_statuses(
+        user_id=second_learner.id, scores=[GradedObjectScore(object_id=object_id, fraction=Decimal("0.9"))],
+    )
+
+    statuses = StudentCompetencyCriterionStatus.objects.filter(user=second_learner)
+    assert set(statuses.values_list("criterion_id", flat=True)) == {recreated_criterion.pk}
+    assert not statuses.filter(criterion=archived_criterion).exists()
+    first_status_after = StudentCompetencyCriterionStatus.objects.filter(
+        user=user, criterion=archived_criterion
+    ).values().get()
+    assert first_status_after == first_status_before
+    assert CompetencyCriterion.objects.get(pk=archived_criterion.pk).archived is True
+
+
+def test_deleting_the_revived_rule_leaves_the_object_tag_archived_and_locked(
+    user, tag: Tag, course_run: CourseRun,
+) -> None:
+    """
+    The revived rule has no learner progress and is hard-deleted. The ObjectTag ends archived again, because the
+    old archived rule still references it, and stays locked from the earlier grade.
+    """
+    archived_criterion, other_leaf = _archive_criterion_with_learner_status_and_return_it_with_an_active_leaf_group(
+        user, tag, course_run
+    )
+    recreated_criterion = associate_competency_criterion(
+        tag_id=tag.id, object_id=usage_key(course_run, "p1"), group_id=other_leaf.id,
+    )
+
+    result = delete_or_archive_competency_criterion(recreated_criterion.id, user)
+
+    assert result.archived is False
+    assert not CompetencyCriterion.objects.filter(pk=recreated_criterion.pk).exists()
+    assert CompetencyCriterion.objects.get(pk=archived_criterion.pk).archived is True
+    object_tag_after_delete = ObjectTag.objects.get(pk=archived_criterion.object_tag_id)
+    assert object_tag_after_delete.archived is True
+    assert object_tag_after_delete.deletion_locked is True
 
 
 # ==============================================================================================

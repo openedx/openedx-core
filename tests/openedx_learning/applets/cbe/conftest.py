@@ -4,6 +4,7 @@ from datetime import datetime, timezone
 
 import pytest
 import rules
+from celery import current_app  # type: ignore[import]
 from django.contrib.auth import get_user_model
 from organizations.api import ensure_organization
 from organizations.models import Organization
@@ -25,6 +26,17 @@ from openedx_tagging.models import ObjectTag, Tag
 from .utils import make_criterion
 
 CHANGE_OBJECTTAG_OBJECTID = "oel_tagging.change_objecttag_objectid"
+
+
+@pytest.fixture(autouse=True)
+def _celery_task_always_eager() -> Iterator[None]:
+    """
+    Run Celery tasks synchronously, so the CONTENT_OBJECT_ASSOCIATIONS_CHANGED task that a committed write queues
+    needs no broker. This matters for the transactional tests, where the commit really happens.
+    """
+    current_app.conf.task_always_eager = True
+    yield
+    current_app.conf.task_always_eager = False
 
 
 @pytest.fixture(name="organization")
