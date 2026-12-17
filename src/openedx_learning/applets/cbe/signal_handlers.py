@@ -1,17 +1,19 @@
 """
-Receivers that keep competency criteria groups in step with the deletion of their criteria.
+Receivers that clean up criteria groups after a cascading delete removes the criteria or child groups under them.
 
-A ``CompetencyCriterion`` is deleted by cascade when its ``ObjectTag`` is deleted, which is what
-happens when Studio deletes a subsection or ``tag_object()`` removes a tag. The criterion's group,
-and the course-level group and root above it, are then left with nothing under them. The receivers
-here walk that lineage and delete or archive each group the same way
+Two deletes that happen outside the CBE API can leave a group with nothing under it:
+
+- Deleting an unlocked ``ObjectTag``, which is what happens when Studio deletes a subsection or
+  ``tag_object()`` removes a tag, cascades to the criteria on it.
+- Deleting a ``CourseRun`` cascades to its course-level groups.
+
+The receivers walk up from the emptied group and delete or archive each group the same way
 ``delete_or_archive_competency_criterion()`` does.
 
-A tagging-layer delete removes an ``ObjectTag`` only while it is unlocked. Deleting a locked
-``ObjectTag`` archives it instead, which cascades into no criteria and fires no receiver here.
+Nothing here runs in two cases:
 
-The receivers react only to a delete whose origin is an ``ObjectTag`` or a ``CourseRun``. A criterion
-deleted for any other reason is handled by whoever deleted it.
+- A locked ``ObjectTag`` is archived instead of deleted, so no criterion is deleted.
+- A criterion deleted for any other reason is handled by whoever deleted it.
 """
 import logging
 
@@ -116,12 +118,14 @@ def _clean_up_root_and_object_tags_after_course_group_deleted(
     instance: CompetencyCriteriaGroup, origin=None, **kwargs
 ) -> None:
     """
-    Clean up the root above a course-level group deleted with its ``CourseRun``, and its criteria's ``ObjectTag`` rows.
+    Clean up after a course-level group is deleted with its ``CourseRun``.
 
-    The object tag cleanup passes the remembered ids to ``_archive_or_delete_unused_object_tags()``.
+    Two cleanups run. The root cleanup deletes or archives the root group if nothing live is left under it.
+    The object tag cleanup takes the ``ObjectTag`` ids the ``pre_delete`` receiver remembered on the instance
+    and archives or deletes each one that no active criterion uses.
 
-    The root cleanup and the object tag cleanup are independent and best-effort. The object tags are cleaned up
-    even when the root cleanup fails or finds nothing to do.
+    The two cleanups are independent and best-effort. The object tags are cleaned up even when the root
+    cleanup fails or finds nothing to do.
     """
     if not _is_delete_of(origin, CourseRun) or instance.course_id is None:
         return

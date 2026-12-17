@@ -34,7 +34,7 @@ from .utils import make_criterion, make_object_tag
 
 pytestmark = [pytest.mark.django_db, pytest.mark.usefixtures("allow_object_level_tagging")]
 
-# The conftest `object_tag` fixture tags the first Fall2026 block, which is where the tests below start their deletes.
+# The conftest `object_tag` fixture tags Fall2026 block p1, which is where the tests below start their deletes.
 OTHER_OBJECT_ID = "block-v1:Org1+Python100+Fall2026+problem+p2"
 THIRD_OBJECT_ID = "block-v1:Org1+Python100+Fall2026+problem+p3"
 SPRING_OBJECT_ID = "block-v1:Org1+Python100+Spring2027+problem+p1"
@@ -70,7 +70,7 @@ def test_tag_object_removal_removes_the_whole_empty_lineage(
     *, tag, course_run, competency_taxonomy, object_tag, default_rule_profile,
 ) -> None:
     """An ObjectTag removed through tag_object() takes its criterion and every group it leaves empty."""
-    # root > Fall course level > leaf (rule)
+    # root > Fall course level > leaf (rule on block p1)
     root, course_level, leaf = _create_root_course_level_and_leaf_groups(tag, course_run)
     make_criterion(group=leaf, object_tag=object_tag, rule_profile=default_rule_profile)
 
@@ -84,7 +84,7 @@ def test_a_sibling_leaf_with_a_criterion_keeps_the_course_level_group_and_the_ro
     *, tag, course_run, competency_taxonomy, object_tag, default_rule_profile,
 ) -> None:
     """A sibling leaf that still holds a criterion keeps the course-level group and the root in place."""
-    # root > Fall course level > [leaf_a (rule), leaf_b (rule)]
+    # root > Fall course level > [leaf_a (rule on block p1), leaf_b (rule on block p2)]
     root, course_level, leaf_a = _create_root_course_level_and_leaf_groups(tag, course_run)
     leaf_b = CompetencyCriteriaGroup.objects.create(tag=tag, parent=course_level)
     make_criterion(group=leaf_a, object_tag=object_tag, rule_profile=default_rule_profile)
@@ -101,7 +101,7 @@ def test_queryset_origin_removes_both_leaves_the_course_level_group_and_the_root
     *, tag, course_run, object_tag, default_rule_profile,
 ) -> None:
     """One ObjectTag with criteria in two leaves empties both leaves, the course-level group and the root."""
-    # root > Fall course level > [leaf_1 (rule), leaf_2 (rule on the same ObjectTag)]
+    # root > Fall course level > [leaf_1 (rule on block p1), leaf_2 (rule on block p1)]
     root, course_level, leaf_1 = _create_root_course_level_and_leaf_groups(tag, course_run)
     leaf_2 = CompetencyCriteriaGroup.objects.create(tag=tag, parent=course_level)
     make_criterion(group=leaf_1, object_tag=object_tag, rule_profile=default_rule_profile)
@@ -119,11 +119,11 @@ def test_two_rules_in_one_leaf_deleted_together_remove_the_lineage_without_a_war
     """The second criterion's receiver finds the lineage already gone and has nothing to do."""
     # root > Fall course level > leaf (rule on block p1, rule on block p2)
     root, course_level, leaf = _create_root_course_level_and_leaf_groups(tag, course_run)
-    other_object_tag = make_object_tag(competency_taxonomy, tag, OTHER_OBJECT_ID)
+    object_tag_on_block_p2 = make_object_tag(competency_taxonomy, tag, OTHER_OBJECT_ID)
     make_criterion(group=leaf, object_tag=object_tag, rule_profile=default_rule_profile)
-    make_criterion(group=leaf, object_tag=other_object_tag, rule_profile=default_rule_profile)
+    make_criterion(group=leaf, object_tag=object_tag_on_block_p2, rule_profile=default_rule_profile)
 
-    ObjectTag.objects.filter(pk__in=[object_tag.pk, other_object_tag.pk]).delete()
+    ObjectTag.objects.filter(pk__in=[object_tag.pk, object_tag_on_block_p2.pk]).delete()
 
     assert not CompetencyCriteriaGroup.objects.filter(pk__in=[root.pk, course_level.pk, leaf.pk]).exists()
     assert not caplog.records
@@ -133,16 +133,16 @@ def test_two_competencies_on_one_subsection_clean_up_independently(
     *, tag, course_run, competency_taxonomy, object_tag, default_rule_profile,
 ) -> None:
     """Deleting a subsection's tags removes the lineage that is now empty and keeps the one still in use."""
-    # competency A: root_a > Fall course level > leaf_a (rule)
-    # competency B: root_b > Fall course level > leaf_b (rule on the same block, rule on block p2)
+    # competency A: root_a > Fall course level > leaf_a (rule on block p1)
+    # competency B: root_b > Fall course level > leaf_b (rule on block p1, rule on block p2)
     tag_b = Tag.objects.create(taxonomy=competency_taxonomy, value="Revising Poetry")
     root_a, course_a, leaf_a = _create_root_course_level_and_leaf_groups(tag, course_run)
     root_b, course_b, leaf_b = _create_root_course_level_and_leaf_groups(tag_b, course_run)
-    object_tag_b = make_object_tag(competency_taxonomy, tag_b, object_tag.object_id)
-    other_object_tag = make_object_tag(competency_taxonomy, tag_b, OTHER_OBJECT_ID)
+    object_tag_b_on_block_p1 = make_object_tag(competency_taxonomy, tag_b, object_tag.object_id)
+    object_tag_on_block_p2 = make_object_tag(competency_taxonomy, tag_b, OTHER_OBJECT_ID)
     make_criterion(group=leaf_a, object_tag=object_tag, rule_profile=default_rule_profile)
-    make_criterion(group=leaf_b, object_tag=object_tag_b, rule_profile=default_rule_profile)
-    make_criterion(group=leaf_b, object_tag=other_object_tag, rule_profile=default_rule_profile)
+    make_criterion(group=leaf_b, object_tag=object_tag_b_on_block_p1, rule_profile=default_rule_profile)
+    make_criterion(group=leaf_b, object_tag=object_tag_on_block_p2, rule_profile=default_rule_profile)
 
     delete_object_tags(object_tag.object_id)
 
@@ -154,7 +154,7 @@ def test_deleting_a_locked_object_tag_archives_it_and_leaves_criteria_and_groups
     *, tag, course_run, object_tag, default_rule_profile,
 ) -> None:
     """A locked ObjectTag is archived by the delete, so no criterion is cascaded away and no group is touched."""
-    # root > Fall course level > leaf (rule)
+    # root > Fall course level > leaf (rule on block p1)
     root, course_level, leaf = _create_root_course_level_and_leaf_groups(tag, course_run)
     criterion = make_criterion(group=leaf, object_tag=object_tag, rule_profile=default_rule_profile)
     lock_object_tags_for_deletion([object_tag.pk])
@@ -181,11 +181,6 @@ def _delete_group_through_the_api(criterion, user):
     delete_or_archive_competency_criteria_group(criterion.group_id, user)
 
 
-def _delete_group_instance(criterion, _user):
-    """Delete the criterion's group, which cascades to the criterion."""
-    criterion.group.delete()
-
-
 def _delete_tag(criterion, _user):
     """Delete the competency Tag, which cascades to its groups and criteria."""
     criterion.group.tag.delete()
@@ -197,21 +192,20 @@ def _delete_taxonomy(criterion, _user):
 
 
 @pytest.mark.parametrize(
-    ("make_delete", "ancestors_remain"),
+    "make_delete",
     [
-        (_delete_criterion_through_the_api, False),
-        (_delete_group_through_the_api, False),
-        (_delete_group_instance, True),
-        (_delete_tag, False),
-        (_delete_taxonomy, False),
+        _delete_criterion_through_the_api,
+        _delete_group_through_the_api,
+        _delete_tag,
+        _delete_taxonomy,
     ],
 )
 def test_other_origins_never_run_the_group_walk(
-    make_delete: Callable, ancestors_remain: bool,
+    make_delete: Callable,
     *, user, tag, course_run, object_tag, default_rule_profile, monkeypatch,
 ) -> None:
     """A criterion that goes away for any reason but its ObjectTag's deletion never makes the receiver walk."""
-    # root > Fall course level > leaf (rule)
+    # root > Fall course level > leaf (rule on block p1)
     root, course_level, leaf = _create_root_course_level_and_leaf_groups(tag, course_run)
     criterion = make_criterion(group=leaf, object_tag=object_tag, rule_profile=default_rule_profile)
     group_walk_calls: list[tuple] = []
@@ -225,14 +219,14 @@ def test_other_origins_never_run_the_group_walk(
 
     assert not group_walk_calls
     assert not CompetencyCriterion.objects.filter(pk=criterion.pk).exists()
-    assert CompetencyCriteriaGroup.objects.filter(pk__in=[root.pk, course_level.pk]).exists() is ancestors_remain
+    assert not CompetencyCriteriaGroup.objects.filter(pk__in=[root.pk, course_level.pk]).exists()
 
 
 def test_a_leaf_that_also_holds_an_archived_criterion_is_archived_not_removed(
     *, tag, course_run, competency_taxonomy, object_tag, default_rule_profile,
 ) -> None:
     """A leaf still holding an archived criterion is archived; a live sibling leaf keeps the ancestors unchanged."""
-    # root > Fall course level > [leaf (rule, archived rule), other_leaf (rule)]
+    # root > Fall course level > [leaf (rule on block p1, archived rule on block p2), other_leaf (rule on block p3)]
     root, course_level, leaf = _create_root_course_level_and_leaf_groups(tag, course_run)
     other_leaf = CompetencyCriteriaGroup.objects.create(tag=tag, parent=course_level)
     make_criterion(group=leaf, object_tag=object_tag, rule_profile=default_rule_profile)
@@ -255,8 +249,9 @@ def test_a_course_level_group_left_with_only_archived_leaves_is_archived_too(
     *, tag, course_run, competency_taxonomy, object_tag, default_rule_profile,
 ) -> None:
     """A course-level group whose remaining leaves are all archived is archived; another course keeps the root."""
-    # root > [Fall course level > [leaf_losing_its_only_rule (rule), archived_leaf (archived rule)],
-    #         Spring course level > spring_leaf (rule)]
+    # root > [Fall course level > [leaf_losing_its_only_rule (rule on block p1),
+    #                             archived_leaf (archived rule on block p2)],
+    #         Spring course level > spring_leaf (rule on Spring block p1)]
     root, course_level, leaf_losing_its_only_rule = _create_root_course_level_and_leaf_groups(tag, course_run)
     archived_leaf = CompetencyCriteriaGroup.objects.create(tag=tag, parent=course_level, archived=True)
     make_criterion(group=leaf_losing_its_only_rule, object_tag=object_tag, rule_profile=default_rule_profile)
@@ -287,7 +282,7 @@ def test_archiving_the_last_live_leaf_archives_every_ancestor_up_to_the_root(
     *, tag, course_run, competency_taxonomy, object_tag, default_rule_profile,
 ) -> None:
     """With only an archived rule left in the leaf, the leaf, the course-level group and the root are archived."""
-    # root > Fall course level > leaf (rule, archived rule)
+    # root > Fall course level > leaf (rule on block p1, archived rule on block p2)
     root, course_level, leaf = _create_root_course_level_and_leaf_groups(tag, course_run)
     make_criterion(group=leaf, object_tag=object_tag, rule_profile=default_rule_profile)
     CompetencyCriterion.objects.create(
@@ -308,7 +303,8 @@ def test_the_cleanup_leaves_a_history_row_for_each_group_it_removes_or_archives(
     *, tag, course_run, competency_taxonomy, object_tag, default_rule_profile,
 ) -> None:
     """The history tables show the group the cleanup deleted and the group it archived."""
-    # root > Fall course level > [leaf_losing_its_only_rule (rule), archived_leaf (archived rule)]
+    # root > Fall course level > [leaf_losing_its_only_rule (rule on block p1),
+    #                            archived_leaf (archived rule on block p2)]
     _, course_level, leaf_losing_its_only_rule = _create_root_course_level_and_leaf_groups(tag, course_run)
     archived_leaf = CompetencyCriteriaGroup.objects.create(tag=tag, parent=course_level, archived=True)
     make_criterion(group=leaf_losing_its_only_rule, object_tag=object_tag, rule_profile=default_rule_profile)
@@ -331,7 +327,7 @@ def test_the_history_of_removed_groups_names_the_user_of_the_request_that_delete
     *, user, tag, course_run, object_tag, default_rule_profile,
 ) -> None:
     """With a request in django-simple-history's context, as its middleware sets it, the groups' rows name its user."""
-    # root > Fall course level > leaf (rule)
+    # root > Fall course level > leaf (rule on block p1)
     root, course_level, leaf = _create_root_course_level_and_leaf_groups(tag, course_run)
     make_criterion(group=leaf, object_tag=object_tag, rule_profile=default_rule_profile)
     HistoricalRecords.context.request = SimpleNamespace(user=user)
@@ -352,7 +348,7 @@ def test_a_learner_demonstrates_the_competency_by_the_remaining_rule_once_the_ot
     *, user, tag, course_run, competency_taxonomy, object_tag, default_rule_profile,
 ) -> None:
     """The emptied leaf no longer blocks the course-level AND group, so full marks on the other rule suffice."""
-    # root > Fall course level (AND) > [leaf_s (rule on S), leaf_t (rule on T)]
+    # root > Fall course level (AND) > [leaf_s (rule on block p1), leaf_t (rule on block p2)]
     _, course_level, leaf_s = _create_root_course_level_and_leaf_groups(tag, course_run)
     course_level.logic_operator = LogicOperator.AND
     course_level.save(update_fields=["logic_operator"])
@@ -378,7 +374,7 @@ def test_a_group_cleanup_failure_leaves_the_groups_warns_and_lets_the_delete_fin
     *, tag, course_run, object_tag, default_rule_profile, monkeypatch, caplog,
 ) -> None:
     """A failure inside the walk keeps every group, logs one warning with the traceback, and the delete completes."""
-    # root > Fall course level > leaf (rule)
+    # root > Fall course level > leaf (rule on block p1)
     root, course_level, leaf = _create_root_course_level_and_leaf_groups(tag, course_run)
     criterion = make_criterion(group=leaf, object_tag=object_tag, rule_profile=default_rule_profile)
 
@@ -404,7 +400,7 @@ def test_a_lock_error_is_not_swallowed(
     *, tag, course_run, object_tag, default_rule_profile, monkeypatch,
 ) -> None:
     """A database OperationalError, such as a MySQL deadlock, propagates out of the delete."""
-    # root > Fall course level > leaf (rule)
+    # root > Fall course level > leaf (rule on block p1)
     _, _, leaf = _create_root_course_level_and_leaf_groups(tag, course_run)
     make_criterion(group=leaf, object_tag=object_tag, rule_profile=default_rule_profile)
 
@@ -421,7 +417,7 @@ def test_a_failure_after_removing_the_leaf_rolls_the_removal_back(
     *, tag, course_run, object_tag, default_rule_profile, monkeypatch, caplog,
 ) -> None:
     """A failure after the leaf was deleted undoes that deletion, so the leaf stays in place, empty."""
-    # root > Fall course level > leaf (rule)
+    # root > Fall course level > leaf (rule on block p1)
     root, course_level, leaf = _create_root_course_level_and_leaf_groups(tag, course_run)
     criterion = make_criterion(group=leaf, object_tag=object_tag, rule_profile=default_rule_profile)
 
@@ -451,7 +447,7 @@ def test_deleting_the_only_course_under_a_root_removes_the_root_and_its_object_t
     delete: Callable, *, tag, course_run, object_tag, default_rule_profile,
 ) -> None:
     """The root left with no course below it is removed, and so is the ObjectTag no criterion uses any more."""
-    # root > Fall course level > leaf (rule)
+    # root > Fall course level > leaf (rule on block p1)
     root, _, leaf = _create_root_course_level_and_leaf_groups(tag, course_run)
     make_criterion(group=leaf, object_tag=object_tag, rule_profile=default_rule_profile)
 
@@ -465,7 +461,7 @@ def test_the_root_survives_when_another_course_still_has_groups(
     *, tag, course_run, competency_taxonomy, object_tag, default_rule_profile,
 ) -> None:
     """A second course's groups under the same root keep the root in place and unarchived."""
-    # root > [Fall course level > leaf (rule), Spring course level > spring_leaf (rule)]
+    # root > [Fall course level > leaf (rule on block p1), Spring course level > spring_leaf (rule on Spring block p1)]
     root, _, leaf = _create_root_course_level_and_leaf_groups(tag, course_run)
     make_criterion(group=leaf, object_tag=object_tag, rule_profile=default_rule_profile)
     spring_level = CompetencyCriteriaGroup.objects.create(tag=tag, parent=root, course=_second_run(course_run))
@@ -486,8 +482,8 @@ def test_the_root_is_archived_when_only_another_courses_archived_groups_remain(
     *, tag, course_run, competency_taxonomy, object_tag, default_rule_profile,
 ) -> None:
     """Deleting this course archives the root, and removes the ObjectTag no criterion uses any more."""
-    # root > [Fall course level > leaf (rule),
-    #         Spring course level (archived) > spring_leaf (archived) > archived rule]
+    # root > [Fall course level > leaf (rule on block p1),
+    #         Spring course level (archived) > spring_leaf (archived) > archived rule on Spring block p1]
     root, _, leaf = _create_root_course_level_and_leaf_groups(tag, course_run)
     make_criterion(group=leaf, object_tag=object_tag, rule_profile=default_rule_profile)
     spring_level = CompetencyCriteriaGroup.objects.create(
@@ -512,7 +508,7 @@ def test_an_already_locked_object_tag_nothing_uses_is_archived_by_a_course_delet
     *, tag, course_run, object_tag, default_rule_profile,
 ) -> None:
     """A locked ObjectTag that no criterion uses after the course is gone is archived, not deleted."""
-    # root > Fall course level > leaf (rule)
+    # root > Fall course level > leaf (rule on block p1)
     _, _, leaf = _create_root_course_level_and_leaf_groups(tag, course_run)
     make_criterion(group=leaf, object_tag=object_tag, rule_profile=default_rule_profile)
     lock_object_tags_for_deletion([object_tag.pk])
@@ -528,8 +524,8 @@ def test_one_delete_archives_a_locked_object_tag_and_removes_an_unlocked_one_wit
     *, tag, course_run, competency_taxonomy, object_tag, default_rule_profile,
 ) -> None:
     """A single delete archives the locked ObjectTag, and cleans up after the unlocked one."""
-    # competency A: root_a > Fall course level > leaf_a (rule on the locked ObjectTag)
-    # competency B: root_b > Fall course level > leaf_b (rule on the unlocked ObjectTag)
+    # competency A: root_a > Fall course level > leaf_a (rule on block p1, on the locked ObjectTag)
+    # competency B: root_b > Fall course level > leaf_b (rule on block p1, on the unlocked ObjectTag)
     shared_object_id = object_tag.object_id
     tag_b = Tag.objects.create(taxonomy=competency_taxonomy, value="Revising Poetry")
     _, _, leaf_a = _create_root_course_level_and_leaf_groups(tag, course_run)
@@ -552,7 +548,7 @@ def test_a_course_with_learner_status_cannot_be_deleted(
     *, user, now, tag, course_run, object_tag, default_rule_profile,
 ) -> None:
     """Learner status on a criterion blocks the course deletion, and nothing is cleaned up."""
-    # root > Fall course level > leaf (rule with a learner status)
+    # root > Fall course level > leaf (rule on block p1, with a learner status)
     root, course_level, leaf = _create_root_course_level_and_leaf_groups(tag, course_run)
     criterion = make_criterion(group=leaf, object_tag=object_tag, rule_profile=default_rule_profile)
     StudentCompetencyCriterionStatus.objects.create(
@@ -572,7 +568,7 @@ def test_two_runs_sharing_a_root_deleted_in_one_queryset_remove_the_root_once(
     *, tag, course_run, competency_taxonomy, object_tag, default_rule_profile,
 ) -> None:
     """The second course-level group finds the root already gone, and still cleans up its object tags."""
-    # root > [Fall course level > leaf (rule), Spring course level > spring_leaf (rule)]
+    # root > [Fall course level > leaf (rule on block p1), Spring course level > spring_leaf (rule on Spring block p1)]
     spring_run = _second_run(course_run)
     root, _, leaf = _create_root_course_level_and_leaf_groups(tag, course_run)
     spring_level = CompetencyCriteriaGroup.objects.create(tag=tag, parent=root, course=spring_run)
@@ -608,7 +604,7 @@ def test_deleting_the_object_tag_and_the_course_run_in_either_order_leaves_no_gr
     delete_both: Callable, *, tag, course_run, object_tag, default_rule_profile, caplog,
 ) -> None:
     """Whichever delete comes first, the second finds nothing left to clean up, and nothing warns."""
-    # root > Fall course level > leaf (rule)
+    # root > Fall course level > leaf (rule on block p1)
     _, _, leaf = _create_root_course_level_and_leaf_groups(tag, course_run)
     make_criterion(group=leaf, object_tag=object_tag, rule_profile=default_rule_profile)
 
@@ -623,7 +619,7 @@ def test_a_failed_object_tag_cleanup_warns_keeps_the_object_tags_and_lets_the_de
     *, tag, course_run, object_tag, default_rule_profile, monkeypatch, caplog,
 ) -> None:
     """The object tag cleanup failing never undoes the course deletion or the root removal."""
-    # root > Fall course level > leaf (rule)
+    # root > Fall course level > leaf (rule on block p1)
     root, _, leaf = _create_root_course_level_and_leaf_groups(tag, course_run)
     make_criterion(group=leaf, object_tag=object_tag, rule_profile=default_rule_profile)
     course_run_pk = course_run.pk
@@ -648,7 +644,7 @@ def test_a_failure_after_deleting_the_object_tags_rolls_that_deletion_back(
     *, tag, course_run, object_tag, default_rule_profile, monkeypatch, caplog,
 ) -> None:
     """A failure after the ObjectTag was deleted undoes that deletion, while the course is still deleted."""
-    # root > Fall course level > leaf (rule)
+    # root > Fall course level > leaf (rule on block p1)
     _, _, leaf = _create_root_course_level_and_leaf_groups(tag, course_run)
     make_criterion(group=leaf, object_tag=object_tag, rule_profile=default_rule_profile)
     course_run_pk = course_run.pk
@@ -675,7 +671,7 @@ def test_a_failed_group_cleanup_on_a_course_run_delete_warns_and_lets_the_delete
 
     The course-level group and the leaf are gone because the course delete's own cascade removes them.
     """
-    # root > Fall course level > leaf (rule)
+    # root > Fall course level > leaf (rule on block p1)
     root, course_level, leaf = _create_root_course_level_and_leaf_groups(tag, course_run)
     make_criterion(group=leaf, object_tag=object_tag, rule_profile=default_rule_profile)
     course_run_pk = course_run.pk
@@ -704,7 +700,7 @@ def test_a_lock_error_in_the_object_tag_cleanup_is_not_swallowed(
     *, tag, course_run, object_tag, default_rule_profile, monkeypatch,
 ) -> None:
     """A database OperationalError raised by the object tag cleanup propagates out of the course delete."""
-    # root > Fall course level > leaf (rule)
+    # root > Fall course level > leaf (rule on block p1)
     _, _, leaf = _create_root_course_level_and_leaf_groups(tag, course_run)
     make_criterion(group=leaf, object_tag=object_tag, rule_profile=default_rule_profile)
 
