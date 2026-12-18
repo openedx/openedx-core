@@ -83,12 +83,13 @@ Decision
    1. ``id``: unique primary key
    2. ``parent_id``: The ``CompetencyCriteriaGroup.id`` of the parent group. Null means this is a root group. Immutable after creation.
    3. ``oel_tagging_tag_id``: The ``oel_tagging_tag.id`` for the competency represented by this criteria tree. Immutable after creation.
-   4. ``course_id``: Nullable foreign key for the course that scopes a course-scoped subtree. Only the course-level group carries it; the groups below it leave ``course_id`` null and belong to the course through that ancestor. Immutable after creation. Root groups always have ``course_id`` null.
+   4. ``course_id``: Nullable foreign key for the course that scopes a course-scoped subtree. Only the course-level group carries it; the groups below it leave ``course_id`` null and belong to the course through that ancestor. Immutable after creation. Root groups always have ``course_id`` null. A group whose parent has a ``subtree_course_id`` cannot have a ``course_id``.
    5. ``name``: string
    6. ``ordering``: A sibling sort key. The read API returns a group's children ordered by ``(ordering, id)`` so a tree comes back in a stable order. Evaluation ignores it, because the result of ``AND`` or ``OR`` over a group's children cannot depend on the order they are read in. Whether authors will ever need to control that order is an open question; if the authoring UI turns out not to need it, the field should be removed in a follow-up.
    7. ``logic_operator``: Either “AND” or “OR” or null. This determines how children are combined at a group node ("AND" or "OR").
    8. ``archived``: Boolean, defaults to false. Set instead of deleting a group once a student status exists for it. Archived groups are hidden from authoring and new associations but remain queryable, so existing ``CompetencyCriteria`` rows and learner status rows stay resolvable. For MVP, archiving a group or a criterion is permanent, with the root as the one reversible exception: a new criterion for an archived root's competency reactivates that root instead of creating a second one, because archiving it for good would remove the ability to ever associate criteria with that competency again. Archiving a course-level group blocks that course for that competency; archiving a leaf closes only that leaf to new criteria. More unarchival capabilities may be added after MVP.
    9. ``scope_code``: Derived from ``oel_tagging_tag_id``, set on the root group and null on every other group, whether or not the root is archived. It exists so the database can hold at most one root per competency, the same way Decision 3's derived ``scope_code`` holds at most one live profile per scope.
+   10. ``subtree_course_id``: Nullable foreign key for the course of the course-scoped subtree the group belongs to. Set on the course-level group and the groups below it, null on groups above any course. It lets a read scoped to a course select that course's groups in the database.
 
    Example: A root group uses "OR" with two child groups.
 
@@ -510,3 +511,10 @@ Changelog
   in the same course as that tag, and why.
 * Amended Decision 6 for issue #815: a group is combined from its non-archived children only,
   a status already earned is kept, and archiving by itself recomputes nothing.
+
+2026-11-18:
+
+* For issue #919: added ``subtree_course_id`` to ``CompetencyCriteriaGroup`` so a scoped read can
+  select a course's groups in the database. The groups below a course-level group do not carry
+  ``course_id``, because ``course_id`` identifies the course-level group, and its unique constraint
+  allows one group per competency, course, and parent.
