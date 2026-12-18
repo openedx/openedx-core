@@ -15,6 +15,7 @@ from openedx_catalog.api import create_course_run_for_modulestore_course_with
 from openedx_catalog.models import CourseRun
 from openedx_learning.api import CompetencyCriteriaCopyResult, copy_competency_criteria_for_course_rerun
 from openedx_learning.models import (
+    CompetencyCourseRun,
     CompetencyCriteriaGroup,
     CompetencyCriterion,
     CompetencyRuleProfile,
@@ -124,14 +125,14 @@ def test_source_run_without_catalog_row_copies_nothing(
 
     result = copy_competency_criteria_for_course_rerun(source_key, DESTINATION_KEY)
 
-    assert result == CompetencyCriteriaCopyResult(0, 0)
+    assert result == CompetencyCriteriaCopyResult(groups_created=0, criteria_created=0)
 
 
 def test_source_run_without_criteria_copies_nothing(course_run: CourseRun, destination_run: CourseRun) -> None:
     """A source run with no criteria tree copies nothing and creates no group."""
     result = _copy(course_run, destination_run)
 
-    assert result == CompetencyCriteriaCopyResult(0, 0)
+    assert result == CompetencyCriteriaCopyResult(groups_created=0, criteria_created=0)
     assert not CompetencyCriteriaGroup.objects.exists()
 
 
@@ -319,7 +320,7 @@ def test_skips_competency_with_archived_root(
 
     result = _copy(course_run, destination_run)
 
-    assert result == CompetencyCriteriaCopyResult(0, 0)
+    assert result == CompetencyCriteriaCopyResult(groups_created=0, criteria_created=0)
     assert not CompetencyCriteriaGroup.objects.filter(course=destination_run).exists()
 
 
@@ -338,7 +339,7 @@ def test_other_runs_sharing_the_root_are_not_copied(
 
     result = _copy(course_run, destination_run)
 
-    assert result == CompetencyCriteriaCopyResult(2, 1)
+    assert result == CompetencyCriteriaCopyResult(groups_created=2, criteria_created=1)
     copied_leaves = _children(_destination_course_level_group(tag, destination_run))
     assert [g.name for g in copied_leaves] == ["Source leaf"]
     copied = CompetencyCriterion.objects.select_related("object_tag").get(group=copied_leaves[0])
@@ -393,6 +394,77 @@ def test_group_with_no_non_archived_criteria_beneath_is_not_created(
     assert not CompetencyCriteriaGroup.objects.filter(tag=second_tag, course=destination_run).exists()
 
 
+def _archive_object_tag(object_tag: ObjectTag) -> None:
+    """Archive `object_tag`, as deleting a deletion-locked association does."""
+    ObjectTag.objects.filter(pk=object_tag.pk).update(archived=True)
+
+
+def test_skips_criterion_on_archived_object_tag_and_its_leaf(
+    course_run: CourseRun, destination_run: CourseRun, tag: Tag, default_rule_profile: CompetencyRuleProfile,
+) -> None:
+    """
+    A criterion on an archived tag association is left out, and so is the leaf that held only it.
+
+    The platform's tag copy leaves archived associations off the destination run, so the destination
+    has no ObjectTag for the archived one and the copy must not look for it.
+    """
+    source_group = _course_level_group(tag, course_run)
+    archived_leaf = _child_group(source_group, name="Archived leaf")
+    archived_object_tag = _object_tag(course_run, "gone", tag)
+    _criterion(archived_leaf, archived_object_tag, default_rule_profile)
+    _archive_object_tag(archived_object_tag)
+    live_leaf = _child_group(source_group, name="Live leaf")
+    _criterion(live_leaf, _tag_on_both_runs("live", tag, course_run, destination_run), default_rule_profile)
+
+    result = _copy(course_run, destination_run)
+
+    assert result == CompetencyCriteriaCopyResult(groups_created=2, criteria_created=1)
+    copied_leaves = _children(_destination_course_level_group(tag, destination_run))
+    assert [g.name for g in copied_leaves] == ["Live leaf"]
+    copied = CompetencyCriterion.objects.select_related("object_tag").get(group=copied_leaves[0])
+    assert copied.object_tag.object_id == str(DESTINATION_KEY.make_usage_key("problem", "live"))
+
+
+def test_skips_criteria_of_archived_competency_tag(
+    course_run: CourseRun,
+    destination_run: CourseRun,
+    tag: Tag,
+    second_tag: Tag,
+    default_rule_profile: CompetencyRuleProfile,
+) -> None:
+    """Nothing is copied for a competency whose Tag is archived; the other competency is copied."""
+    _criterion(_child_group(_course_level_group(tag, course_run)), _object_tag(course_run, "p1", tag),
+               default_rule_profile)
+    _criterion(_child_group(_course_level_group(second_tag, course_run)),
+               _tag_on_both_runs("p2", second_tag, course_run, destination_run), default_rule_profile)
+    Tag.objects.filter(pk=tag.pk).update(archived=True)
+
+    result = _copy(course_run, destination_run)
+
+    assert result == CompetencyCriteriaCopyResult(groups_created=2, criteria_created=1)
+    assert not CompetencyCriteriaGroup.objects.filter(tag=tag, course=destination_run).exists()
+    assert CompetencyCriteriaGroup.objects.filter(tag=second_tag, course=destination_run).exists()
+
+
+def test_archived_taxonomy_copies_nothing(
+    course_run: CourseRun,
+    destination_run: CourseRun,
+    tag: Tag,
+    competency_taxonomy: CompetencyTaxonomy,
+    default_rule_profile: CompetencyRuleProfile,
+) -> None:
+    """With the taxonomy archived, the copy raises nothing and returns zero counts."""
+    _criterion(_child_group(_course_level_group(tag, course_run)), _object_tag(course_run, "p1", tag),
+               default_rule_profile)
+    Taxonomy.objects.filter(pk=competency_taxonomy.pk).update(archived=True)
+
+    result = _copy(course_run, destination_run)
+
+    assert result == CompetencyCriteriaCopyResult(groups_created=0, criteria_created=0)
+    assert not CompetencyCriteriaGroup.objects.filter(course=destination_run).exists()
+    assert not CompetencyCourseRun.objects.filter(course_run=destination_run).exists()
+
+
 def test_skips_criteria_of_skipped_taxonomy(
     course_run: CourseRun,
     destination_run: CourseRun,
@@ -409,21 +481,21 @@ def test_skips_criteria_of_skipped_taxonomy(
 
     result = _copy(course_run, destination_run, skipped_taxonomy_ids=[skipped_taxonomy.id])
 
-    assert result == CompetencyCriteriaCopyResult(2, 1)
+    assert result == CompetencyCriteriaCopyResult(groups_created=2, criteria_created=1)
     assert CompetencyCriteriaGroup.objects.filter(tag=tag, course=destination_run).exists()
     assert not CompetencyCriteriaGroup.objects.filter(tag=skipped_tag, course=destination_run).exists()
     assert not CompetencyCriterion.objects.filter(object_tag__taxonomy=skipped_taxonomy,
                                                   group__parent__course=destination_run).exists()
 
 
-def test_missing_destination_object_tag_raises_and_rolls_back(
+def test_missing_destination_object_tag_raises_and_creates_nothing(
     course_run: CourseRun,
     destination_run: CourseRun,
     tag: Tag,
     second_tag: Tag,
     default_rule_profile: CompetencyRuleProfile,
 ) -> None:
-    """A source criterion with no matching destination ObjectTag fails the whole copy."""
+    """A source criterion with no matching destination ObjectTag raises before the copy writes any row."""
     _criterion(_child_group(_course_level_group(tag, course_run)),
                _tag_on_both_runs("p1", tag, course_run, destination_run), default_rule_profile)
     _criterion(_child_group(_course_level_group(second_tag, course_run)),
@@ -474,14 +546,48 @@ def test_skips_competency_already_on_destination(
     with caplog.at_level(logging.WARNING, logger="openedx_learning.applets.cbe.api"):
         second = _copy(course_run, destination_run)
 
-    assert first == CompetencyCriteriaCopyResult(2, 1)
-    assert second == CompetencyCriteriaCopyResult(0, 0)
+    assert first == CompetencyCriteriaCopyResult(groups_created=2, criteria_created=1)
+    assert second == CompetencyCriteriaCopyResult(groups_created=0, criteria_created=0)
     assert (CompetencyCriteriaGroup.objects.count(), CompetencyCriterion.objects.count()) == counts
     warnings = [record.getMessage() for record in caplog.records if record.levelno == logging.WARNING]
     assert len(warnings) == 1
     assert tag.value in warnings[0]
     assert str(SOURCE_KEY) in warnings[0]
     assert str(DESTINATION_KEY) in warnings[0]
+
+
+@pytest.mark.parametrize("destination_state", ["complete earlier copy", "archived", "empty"])
+def test_skips_only_the_competency_already_on_destination(
+    course_run: CourseRun,
+    destination_run: CourseRun,
+    tag: Tag,
+    second_tag: Tag,
+    default_rule_profile: CompetencyRuleProfile,
+    *,
+    caplog: pytest.LogCaptureFixture,
+    destination_state: str,
+) -> None:
+    """A competency with a group on the destination run, whatever its state, is skipped; the other is copied."""
+    _criterion(_child_group(_course_level_group(tag, course_run)),
+               _tag_on_both_runs("p1", tag, course_run, destination_run), default_rule_profile)
+    _criterion(_child_group(_course_level_group(second_tag, course_run)),
+               _tag_on_both_runs("p2", second_tag, course_run, destination_run), default_rule_profile)
+    existing_group = _course_level_group(tag, destination_run, archived=destination_state == "archived")
+    if destination_state == "complete earlier copy":
+        _criterion(_child_group(existing_group), _object_tag(destination_run, "p9", tag), default_rule_profile)
+    existing_rows = list(CompetencyCriteriaGroup.objects.filter(tag=tag, course=destination_run).values())
+
+    with caplog.at_level(logging.WARNING, logger="openedx_learning.applets.cbe.api"):
+        result = _copy(course_run, destination_run)
+
+    assert result == CompetencyCriteriaCopyResult(groups_created=2, criteria_created=1)
+    assert list(CompetencyCriteriaGroup.objects.filter(tag=tag, course=destination_run).values()) == existing_rows
+    copied_group = _destination_course_level_group(second_tag, destination_run)
+    assert len(_children(copied_group)) == 1
+    assert CompetencyCriterion.objects.filter(group__parent=copied_group).count() == 1
+    warnings = [record.getMessage() for record in caplog.records if record.levelno == logging.WARNING]
+    assert len(warnings) == 1
+    assert tag.value in warnings[0]
 
 
 def test_copy_records_history_and_counts_rows(
@@ -496,7 +602,7 @@ def test_copy_records_history_and_counts_rows(
     _criterion(leaf, _tag_on_both_runs("p1", tag, course_run, destination_run), default_rule_profile)
     _criterion(_child_group(leaf), _tag_on_both_runs("p2", tag, course_run, destination_run), default_rule_profile)
     _criterion(_child_group(_course_level_group(second_tag, course_run)),
-               _tag_on_both_runs("p3", second_tag, course_run, destination_run), default_rule_profile)
+               _tag_on_both_runs("p1", second_tag, course_run, destination_run), default_rule_profile)
 
     result = _copy(course_run, destination_run)
 
@@ -505,14 +611,112 @@ def test_copy_records_history_and_counts_rows(
     copied_groups += _children(copied_groups[1])
     second_course_group = _destination_course_level_group(second_tag, destination_run)
     copied_groups += [second_course_group, *_children(second_course_group)]
-    copied_criteria = list(CompetencyCriterion.objects.filter(group__in=copied_groups))
+    copied_criteria = list(CompetencyCriterion.objects.filter(group__in=copied_groups).select_related("object_tag"))
     assert len(copied_groups) == 5
     assert len(copied_criteria) == 3
-    assert result == CompetencyCriteriaCopyResult(len(copied_groups), len(copied_criteria))
+    # Block p1 carries both competencies, so each copied criterion must point at the association for its own tag.
+    p1_destination = str(DESTINATION_KEY.make_usage_key("problem", "p1"))
+    p1_copies = [criterion for criterion in copied_criteria if criterion.object_tag.object_id == p1_destination]
+    assert len(p1_copies) == 2
+    assert {criterion.object_tag.tag_id for criterion in p1_copies} == {tag.id, second_tag.id}
+    assert all(criterion.object_tag.tag_id == criterion.group.tag_id for criterion in copied_criteria)
+    assert result == CompetencyCriteriaCopyResult(
+        groups_created=len(copied_groups), criteria_created=len(copied_criteria),
+    )
     group_ids = sorted(group.id for group in copied_groups)
     criterion_ids = sorted(criterion.id for criterion in copied_criteria)
     assert _history_ids("CompetencyCriteriaGroup", group_ids) == group_ids
     assert _history_ids("CompetencyCriterion", criterion_ids) == criterion_ids
+
+
+def test_copy_creates_the_destination_competency_course_run_row(
+    course_run: CourseRun, destination_run: CourseRun, tag: Tag, default_rule_profile: CompetencyRuleProfile,
+) -> None:
+    """A copy that creates groups gives the destination run its CompetencyCourseRun row."""
+    _criterion(_child_group(_course_level_group(tag, course_run)),
+               _tag_on_both_runs("p1", tag, course_run, destination_run), default_rule_profile)
+    assert not CompetencyCourseRun.objects.filter(course_run=destination_run).exists()
+
+    _copy(course_run, destination_run)
+
+    assert CompetencyCourseRun.objects.filter(course_run=destination_run).exists()
+
+
+def test_copy_that_creates_nothing_leaves_no_competency_course_run_row(
+    course_run: CourseRun, destination_run: CourseRun,
+) -> None:
+    """A copy that creates no group does not create the destination's CompetencyCourseRun row."""
+    result = _copy(course_run, destination_run)
+
+    assert result == CompetencyCriteriaCopyResult(groups_created=0, criteria_created=0)
+    assert not CompetencyCourseRun.objects.filter(course_run=destination_run).exists()
+
+
+def _newest_history(model_name: str, pk: int) -> Any:
+    """Return the newest history row of the `model_name` row `pk`."""
+    historical_model = apps.get_model("openedx_learning", f"Historical{model_name}")
+    return historical_model.objects.filter(id=pk).order_by("-history_id").first()
+
+
+def _rows_besides(group_ids: set[int], criterion_ids: set[int]) -> list[tuple[str, int]]:
+    """Return a (model name, pk) pair for every group and criterion not in the given sets, in creation order."""
+    groups = CompetencyCriteriaGroup.objects.exclude(pk__in=group_ids).order_by("id").values_list("id", flat=True)
+    criteria = CompetencyCriterion.objects.exclude(pk__in=criterion_ids).order_by("id").values_list("id", flat=True)
+    return [("CompetencyCriteriaGroup", pk) for pk in groups] + [("CompetencyCriterion", pk) for pk in criteria]
+
+
+@pytest.fixture(name="copy_user", params=["user passed", "no user"])
+def _copy_user(request: pytest.FixtureRequest) -> Any:
+    """The `user` the copy is given: a staff user, or None."""
+    return request.getfixturevalue("staff_user") if request.param == "user passed" else None
+
+
+def test_copy_records_history_user_and_change_reason(
+    course_run: CourseRun,
+    destination_run: CourseRun,
+    tag: Tag,
+    default_rule_profile: CompetencyRuleProfile,
+    copy_user: Any,
+) -> None:
+    """Every created row's history names the user when one is passed, and always says where it was copied from."""
+    leaf = _child_group(_course_level_group(tag, course_run))
+    _criterion(leaf, _tag_on_both_runs("p1", tag, course_run, destination_run), default_rule_profile)
+    _criterion(_child_group(leaf), _tag_on_both_runs("p2", tag, course_run, destination_run), default_rule_profile)
+    source_groups, source_criteria = _snapshot()
+    source_group_ids = {row["id"] for row in source_groups}
+    source_criterion_ids = {row["id"] for row in source_criteria}
+
+    _copy(course_run, destination_run, user=copy_user)
+
+    rows = _rows_besides(source_group_ids, source_criterion_ids)
+    assert len(rows) == 5
+    for model_name, pk in rows:
+        history = _newest_history(model_name, pk)
+        assert history.history_user_id == (copy_user.id if copy_user else None)
+        assert history.history_change_reason == f"Copied from {SOURCE_KEY}"
+
+
+@pytest.mark.usefixtures("organization")
+def test_change_reason_is_truncated_to_the_history_column(
+    tag: Tag, default_rule_profile: CompetencyRuleProfile,
+) -> None:
+    """A source key too long for the history column's change reason is cut to its length."""
+    long_run = "R" * 100
+    source = create_course_run_for_modulestore_course_with(
+        CourseKey.from_string(f"course-v1:Org1+Python100+{long_run}"), title="Long",
+    )
+    destination = create_course_run_for_modulestore_course_with(DESTINATION_KEY, title=DESTINATION_TITLE)
+    _criterion(_child_group(_course_level_group(tag, source)),
+               _tag_on_both_runs("p1", tag, source, destination), default_rule_profile)
+
+    _copy(source, destination)
+
+    historical_group = apps.get_model("openedx_learning", "HistoricalCompetencyCriteriaGroup")
+    max_length = historical_group._meta.get_field("history_change_reason").max_length
+    group = CompetencyCriteriaGroup.objects.get(course=destination)
+    reason = _newest_history("CompetencyCriteriaGroup", group.id).history_change_reason
+    assert len(reason) == max_length
+    assert reason == f"Copied from {source.course_key}"[:max_length]
 
 
 def test_source_rows_unchanged(
@@ -550,13 +754,13 @@ def _copy_select_count(source: CourseRun, destination: CourseRun) -> int:
     return sum(1 for query in context.captured_queries if query["sql"].lstrip().upper().startswith("SELECT"))
 
 
-def test_select_count_does_not_grow_with_depth(
+def test_select_count_does_not_grow_with_group_count_or_depth(
     course_run: CourseRun, destination_run: CourseRun, tag: Tag, default_rule_profile: CompetencyRuleProfile,
 ) -> None:
-    """A tree four groups deep takes as many SELECTs to copy as a flat tree of the same size."""
+    """A tree of five groups four deep takes as many SELECTs to copy as one group with the same four criteria."""
     flat_group = _course_level_group(tag, course_run)
     for index in range(4):
-        _criterion(_child_group(flat_group), _tag_on_both_runs(f"flat{index}", tag, course_run, destination_run),
+        _criterion(flat_group, _tag_on_both_runs(f"flat{index}", tag, course_run, destination_run),
                    default_rule_profile)
     deep_source = create_course_run_for_modulestore_course_with(
         CourseKey.from_string("course-v1:Org1+Python100+Summer2026"), title="Summer",
