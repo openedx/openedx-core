@@ -121,8 +121,28 @@ class CompetencyCriteriaGroup(models.Model):
         ),
     )
 
-    # scope_code is derived bookkeeping; tag and parent, which it derives from, are already tracked.
-    history = HistoricalRecords(excluded_fields=["scope_code"])
+    # Set in save() when the group is created.
+    # A write that skips save() can leave it wrong or empty.
+    # SET_NULL, so deleting a course run empties the field.
+    subtree_course = models.ForeignKey(
+        CourseRun,
+        null=True,
+        blank=True,
+        editable=False,
+        on_delete=models.SET_NULL,
+        related_name="+",
+        help_text=_(
+            "The course of the course-scoped subtree this group belongs to: the course-level group's own "
+            "course, inherited by every group below it. Null for groups above any course."
+        ),
+    )
+
+    # Declared so pylint accepts save() assigning the foreign key's attname.
+    subtree_course_id: CourseRun.ID | None
+
+    # scope_code and subtree_course are derived bookkeeping; tag, parent and course, which they derive from,
+    # are already tracked.
+    history = HistoricalRecords(excluded_fields=["scope_code", "subtree_course"])
 
     class Meta:
         indexes = [
@@ -182,9 +202,47 @@ class CompetencyCriteriaGroup(models.Model):
             return None
         return f"tag:{self.tag_id}"
 
+    def _derive_subtree_course_id(self) -> CourseRun.ID | None:
+        """
+        Return the subtree course for a group being created, or raise ValidationError for a nested course group.
+
+        The value is this group's own course, else its parent's subtree course, else None.
+        """
+        parent_row: tuple[CourseRun.ID | None, CourseRun.ID | None] | None = None
+        loaded_parent = self.parent if "parent" in self._state.fields_cache else None
+        if loaded_parent is not None:
+            parent_row = (loaded_parent.subtree_course_id, loaded_parent.course_id)
+        elif self.parent_id is not None:
+            parent_row = self._get_parent_row(self.parent_id)
+        parent_subtree_course_id = None
+        if parent_row is not None:
+            parent_subtree_course_id = parent_row[0] if parent_row[0] is not None else parent_row[1]
+        if self.course_id is None:
+            return parent_subtree_course_id
+        if parent_subtree_course_id is not None:
+            raise ValidationError(
+                _("A CompetencyCriteriaGroup with its own course cannot be created inside a course-scoped subtree.")
+            )
+        return self.course_id
+
+    @staticmethod
+    def _get_parent_row(parent_id: int) -> tuple[CourseRun.ID | None, CourseRun.ID | None] | None:
+        """Return ``(subtree_course_id, course_id)`` for the group ``parent_id``, or None if it is gone."""
+        return (
+            CompetencyCriteriaGroup.objects.filter(pk=parent_id)
+            .values_list("subtree_course_id", "course_id")
+            .first()
+        )
+
     def save(self, *args, **kwargs):
-        """Reject a moved or re-tagged group, then set scope_code; tag and parent are fixed, so the code is too."""
+        """
+        Reject a moved or re-tagged group, then set scope_code and, on creation, subtree_course.
+
+        Creating a group with its own course inside a course-scoped subtree raises ValidationError.
+        """
         self._check_tree_position_immutable()
+        if self._state.adding:
+            self.subtree_course_id = self._derive_subtree_course_id()
         self.scope_code = self._compute_scope_code()
         super().save(*args, **kwargs)
 

@@ -3,6 +3,7 @@ Tests for the CBE public API surface (openedx_learning.api).
 """
 import re
 from collections.abc import Iterator
+from datetime import datetime
 from decimal import Decimal
 from typing import Any
 
@@ -30,6 +31,7 @@ from openedx_learning.api import (
     bulk_update_competency_criteria,
     create_competency_criterion,
     create_competency_taxonomy,
+    delete_or_archive_competency_criteria_group,
     delete_or_archive_competency_criterion,
     get_blocked_courses,
     get_competency_criteria_tree,
@@ -55,6 +57,7 @@ from openedx_learning.models import (
     CompetencyRuleProfile,
     CompetencyTaxonomy,
     LogicOperator,
+    MasteryStatus,
     RuleType,
     StudentCompetencyCriteriaGroupStatus,
     StudentCompetencyCriterionStatus,
@@ -1838,13 +1841,13 @@ def test_get_competency_criteria_tree_costs_a_bounded_number_of_queries(
     django_assert_num_queries,
 ) -> None:
     """
-    Reading several groups and criteria costs two queries unscoped and three scoped, not one per row.
+    Reading several groups and criteria costs two queries unscoped and four scoped, not one per row.
 
     Pins the select_related("course")/select_related("object_tag") calls in
     get_competency_criteria_tree(): dropping either would still pass every other test in this
     module (the rows returned would be identical), since select_related only changes how many
-    queries fetch them, not which rows come back. The one extra scoped query counts the criteria
-    under every group in the active tree; the course keys are matched in Python, with no lookup. An archived
+    queries fetch them, not which rows come back. The two extra scoped queries resolve the course
+    keys to course run ids and count the criteria for ``total_criteria_count``. An archived
     course-level group is in the setup so reading ``archived_course_keys`` is held to the same budget.
     """
     leaf = _create_leaf_group(tag, course_run)
@@ -1865,7 +1868,7 @@ def test_get_competency_criteria_tree_costs_a_bounded_number_of_queries(
         for criterion in tree.criteria:
             _ = criterion.object_tag
 
-    with django_assert_num_queries(3):
+    with django_assert_num_queries(4):
         tree = get_competency_criteria_tree(tag, [course_run.course_key, archived_run.course_key])
         assert tree.archived_course_keys == [archived_run.course_key]
         for group in tree.groups:
@@ -1906,12 +1909,118 @@ def test_get_competency_criteria_tree_scoped_fetches_only_the_scoped_criteria_an
     assert tree.total_criteria_count == 2
 
 
+def test_get_competency_criteria_tree_scoped_materializes_only_the_requested_runs_groups(
+    tag: Tag, course_run: CourseRun, organization: Organization, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A scoped read instantiates the groups above any course and the requested run's groups, not other runs'."""
+    other_run = make_course_run(organization, "Python200", "Fall2026")
+    leaf = _create_leaf_group(tag, course_run)
+    other_leaf = _create_leaf_group(tag, other_run)
+    course_level = leaf.parent
+    other_course_level = other_leaf.parent
+    assert course_level is not None and other_course_level is not None
+    root = course_level.parent
+    assert root is not None
+    assert course_run.course_key is not None
+    original_from_db = CompetencyCriteriaGroup.from_db
+    materialized_ids: list[int] = []
+
+    def recording_from_db(_cls, *args):
+        instance = original_from_db(*args)
+        materialized_ids.append(instance.pk)
+        return instance
+
+    monkeypatch.setattr(CompetencyCriteriaGroup, "from_db", classmethod(recording_from_db))
+
+    get_competency_criteria_tree(tag, [course_run.course_key])
+
+    assert {root.pk, course_level.pk, leaf.pk} <= set(materialized_ids)
+    assert not {other_course_level.pk, other_leaf.pk} & set(materialized_ids)
+
+
+@pytest.mark.parametrize(
+    "course_keys",
+    [[], [CourseKey.from_string("course-v1:NoOrg+NoCourse+NoRun")]],
+    ids=["empty_list", "key_with_no_course_run"],
+)
+def test_get_competency_criteria_tree_scoped_to_no_course_run_materializes_only_the_groups_above_any_course(
+    tag: Tag, course_run: CourseRun, monkeypatch: pytest.MonkeyPatch, course_keys: list[CourseKey],
+) -> None:
+    """A scoped read that matches no course run instantiates only the groups above any course."""
+    leaf = _create_leaf_group(tag, course_run)
+    course_level = leaf.parent
+    assert course_level is not None
+    root = course_level.parent
+    assert root is not None
+    original_from_db = CompetencyCriteriaGroup.from_db
+    materialized_ids: list[int] = []
+
+    def recording_from_db(_cls, *args):
+        instance = original_from_db(*args)
+        materialized_ids.append(instance.pk)
+        return instance
+
+    monkeypatch.setattr(CompetencyCriteriaGroup, "from_db", classmethod(recording_from_db))
+
+    get_competency_criteria_tree(tag, course_keys)
+
+    assert set(materialized_ids) == {root.pk}
+
+
+def test_total_criteria_count_scoped_still_prunes_under_an_archived_ancestor(
+    tag: Tag, course_run: CourseRun, organization: Organization, default_rule_profile: CompetencyRuleProfile,
+    *, user, now: datetime,
+) -> None:
+    """
+    The scoped count includes other runs' live criteria and excludes those under a nested group archived
+    through the API.
+    """
+    other_run = make_course_run(organization, "Python200", "Fall2026")
+    run1_leaf = _create_leaf_group(tag, course_run)
+    run2_leaf = _create_leaf_group(tag, other_run)
+    run2_course_level = run2_leaf.parent
+    assert run2_course_level is not None
+    archived_mid = CompetencyCriteriaGroup.objects.create(tag=tag, parent=run2_course_level)
+    pruned_leaf = CompetencyCriteriaGroup.objects.create(tag=tag, parent=archived_mid)
+    criteria = {}
+    for run, group, name in (
+        (course_run, run1_leaf, "run1"),
+        (other_run, run2_leaf, "run2"),
+        (other_run, pruned_leaf, "pruned"),
+    ):
+        object_tag = ObjectTag.objects.create(object_id=usage_key(run, name), taxonomy=tag.taxonomy, tag=tag)
+        criteria[name] = CompetencyCriterion.objects.create(
+            group=group, object_tag=object_tag, rule_profile=default_rule_profile,
+        )
+    # A learner status makes the delete archive the nested group instead of removing it.
+    StudentCompetencyCriterionStatus.objects.create(
+        user=user, criterion=criteria["pruned"], status_id=MasteryStatus.DEMONSTRATED, created=now, modified=now,
+    )
+    assert course_run.course_key is not None
+
+    result = delete_or_archive_competency_criteria_group(archived_mid.id, user)
+
+    assert result.archived is True
+
+    tree = get_competency_criteria_tree(tag, [course_run.course_key])
+
+    assert tree.criteria_count == 1
+    assert tree.total_criteria_count == 2
+    assert get_competency_criteria_tree(tag).total_criteria_count == 2
+
+
 def test_get_competency_criteria_tree_costs_one_query_when_the_competency_has_no_groups(
     tag: Tag, course_run: CourseRun, django_assert_num_queries,
 ) -> None:
-    """A competency with no groups skips the criteria query and, when scoped, the criteria count."""
+    """
+    A competency with no groups costs one query unscoped. Scoped, it also looks up the course run ids,
+    because the groups query filters on them before it can know there are no groups. It then skips two
+    queries: the criteria query and the criteria count.
+    """
     assert course_run.course_key is not None
     with django_assert_num_queries(1):
+        get_competency_criteria_tree(tag)
+    with django_assert_num_queries(2):
         get_competency_criteria_tree(tag, [course_run.course_key])
 
 
@@ -2200,31 +2309,42 @@ def test_get_competency_criteria_tree_handles_duplicate_and_unresolvable_keys_to
 
 def test_total_criteria_count_excludes_criteria_under_an_archived_ancestor(
     tag: Tag, course_run: CourseRun, organization: Organization, default_rule_profile: CompetencyRuleProfile,
+    *, user, now: datetime,
 ) -> None:
-    """total_criteria_count counts what the unscoped tree returns, leaving out criteria under an archived ancestor."""
+    """
+    A branch archived through the API is left out of total_criteria_count, scoped or not, and both totals agree.
+
+    The hidden branch is archived through the API, so this covers the state the API really leaves: the whole
+    subtree archived.
+    """
     other_course_run = make_course_run(organization, "Python200", "Fall2026")
     live_leaf = _create_leaf_group(tag, course_run)
     hidden_leaf = _create_leaf_group(tag, other_course_run)
     hidden_course_level = hidden_leaf.parent
     assert hidden_course_level is not None
-    hidden_course_level.archived = True
-    hidden_course_level.save()
     live_object_tag = ObjectTag.objects.create(object_id=usage_key(course_run, "live"), taxonomy=tag.taxonomy, tag=tag)
     hidden_object_tag = ObjectTag.objects.create(
         object_id=usage_key(other_course_run, "hidden"), taxonomy=tag.taxonomy, tag=tag,
     )
     CompetencyCriterion.objects.create(group=live_leaf, object_tag=live_object_tag, rule_profile=default_rule_profile)
-    CompetencyCriterion.objects.create(
+    hidden_criterion = CompetencyCriterion.objects.create(
         group=hidden_leaf, object_tag=hidden_object_tag, rule_profile=default_rule_profile,
+    )
+    # A learner status makes the delete archive the branch instead of removing it.
+    StudentCompetencyCriterionStatus.objects.create(
+        user=user, criterion=hidden_criterion, status_id=MasteryStatus.DEMONSTRATED, created=now, modified=now,
     )
     assert course_run.course_key is not None
 
+    result = delete_or_archive_competency_criteria_group(hidden_course_level.id, user)
+
+    assert result.archived is True
     scoped = get_competency_criteria_tree(tag, [course_run.course_key])
     empty_scope = get_competency_criteria_tree(tag, [])
-
     assert scoped.total_criteria_count == 1
     assert empty_scope.total_criteria_count == 1
     assert empty_scope.criteria_count == 0
+    assert get_competency_criteria_tree(tag).total_criteria_count == scoped.total_criteria_count
 
 
 def test_get_competency_criteria_tree_zero_criteria_anywhere(tag: Tag) -> None:
@@ -2315,25 +2435,20 @@ def test_archived_course_keys_reports_an_archived_course_level_group_by_its_key(
     assert tree.archived_course_keys == [x.course_key]
 
 
-@pytest.mark.parametrize("leaf_group_carries_course", [False, True])
 def test_archived_course_keys_ignores_archived_leaf_groups_and_criteria_under_an_active_course_level_group(
     tag: Tag, organization: Organization, default_rule_profile: CompetencyRuleProfile,
-    leaf_group_carries_course: bool,
 ) -> None:
     """
     Nothing archived below an active course-level group puts its course run on the list.
 
     The tree is an active course-level group with two leaf groups. One leaf group is archived. The
-    other is active and holds an archived criterion and an active one. The test runs twice
-    because the API never gives a leaf group a course. With ``leaf_group_carries_course`` set, the
-    archived leaf group carries the course, which only a row written outside the API can do, so
-    the test fails if the code reports every archived group that has a course.
+    other is active and holds an archived criterion and an active one.
     """
     y = make_course_run(organization, "CS200", "2026")
     root = CompetencyCriteriaGroup.objects.create(tag=tag, parent=None)
     course_level = create_course_level_group(tag, y, root)
     _archived_leaf_group = CompetencyCriteriaGroup.objects.create(
-        tag=tag, parent=course_level, course=y if leaf_group_carries_course else None, archived=True,
+        tag=tag, parent=course_level, course=None, archived=True,
     )
     active_leaf_group = CompetencyCriteriaGroup.objects.create(tag=tag, parent=course_level, course=None)
     for block_id, archived in (("p1", True), ("p2", False)):

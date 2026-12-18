@@ -19,7 +19,7 @@ from django.utils.translation import gettext_lazy as _
 from opaque_keys import InvalidKeyError
 from opaque_keys.edx.keys import CourseKey, UsageKey
 
-from openedx_catalog.api import get_course_run
+from openedx_catalog.api import get_course_run, get_course_run_ids
 from openedx_catalog.models_api import CourseRun
 from openedx_tagging import api as tagging_api
 from openedx_tagging.api import create_taxonomy, get_ancestor_tags, get_descendant_tags, lock_object_tags_for_deletion
@@ -224,10 +224,11 @@ def _find_archived_course_keys(groups: list[CompetencyCriteriaGroup]) -> set[Cou
 
     A course-level group is a group with a ``course`` whose parent is a root. That is the group
     :func:`_create_leaf_group` checks when it rejects a new criterion because that group is archived.
-    The result does not depend on which course runs the caller asked for.
+    Only course runs whose course-level group is in ``groups`` can be returned.
 
-    ``groups`` must hold every group of one competency, archived ones included, with ``course``
-    loaded.
+    ``groups`` must hold the root of each course-level group passed in, archived ones included, with
+    ``course`` loaded. A list narrowed to the requested course runs can still hold course-level
+    groups of other runs, so a caller that needs only the requested runs must filter the result.
     """
     root_ids = {group.id for group in groups if group.parent_id is None}
     archived_course_keys: set[CourseKey] = set()
@@ -252,8 +253,8 @@ def _find_active_groups(
     and includes every group below it. ``group_id_to_branch_course_key_map`` maps the id of each
     active group to the key of the course run whose branch it is in, or to None for the root.
 
-    ``groups`` must hold every group of one competency, archived ones included, with ``course``
-    loaded; any order works, and ``active_groups`` follows it.
+    ``groups`` must hold every group on the path from the root to each group passed in, archived
+    ones included, with ``course`` loaded; any order works, and ``active_groups`` follows it.
     """
     # Walk down from the roots instead of relying on row order. A group's parent is fixed once
     # saved, but a QuerySet.update() can still give a group a parent with a larger id, and
@@ -400,13 +401,10 @@ def get_competency_criteria_tree(tag: Tag, course_keys: list[CourseKey] | None =
     ``archived_course_keys=[]``. ``course_keys=[Y]`` returns only the root, with
     ``archived_course_keys=[Y]``.
     """
+    scoped_run_ids = None if course_keys is None else set(get_course_run_ids(course_keys).values())
     # Archived rows are fetched too: they are skipped for the tree but still read to find the
     # course runs whose course-level group is archived.
-    groups = list(
-        CompetencyCriteriaGroup.objects.filter(tag=tag)
-        .select_related("course")
-        .order_by(F("parent_id").asc(nulls_first=True), "ordering", "id")
-    )
+    groups = list(_tree_groups_queryset(tag, scoped_run_ids))
     if not groups:
         return CompetencyCriteriaTree(
             groups=[], criteria=[], criteria_count=0, total_criteria_count=0, archived_course_keys=[],
@@ -430,9 +428,19 @@ def get_competency_criteria_tree(tag: Tag, course_keys: list[CourseKey] | None =
     if course_keys is None:
         total_criteria_count = len(criteria)
     else:
-        total_criteria_count = CompetencyCriterion.objects.filter(
-            group_id__in=group_id_to_branch_course_key_map.keys(), archived=False,
-        ).count()
+        # The groups query saw only some branches, so the total needs its own count. The API never leaves a live
+        # group or criterion under an archived group, but rows written outside it can. Checking the group, its
+        # parent and its grandparent covers every level the API creates: leaf, course-level group and root. In a
+        # deeper tree written outside the API, this total can still differ from the unscoped one.
+        total_criteria_count = 0
+        if active_groups:
+            total_criteria_count = (
+                CompetencyCriterion.objects.filter(group__tag=tag, group__archived=False, archived=False)
+                # exclude(), not filter(parent__archived=False), so a group with no parent or grandparent still counts.
+                .exclude(group__parent__archived=True)
+                .exclude(group__parent__parent__archived=True)
+                .count()
+            )
 
     return CompetencyCriteriaTree(
         groups=scoped_groups,
@@ -441,6 +449,19 @@ def get_competency_criteria_tree(tag: Tag, course_keys: list[CourseKey] | None =
         total_criteria_count=total_criteria_count,
         archived_course_keys=sorted(archived_course_keys, key=str),
     )
+
+
+def _tree_groups_queryset(tag: Tag, scoped_run_ids: set[int] | None) -> QuerySet[CompetencyCriteriaGroup]:
+    """
+    Return the groups of ``tag``, archived ones included, with ``course`` loaded, roots first, siblings in ordering.
+
+    ``scoped_run_ids=None`` returns every group. A set returns only the groups whose ``subtree_course`` is null or one
+    of those course runs.
+    """
+    groups = CompetencyCriteriaGroup.objects.filter(tag=tag)
+    if scoped_run_ids is not None:
+        groups = groups.filter(Q(subtree_course__isnull=True) | Q(subtree_course_id__in=scoped_run_ids))
+    return groups.select_related("course").order_by(F("parent_id").asc(nulls_first=True), "ordering", "id")
 
 
 def _create_leaf_group(
