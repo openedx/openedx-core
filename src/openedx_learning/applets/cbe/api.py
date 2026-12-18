@@ -671,11 +671,14 @@ def create_competency_criterion(
     and archive behavior may change this function's shape without a deprecation cycle.
 
     Adds only this competency's ObjectTag to the object through ``tagging_api.add_tag_to_object()``,
-    reusing it if it already exists. Other tags on the object, including other competencies' tags in
-    the same taxonomy, are never changed, so a concurrent create or delete for another competency
-    cannot be undone by this one.
+    reusing it if it already exists; an archived ObjectTag for the same object and tag is revived
+    in place. Other tags on the object, including other competencies' tags in the same taxonomy, are
+    never changed, so a concurrent create or delete for another competency cannot be undone by this one.
+    Once the transaction commits, the object is queued for CONTENT_OBJECT_ASSOCIATIONS_CHANGED, also when the
+    ObjectTag already existed.
     Raises ValidationError (keyed "object_id") when the taxonomy allows one tag per object and the
-    object already has a tag in it, or when the object is at the tag limit.
+    object already has an active ObjectTag in it, or when the object is at the tag limit. Archived
+    ObjectTags do not count.
 
     When no rule fields are supplied, resolves to the live profile scoped to the tag's taxonomy,
     else the live system default, rather than persisting null: ADR-0002 Decision 4 always
@@ -704,6 +707,8 @@ def create_competency_criterion(
     except ValueError as exc:
         # The tagging API reports its tag-count rules as ValueError; this API reports them keyed to the field.
         raise ValidationError({"object_id": str(exc)}) from exc
+    # Queued even when the ObjectTag already existed, because telling the two apart would cost a query.
+    tagging_api.queue_content_object_associations_changed([object_id])
 
     if rule_profile_id is None and rule_type_override is None and rule_payload_override is None:
         profile = _get_applicable_rule_profile(tag.taxonomy_id)
@@ -1364,10 +1369,11 @@ def delete_or_archive_competency_criterion(criterion_id: int, user: UserType) ->
     turn: hard-deleted if it has no children of any kind and no group-level status of its own, archived
     otherwise, including when only archived children remain. See ADR-0002 Decision 2.
 
-    On a hard delete, the criterion's own ObjectTag is deleted too, and only when no other
-    criterion references it. No other ObjectTag on the object is touched.
+    The criterion's own ObjectTag, on a hard delete or an archive alike, is kept while an active
+    criterion uses it, archived when only archived criteria do, and otherwise deleted, or archived if it was
+    already locked. No other ObjectTag on the object is touched.
 
-    A repeat call on an archived criterion is a no-op that returns ``archived=True``, whether or not a
+    A repeat call on an archived criterion leaves it archived and returns ``archived=True``, whether or not a
     learner status row references it. A criterion archived by a group subtree archive may have none.
 
     Raises ``CompetencyCriterion.DoesNotExist`` if no such criterion exists (including one deleted
@@ -1379,9 +1385,9 @@ def delete_or_archive_competency_criterion(criterion_id: int, user: UserType) ->
     first takes a row lock on the competency's Tag row, the lock every CBE authoring writer of its
     criteria takes first, so a concurrent create waits until this call commits. The lock is held until the
     request commits, so other authoring writers for this competency, and inserts that reference its Tag
-    row, wait meanwhile. A hard delete then takes a row lock on the criterion's ObjectTag before it
-    deletes the criterion. A grade write and the tagging app's delete take those two row locks in the
-    same order, which prevents a deadlock with either.
+    row, wait meanwhile. The call then takes a row lock on the criterion's ObjectTag before it
+    deletes or archives the criterion. A grade write and the tagging app's delete take those two row
+    locks in the same order, which prevents a deadlock with either.
 
     The re-read under the lock and the ancestor walk's ``exists()`` checks rely on READ COMMITTED, the
     isolation level this repo always runs (see ``AGENTS.md``): they must see concurrent commits.
@@ -1429,7 +1435,14 @@ def delete_or_archive_competency_criterion(criterion_id: int, user: UserType) ->
         criterion = CompetencyCriterion.objects.select_related("group", "object_tag").get(pk=criterion_id)
         # An archived criterion stays archived: a group subtree archive leaves criteria archived with no status.
         if criterion.archived or _criterion_has_learner_progress(criterion_id):
+            # Lock the ObjectTag before archiving the criterion. The archive writes to the criterion row, and the
+            # cleanup after it may archive the ObjectTag. A grade write locks the ObjectTag first and then inserts a
+            # status row that locks the criterion, so taking them in the other order can deadlock, and the database
+            # then fails one of the two requests. A constraint can't prevent this, because it doesn't control the
+            # order in which transactions take row locks.
+            ObjectTag.objects.select_for_update().filter(pk=criterion.object_tag_id).first()
             _archive_criterion(criterion, user)
+            _archive_or_delete_unused_object_tags({criterion.object_tag_id})
             return CriterionDeletionResult(id=criterion_id, archived=True)
         group = criterion.group
         object_tag = criterion.object_tag
@@ -1438,9 +1451,8 @@ def delete_or_archive_competency_criterion(criterion_id: int, user: UserType) ->
         ObjectTag.objects.select_for_update().filter(pk=object_tag.id).first()
         _set_history_user(criterion, user)
         criterion.delete()
-        # Only this criterion's own ObjectTag is a candidate, and only while no other criterion uses it.
-        if not CompetencyCriterion.objects.filter(object_tag_id=object_tag.id).exists():
-            ObjectTag.objects.filter(pk=object_tag.id).delete()
+        # Only this criterion's own ObjectTag is a candidate.
+        _archive_or_delete_unused_object_tags({object_tag.id})
         _cascade_remove_from_group(group, user)
         return CriterionDeletionResult(id=criterion_id, archived=False)
 
@@ -1492,13 +1504,24 @@ def _archive_competency_criteria_subtree(
     criteria: list[CompetencyCriterion],
     user: UserType,
 ) -> None:
-    """Archive every group and criterion in the subtree, then cascade the archive above the target."""
+    """Archive the subtree's groups and criteria, archive or delete its unused ObjectTags, then cascade above it."""
+    object_tag_ids = {criterion.object_tag_id for criterion in criteria}
+    # Take the row locks of the subtree's ObjectTags, in primary key order, before any criterion is archived. A
+    # grade write and the tagging app's delete both lock an ObjectTag before its criterion, and archiving the
+    # criteria first can deadlock with either of them. A constraint can't prevent this, because it doesn't control
+    # the order in which transactions take row locks.
+    list(
+        ObjectTag.objects.select_for_update().filter(pk__in=object_tag_ids).order_by("pk").values_list("pk", flat=True)
+    )
     # The criteria are written without #674's per-criterion cascade: every group in the subtree is archived
-    # here, and the one upward walk below covers the target's ancestors. Never touches any ObjectTag.
+    # here, and the one upward walk below covers the target's ancestors. The subtree's ObjectTags are
+    # archived or deleted after the archive when no active criterion uses them, so an assignment nothing
+    # measures stops showing the tag.
     for group in CompetencyCriteriaGroup.objects.filter(id__in=all_group_ids, archived=False):
         _archive_group(group, user)
     for criterion in criteria:
         _write_criterion_archived(criterion, user)
+    _archive_or_delete_unused_object_tags(object_tag_ids)
     if target_group.parent is not None:
         _cascade_remove_from_group(target_group.parent, user)
 
@@ -1511,19 +1534,61 @@ def _subtree_has_learner_progress(group_ids: set[int], criterion_ids: list[int])
     )
 
 
-def _delete_orphaned_object_tags(candidate_objecttag_ids: set[int]) -> None:
+def _archive_or_delete_unused_object_tags(object_tag_ids_of_removed_or_archived_criteria: set[int]) -> None:
     """
-    Delete each ObjectTag in ``candidate_objecttag_ids`` that no CompetencyCriterion references, and nothing else.
+    Archive or delete each of the given ObjectTags that no active criterion uses.
 
-    Must run after the criteria that used these ObjectTags are deleted, inside the transaction that
-    holds the competency's Tag lock. No other ObjectTag on the object, in any taxonomy, is read or written.
+    The ids are those of the ObjectTags of criteria that were just removed or archived. Each id ends in one of
+    three states, and no other ObjectTag on the object, in any taxonomy, is read or written:
+
+    - Left alone, if an active criterion still uses it.
+    - Locked with ``lock_object_tags_for_deletion()`` and then deleted, which archives it, if only archived
+      criteria use it. Hard-deleting it would cascade into those criteria through
+      ``CompetencyCriterion.object_tag``, so the ObjectTag is archived and the archived criteria keep it.
+    - Deleted, if no criterion uses it. An ObjectTag that is already locked is archived by the deletion
+      instead.
+
+    An id with no ObjectTag row is skipped, so a repeat call is harmless.
+
+    Once the transaction commits, the objects of the ObjectTags this call archives or deletes are queued for
+    CONTENT_OBJECT_ASSOCIATIONS_CHANGED, once each. ObjectTags that were already archived are not.
+
+    The caller must hold the competency's ``Tag`` row lock, because the reference check is check-then-act.
+    Without that lock, a create that reuses the same ObjectTag and commits between the check and the delete
+    would have its new criterion deleted by the cascade. The caller must also lock the ObjectTag rows before
+    it writes or deletes any criterion. A grade write and a tagging-layer delete, such as a Studio tag removal,
+    lock the ObjectTag before the criterion too, so neither can deadlock with the caller.
     """
-    still_referenced = set(
+    if not object_tag_ids_of_removed_or_archived_criteria:
+        return
+    criterion_states = list(
         CompetencyCriterion.objects.filter(
-            object_tag_id__in=candidate_objecttag_ids,
-        ).values_list("object_tag_id", flat=True)
+            object_tag_id__in=object_tag_ids_of_removed_or_archived_criteria
+        ).values_list("object_tag_id", "archived")
     )
-    ObjectTag.objects.filter(pk__in=candidate_objecttag_ids - still_referenced).delete()
+    # A hard delete calls this after deleting its criterion, so a given ObjectTag may have no criterion left. Those
+    # ObjectTags are not locked here, so the delete below removes them unless they were already locked.
+    object_tag_ids_with_criteria = {object_tag_id for object_tag_id, _archived in criterion_states}
+    object_tag_ids_used_by_active_criteria = {
+        object_tag_id for object_tag_id, archived in criterion_states if not archived
+    }
+    object_tag_ids_to_archive_or_delete = (
+        object_tag_ids_of_removed_or_archived_criteria - object_tag_ids_used_by_active_criteria
+    )
+    object_tag_ids_used_only_by_archived_criteria = (
+        object_tag_ids_with_criteria - object_tag_ids_used_by_active_criteria
+    )
+    # Lock only the ids a criterion references: lock_object_tags_for_deletion() raises on an id with no row.
+    if object_tag_ids_used_only_by_archived_criteria:
+        lock_object_tags_for_deletion(object_tag_ids_used_only_by_archived_criteria)
+    # Read before the delete, which archives or removes the rows. An archived row already hides the tag.
+    removed_object_ids = set(
+        ObjectTag.objects.filter(pk__in=object_tag_ids_to_archive_or_delete, archived=False).values_list(
+            "object_id", flat=True
+        )
+    )
+    ObjectTag.objects.filter(pk__in=object_tag_ids_to_archive_or_delete).delete()
+    tagging_api.queue_content_object_associations_changed(removed_object_ids)
 
 
 def delete_or_archive_competency_criteria_group(group_id: int, user: UserType) -> GroupDeletionResult:
@@ -1541,14 +1606,15 @@ def delete_or_archive_competency_criteria_group(group_id: int, user: UserType) -
     if any does. Either way, each ancestor left with no live children is then hard-deleted or
     archived, as for a criterion delete (ADR-0002 Decision 2).
 
-    On a hard delete, only the ObjectTags of the subtree's criteria that no other criterion
-    references are removed; no other tag on the object is touched.
+    Only the ObjectTags of the subtree's criteria are touched, hard delete or archive alike, and
+    each is kept while an active criterion uses it, archived when only archived criteria do, and otherwise
+    deleted, or archived if it was already locked; no other ObjectTag on the object is changed.
 
     The first read and the permission check run before any lock. The rest runs in one transaction that
     first takes a row lock on the competency's Tag row, the same lock a create or a criterion
-    delete for that competency takes first, so those wait until this call commits. A hard delete then
-    takes row locks on the ObjectTags of the subtree's criteria before it deletes anything, the order a
-    grade write and the tagging app's delete also use, which prevents a deadlock with either.
+    delete for that competency takes first, so those wait until this call commits. The call then
+    takes row locks on the ObjectTags of the subtree's criteria before it deletes or archives anything,
+    the order a grade write and the tagging app's delete also use, which prevents a deadlock with either.
 
     A learner status written concurrently, after this call's progress check, makes the call
     archive the subtree instead of deleting it, provided a second progress check finds a status on
@@ -1564,7 +1630,7 @@ def delete_or_archive_competency_criteria_group(group_id: int, user: UserType) -
     inside the learner's grade transaction, as it does for a single criterion (see
     :func:`delete_or_archive_competency_criterion`).
 
-    A repeat call on an archived group is a no-op that returns ``archived=True``.
+    A repeat call on an archived group leaves it archived and returns ``archived=True``.
 
     The hard delete removes descendants through Django's cascade, which writes their history rows without
     ``history_user``. When the call comes through the REST view, simple_history's ``HistoryRequestMiddleware``
@@ -1618,7 +1684,7 @@ def delete_or_archive_competency_criteria_group(group_id: int, user: UserType) -
                     )
                     _set_history_user(target_group, user)
                     target_group.delete()
-                    _delete_orphaned_object_tags({criterion.object_tag_id for criterion in criteria})
+                    _archive_or_delete_unused_object_tags({criterion.object_tag_id for criterion in criteria})
                     if parent_group is not None:
                         _cascade_remove_from_group(parent_group, user)
             except IntegrityError:

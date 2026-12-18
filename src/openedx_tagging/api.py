@@ -697,13 +697,16 @@ def add_tag_to_object(object_id: str, tag: Tag) -> ObjectTag:
     Unlike :func:`tag_object`, no other ObjectTag of the object is read for replacement or changed,
     so a concurrent write of another tag on the same object, even one in the same taxonomy, is not
     undone by this call. If ``tag`` is already applied to the object, its existing ObjectTag is
-    returned and nothing is written.
+    returned and nothing is written; an archived ObjectTag for the same object and tag is revived in
+    place (``archived=False``, and no longer marked as copied) and returned, keeping its ``deletion_locked``
+    flag, because the unique constraint allows one row per object and tag and a new row would drop that lock.
 
     Raises ValueError if the taxonomy of ``tag`` allows only one tag per object and the object
     already has a different tag in it, or if the object already has the maximum number of tags
-    (``OBJECT_MAX_TAGS``). Both use the same messages as :func:`tag_object`. Raises ValueError if
-    ``tag`` does not belong to a taxonomy. Raises Django's ``ValidationError`` if the new ObjectTag
-    fails ``full_clean()``.
+    (``OBJECT_MAX_TAGS``). Both use the same messages as :func:`tag_object`, and as there, archived
+    ObjectTags do not count toward either limit. A revive meets the same limits as a new tag, since
+    the object may have been tagged since the archive. Raises ValueError if ``tag`` does not belong
+    to a taxonomy. Raises Django's ``ValidationError`` if the new ObjectTag fails ``full_clean()``.
 
     The checks and the insert are not atomic, so a caller that needs them to hold against concurrent
     writers must serialize those writers itself.
@@ -713,15 +716,21 @@ def add_tag_to_object(object_id: str, tag: Tag) -> ObjectTag:
         raise ValueError(_("Tag ({value}) does not belong to a taxonomy.").format(value=tag.value))
 
     object_tag = ObjectTag.objects.filter(object_id=object_id, taxonomy_id=taxonomy.id, tag_id=tag.id).first()
-    if object_tag is not None:
+    if object_tag is not None and not object_tag.archived:
         return object_tag
 
+    # Count only unarchived ObjectTags. The one about to be revived is still archived here, so it is not counted.
+    unarchived_object_tags_on_object = ObjectTag.objects.unarchived().filter(object_id=object_id)
     if not taxonomy.allow_multiple:
-        # The new tag would be the one after the ones the object already has in this taxonomy.
-        existing_count = ObjectTag.objects.filter(object_id=object_id, taxonomy_id=taxonomy.id).count()
-        _check_taxonomy_allows_tag_count(taxonomy, existing_count + 1)
-    _check_object_tag_limit(ObjectTag.objects.filter(object_id=object_id).count(), 1, object_id)
+        _check_taxonomy_allows_tag_count(
+            taxonomy, unarchived_object_tags_on_object.filter(taxonomy_id=taxonomy.id).count() + 1
+        )
+    _check_object_tag_limit(unarchived_object_tags_on_object.count(), 1, object_id)
 
+    if object_tag is not None:
+        changed_fields = _restore_existing_object_tag(object_tag, tag.value)
+        object_tag.save(update_fields=changed_fields)
+        return object_tag
     object_tag = ObjectTag(taxonomy=taxonomy, object_id=object_id, tag=tag)
     object_tag.full_clean()
     object_tag.save()
@@ -946,6 +955,7 @@ def lock_object_tags_for_deletion(object_tag_ids: Iterable[int]) -> None:
 
     UNSTABLE: this function is new, so its shape may change without a deprecation cycle.
 
+    A locked ObjectTag is archived rather than deleted.
     Locks are permanent; there is no unlock.
 
     Call this before writing rows that depend on the object tag existing, in the same transaction. A delete that

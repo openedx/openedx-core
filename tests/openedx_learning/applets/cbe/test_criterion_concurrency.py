@@ -564,6 +564,65 @@ def test_group_delete_waits_for_a_grade_write_that_has_set_the_deletion_lock(
     assert CompetencyCriterion.objects.get(pk=criterion.pk).archived is True
 
 
+def test_group_archive_waits_for_a_grade_write_that_has_set_the_deletion_lock(
+    *,
+    monkeypatch: pytest.MonkeyPatch,
+    start: Callable[..., Worker],
+    tag: Tag,
+    course_run: CourseRun,
+    default_rule_profile: CompetencyRuleProfile,
+    user,
+) -> None:
+    """
+    A group archive that starts between a grade write's deletion lock and its first status row waits for the grade.
+
+    The leaf has two criteria. One already has a status, so deleting the leaf archives it. The other is getting
+    its first grade: the grade holds that criterion's ObjectTag row lock and next needs the criterion's. The archive
+    takes the row locks of its subtree's ObjectTags before it writes any criterion, so it waits for the grade to
+    commit. Writing the criteria first deadlocks here.
+    """
+    leaf = _create_leaf_group(tag, course_run)
+    key = course_run.course_key
+    assert key is not None
+
+    def criterion_on_block(block: str) -> CompetencyCriterion:
+        object_tag = ObjectTag.objects.create(
+            object_id=f"block-v1:{key.org}+{key.course}+{key.run}+type@sequential+block@{block}",
+            taxonomy=tag.taxonomy,
+            tag=tag,
+        )
+        return CompetencyCriterion.objects.create(group=leaf, object_tag=object_tag, rule_profile=default_rule_profile)
+
+    criterion_with_status = criterion_on_block("s1")
+    criterion_being_graded = criterion_on_block("s2")
+    now = datetime.now(timezone.utc)
+    StudentCompetencyCriterionStatus.objects.create(
+        user=user, criterion=criterion_with_status, status_id=MasteryStatus.DEMONSTRATED, created=now, modified=now,
+    )
+    pause = pause_before_the_first_status_write(monkeypatch)
+    grade_reached, grade_release = threading.Event(), threading.Event()
+    grade_release.set()
+    try:
+        grade = start(
+            _grade_then_wait, user.id, criterion_being_graded.object_tag.object_id, grade_reached, grade_release,
+        )
+        pause.wait_until_reached()
+        archive = start(delete_or_archive_competency_criteria_group, leaf.id, user)
+        # As above: the archive is past its status check and waiting on the ObjectTag row locks.
+        wait_until_tag_row_is_locked(tag)
+        assert archive.is_blocked()
+    finally:
+        pause.release.set()
+
+    # An OperationalError (MySQL error 1213, deadlock) raised by either worker is re-raised here.
+    grade.result()
+    assert archive.result().archived is True
+    assert StudentCompetencyCriterionStatus.objects.filter(criterion=criterion_being_graded, user=user).exists()
+    object_tag_after_archive = ObjectTag.objects.get(pk=criterion_being_graded.object_tag_id)
+    assert object_tag_after_archive.archived is True
+    assert object_tag_after_archive.deletion_locked is True
+
+
 def _rerun(
     source_key: CourseKey, destination_key: CourseKey, object_ids: list[str], tag: Tag,
 ) -> None:
