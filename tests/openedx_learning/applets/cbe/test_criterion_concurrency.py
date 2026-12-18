@@ -2,8 +2,8 @@
 Two-connection tests for the row locks that criterion authoring writers take.
 
 Plain SQLite has no row locks, so these run only where ``select_for_update()`` is real (MySQL in CI).
-Each test runs the delete in one thread and pauses it inside its transaction, then lets a second
-connection act while the first still holds its locks.
+Each test runs one operation (a delete or a rerun copy) in one thread and pauses it inside its
+transaction, then lets a second connection act while the first still holds its locks.
 """
 import threading
 import time
@@ -17,8 +17,10 @@ import rules
 from django.apps import apps
 from django.db import DatabaseError, IntegrityError, connection, transaction
 from django.db.models import ProtectedError
+from opaque_keys.edx.keys import CourseKey
 from rules.permissions import permissions as rule_permissions
 
+from openedx_catalog.api import create_course_run_for_modulestore_course_with
 from openedx_catalog.models import CourseRun
 from openedx_learning.api import (
     CompetencyCriteriaGroupArchivedError,
@@ -26,13 +28,18 @@ from openedx_learning.api import (
     GradedObjectScore,
     associate_competency_criterion,
     bulk_update_competency_criteria,
+    copy_competency_criteria_for_course_rerun,
     delete_or_archive_competency_criteria_group,
     delete_or_archive_competency_criterion,
     record_graded_object_statuses,
     update_competency_criteria_group,
 )
 from openedx_learning.applets.cbe import api as cbe_api
-from openedx_learning.applets.cbe.api import _cascade_remove_from_group, _create_leaf_group
+from openedx_learning.applets.cbe.api import (
+    _cascade_remove_from_group,
+    _create_leaf_group,
+    _get_destination_object_tags,
+)
 from openedx_learning.models import (
     CompetencyCriteriaGroup,
     CompetencyCriterion,
@@ -614,3 +621,67 @@ def test_group_archive_waits_for_a_grade_write_that_has_set_the_deletion_lock(
     object_tag_after_archive = ObjectTag.objects.get(pk=criterion_being_graded.object_tag_id)
     assert object_tag_after_archive.archived is True
     assert object_tag_after_archive.deletion_locked is True
+
+
+def _rerun(
+    source_key: CourseKey, destination_key: CourseKey, object_ids: list[str], tag: Tag,
+) -> None:
+    """Create the destination run's ObjectTags and then copy its criteria in one transaction, as the rerun task does."""
+    with transaction.atomic():
+        for object_id in object_ids:
+            ObjectTag.objects.create(object_id=object_id, taxonomy_id=tag.taxonomy_id, tag=tag)
+        copy_competency_criteria_for_course_rerun(source_key, destination_key)
+
+
+def pause_before_the_copy_writes(monkeypatch: pytest.MonkeyPatch) -> PausePoint:
+    """Pause a rerun's copy after it has read the source tree and before it creates its first row."""
+    pause = PausePoint()
+    monkeypatch.setattr(cbe_api, "_get_destination_object_tags", pause.wrap(_get_destination_object_tags))
+    return pause
+
+
+@pytest.mark.parametrize("learner_progress", [False], ids=["hard delete"])
+def test_group_delete_waits_for_a_rerun_copy_and_leaves_the_copied_group(
+    leaf_and_criterion: tuple[CompetencyCriteriaGroup, CompetencyCriterion],
+    course_run: CourseRun,
+    monkeypatch: pytest.MonkeyPatch,
+    start: Callable[..., Worker],
+    user,
+) -> None:
+    """
+    Deleting the source run's last course-level group for a competency waits for a rerun that has not committed.
+
+    The rerun creates the destination ObjectTags in its transaction before the copy. Those inserts hold the
+    competency's Tag row until commit, so the delete, which locks that row, waits even while the copy has read
+    the source tree and not yet written. The delete then finds the destination's course-level group under the
+    root, so the root survives and the copied group keeps its criterion.
+    """
+    leaf, criterion = leaf_and_criterion
+    tag = criterion.object_tag.tag
+    assert tag is not None
+    source_course_level_group_id = leaf.parent_id
+    assert source_course_level_group_id is not None
+    root_id = CompetencyCriteriaGroup.objects.get(pk=source_course_level_group_id).parent_id
+    assert root_id is not None
+    destination_key = CourseKey.from_string("course-v1:Org1+Python100+Spring2027")
+    destination_run = create_course_run_for_modulestore_course_with(destination_key, title="Spring 2027")
+    source_key = course_run.course_key
+    assert source_key is not None
+    destination_object_id = criterion.object_tag.object_id.replace(source_key.run, destination_key.run)
+    pause = pause_before_the_copy_writes(monkeypatch)
+    try:
+        rerun = start(_rerun, source_key, destination_key, [destination_object_id], tag)
+        assert pause.reached.wait(WAIT_SECONDS), "the rerun's copy never reached its pause point"
+        delete = start(delete_or_archive_competency_criteria_group, source_course_level_group_id, user)
+        assert delete.is_blocked()
+    finally:
+        pause.release.set()
+
+    rerun.result()
+    assert delete.result().archived is False
+    assert CompetencyCriteriaGroup.objects.get(pk=root_id).archived is False
+    copied_group = CompetencyCriteriaGroup.objects.get(tag=tag, course=destination_run)
+    assert copied_group.parent_id == root_id
+    copied_criterion = CompetencyCriterion.objects.select_related("object_tag").get(group__parent=copied_group)
+    assert copied_criterion.object_tag.object_id == destination_object_id
+    assert not CompetencyCriteriaGroup.objects.filter(pk=source_course_level_group_id).exists()
