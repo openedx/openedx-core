@@ -28,6 +28,11 @@ def make_leaf_criterion(
     return CompetencyCriterion.objects.create(group=leaf, object_tag=object_tag, rule_profile=default_rule_profile)
 
 
+def make_object_tag(taxonomy: CompetencyTaxonomy, tag: Tag, object_id: str) -> ObjectTag:
+    """Create an ObjectTag for `object_id`, distinct from the conftest `object_tag` fixture's own row."""
+    return ObjectTag.objects.create(object_id=object_id, taxonomy=taxonomy, tag=tag)
+
+
 def create_course_level_group(
     tag: Tag, course_run: CourseRun, root: CompetencyCriteriaGroup, *, archived: bool = False,
 ) -> CompetencyCriteriaGroup:
