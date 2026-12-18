@@ -8,4 +8,5 @@ Django app for what learners are meant to achieve and how they get there: compet
 .. toctree::
    :maxdepth: 1
 
+   competency_criteria_file
    decisions/index
