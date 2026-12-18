@@ -1,0 +1,33 @@
+digraph pathway_certificate_models {
+    rankdir=LR;
+    fontname="Helvetica";
+    nodesep=0.45;
+    ranksep=0.9;
+    node [shape=box, style="rounded,filled", fillcolor=white, fontname="Helvetica", fontsize=11];
+    edge [fontname="Helvetica", fontsize=10];
+
+    // A solid arrow, A -> B, means A holds a reference to B. Every arrow that crosses between the two
+    // regions points from the platform into core, never the other way.
+
+    subgraph cluster_platform {
+        label="openedx-platform"; labeljust=l; fontsize=11; fontcolor="#4d4d4d";
+        style="rounded,filled"; fillcolor="#faf4f2"; color="#d2a99d";
+        config [label=<<B>PathwayCertificateConfig</B><BR/><BR/>is_active<BR/>issuer, signatories>];
+        cert [label=<<B>PathwayCertificate</B><BR/><BR/>awarded or revoked<BR/>snapshot of what it shows>];
+    }
+
+    subgraph cluster_core {
+        label="openedx-core"; labeljust=l; fontsize=11; fontcolor="#4d4d4d";
+        style="rounded,filled"; fillcolor="#f2f6fa"; color="#9db8d2";
+        status [label=<<B>PathwayStatus</B>>];
+        pathway [label=<<B>Pathway</B><BR/>(content)>];
+        catalog [label=<<B>CatalogPathway</B>>];
+    }
+
+    cert -> config [label="issued under"];
+    cert -> catalog [label="what was earned"];
+    cert -> status [label="why it was earned"];
+    config -> catalog [label="configures"];
+    status -> pathway [label="status for"];
+    pathway -> catalog [label="one-to-one"];
+}
