@@ -18,7 +18,7 @@ class IsolatedAppsContract(Contract):
     # List of allowed modules (like ["api", "urls"] to allow "import x.api")
     allowed_modules = fields.ListField(subfield=fields.StringField())
 
-    def check(self, graph, verbose):
+    def check(self, graph, verbose, **kwargs):
         forbidden_imports_found = []
         # pylint can't tell import-linter replaces these Field descriptors with lists.
         isolated_apps = list(self.isolated_apps)
