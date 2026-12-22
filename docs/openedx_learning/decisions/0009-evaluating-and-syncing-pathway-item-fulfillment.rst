@@ -180,10 +180,9 @@ update from among those:
 * An update that **fulfills** the Item wins, whether or not its option is still offered.
 * Otherwise, an update that has **started** wins, but only if the published version still offers its option. So a
   learner partway through a course run that has since been removed is back to not having started.
-* Among started updates, the one with the latest ``fulfillment_deadline`` wins, and no deadline counts as the
-  latest. So a learner who did not pass run A but is working on run B is shown run B, as "In Progress". The roll-up
-  never looks at today's date, so the effective update can't go stale when a deadline passes.
-* Ties go to the option with the higher priority.
+* Among started updates, the one with the furthest-future ``fulfillment_deadline`` wins (no deadline counts as the
+  furthest-future). The reason is explained below.
+* Otherwise, ties go to the option with the higher priority.
 
 If nothing qualifies, the status row is kept, with no effective update and ``is_fulfilled = False``.
 
@@ -213,6 +212,15 @@ We derive "In Progress" vs. "Not Passed" from the dates. If we had stored "In Pr
 directly, then we'd have to do something convoluted to ensure it transitioned into "Not Passed"
 after the fulfillment deadline. The dates are all auxiliary; the only business-critical flag
 on the status is ``is_fulfilled``.
+
+The same problem is why the roll-up picks the furthest-future deadline. When a learner has started several options,
+we want to show one they can still pass over one whose deadline has gone by. For example, a learner who did not
+pass run A but is working on run B should see run B, as "In Progress". The obvious rule would be "prefer an option
+whose deadline has not passed". But the effective update is stored, and nothing happens at the moment a deadline
+passes, so it would keep pointing at run A until something else happened to trigger a roll-up. Picking the
+furthest-future deadline gives the same answer without ever looking at today's date: if that deadline has passed,
+then so has every other one. The cost is that priority only decides between started options when their deadlines
+are the same.
 
 One case is deferred: a learner who did not pass run A and has not started run B. By the rules above, they
 are shown run A as "Not Passed". Whether and how to also show them that run B is available is a product
