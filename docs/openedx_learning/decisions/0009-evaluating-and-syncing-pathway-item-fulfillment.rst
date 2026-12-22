@@ -350,7 +350,8 @@ Two gaps are left for implementers:
 
 * **Concurrency.** Two syncs for the same learner and option can overlap, e.g. a grade event arriving during a
   publish's background sync. Something needs to stop the staler result from landing as the latest update, and to
-  stop two roll-ups from overwriting each other.
+  stop two roll-ups from overwriting each other. Likewise, a publish can land between a learner's Pathway
+  enrollment and their background sync, so that the sync sees different options than the learner enrolled under.
 * **Studio-triggered syncs.** Studio actions can trigger a fulfillment sync, but evaluation will often involve
   looking at tables from learner-facing apps which may not be installed in the CMS. Concretely: Pathway publish is
   handled in the CMS, but the course run fulfillment evaluator needs to look at grades and enrollments.
