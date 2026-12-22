@@ -13,13 +13,14 @@ from django.core.exceptions import PermissionDenied
 from django.db import transaction
 from rules.permissions import permissions as rule_permissions
 
+from openedx_catalog.models import CourseRun
 from openedx_learning.api import (
     GradedObjectScore,
     delete_or_archive_competency_criterion,
     record_graded_object_statuses,
 )
 from openedx_learning.applets.cbe import api as cbe_api
-from openedx_learning.applets.cbe.api import _archive_or_delete_unused_object_tags
+from openedx_learning.applets.cbe.api import _archive_or_delete_unused_object_tags, _cascade_remove_from_group
 from openedx_learning.models import (
     CompetencyCriteriaGroup,
     CompetencyCriterion,
@@ -31,6 +32,8 @@ from openedx_learning.models import (
 )
 from openedx_tagging.api import get_object_tags, lock_object_tags_for_deletion
 from openedx_tagging.models import ObjectTag, Tag
+
+from .utils import make_object_tag
 
 pytestmark = pytest.mark.django_db
 
@@ -49,11 +52,6 @@ def _allow_object_level_tagging() -> Iterator[None]:
     rules.set_perm(CHANGE_OBJECTTAG_OBJECTID, lambda _user, _object_id: True)
     yield
     rules.set_perm(CHANGE_OBJECTTAG_OBJECTID, original)
-
-
-def _make_object_tag(competency_taxonomy: CompetencyTaxonomy, tag: Tag, object_id: str) -> ObjectTag:
-    """Create an ObjectTag for `object_id`, distinct from the conftest `object_tag` fixture's own row."""
-    return ObjectTag.objects.create(object_id=object_id, taxonomy=competency_taxonomy, tag=tag)
 
 
 def _make_criterion(
@@ -285,7 +283,7 @@ def test_hard_delete_removes_only_the_criterions_own_object_tag(
     by its primary key and not by the object it is on.
     """
     other_tag = Tag.objects.create(taxonomy=competency_taxonomy, value="Reading Poetry")
-    other_object_tag = _make_object_tag(competency_taxonomy, other_tag, object_tag.object_id)
+    other_object_tag = make_object_tag(competency_taxonomy, other_tag, object_tag.object_id)
     criterion = _make_criterion(CompetencyCriteriaGroup.objects.create(tag=tag), object_tag, default_rule_profile)
     other_criterion = _make_criterion(
         CompetencyCriteriaGroup.objects.create(tag=other_tag), other_object_tag, default_rule_profile
@@ -313,7 +311,7 @@ def test_archive_leaves_another_competencys_object_tag_on_the_object_untouched(
     object stays active.
     """
     other_tag = Tag.objects.create(taxonomy=competency_taxonomy, value="Reading Poetry")
-    other_object_tag = _make_object_tag(competency_taxonomy, other_tag, object_tag.object_id)
+    other_object_tag = make_object_tag(competency_taxonomy, other_tag, object_tag.object_id)
     _make_criterion(CompetencyCriteriaGroup.objects.create(tag=other_tag), other_object_tag, default_rule_profile)
     criterion = _make_criterion(CompetencyCriteriaGroup.objects.create(tag=tag), object_tag, default_rule_profile)
     record_graded_object_statuses(
@@ -378,7 +376,7 @@ def test_archive_or_delete_unused_object_tags_deletes_an_object_tag_nothing_refe
     competency_taxonomy: CompetencyTaxonomy, tag: Tag,
 ) -> None:
     """An ObjectTag no criterion references is deleted."""
-    orphan = _make_object_tag(competency_taxonomy, tag, "obj-orphan")
+    orphan = make_object_tag(competency_taxonomy, tag, "obj-orphan")
 
     _archive_or_delete_unused_object_tags({orphan.id})
 
@@ -408,7 +406,7 @@ def test_archive_or_delete_unused_object_tags_skips_an_id_that_no_longer_exists(
     competency_taxonomy: CompetencyTaxonomy, tag: Tag,
 ) -> None:
     """An id with no ObjectTag row is skipped without an error."""
-    removed = _make_object_tag(competency_taxonomy, tag, "obj-removed")
+    removed = make_object_tag(competency_taxonomy, tag, "obj-removed")
     removed_id = removed.id
     removed.delete()
 
@@ -458,7 +456,7 @@ def test_single_child_leaf_group_cascade_deletes_while_a_sibling_keeps_the_root_
     leaf = CompetencyCriteriaGroup.objects.create(tag=tag, parent=root)
     sibling = CompetencyCriteriaGroup.objects.create(tag=tag, parent=root)
     criterion = _make_criterion(leaf, object_tag, default_rule_profile)
-    sibling_object_tag = _make_object_tag(competency_taxonomy, tag, "obj-sibling")
+    sibling_object_tag = make_object_tag(competency_taxonomy, tag, "obj-sibling")
     _make_criterion(sibling, sibling_object_tag, default_rule_profile)
 
     delete_or_archive_competency_criterion(criterion.id, user)
@@ -503,7 +501,7 @@ def test_cascade_stops_at_an_ancestor_with_a_surviving_sibling_group(
     leaf = CompetencyCriteriaGroup.objects.create(tag=tag, parent=branch)
     criterion = _make_criterion(leaf, object_tag, default_rule_profile)
     other_branch = CompetencyCriteriaGroup.objects.create(tag=tag, parent=root)
-    other_object_tag = _make_object_tag(competency_taxonomy, tag, "obj-other-branch")
+    other_object_tag = make_object_tag(competency_taxonomy, tag, "obj-other-branch")
     other_criterion = _make_criterion(other_branch, other_object_tag, default_rule_profile)
 
     delete_or_archive_competency_criterion(criterion.id, user)
@@ -563,7 +561,7 @@ def test_hard_delete_beside_an_archived_criterion_archives_the_group_and_its_par
     root = CompetencyCriteriaGroup.objects.create(tag=tag)
     leaf = CompetencyCriteriaGroup.objects.create(tag=tag, parent=root)
     live = _make_criterion(leaf, object_tag, default_rule_profile)
-    archived_object_tag = _make_object_tag(competency_taxonomy, tag, "obj-archived")
+    archived_object_tag = make_object_tag(competency_taxonomy, tag, "obj-archived")
     archived = _make_criterion(leaf, archived_object_tag, default_rule_profile)
     StudentCompetencyCriterionStatus.objects.create(
         user=user, criterion=archived, status_id=MasteryStatus.DEMONSTRATED, created=now, modified=now,
@@ -754,7 +752,7 @@ def test_delete_leaves_an_archived_group_that_still_holds_an_archived_criterion(
     kept = _make_criterion(leaf, object_tag, default_rule_profile)
     kept.archived = True
     kept.save()
-    other_object_tag = _make_object_tag(competency_taxonomy, tag, "block-v1:Org1+Python100+Fall2026+problem+p2")
+    other_object_tag = make_object_tag(competency_taxonomy, tag, "block-v1:Org1+Python100+Fall2026+problem+p2")
     deleted = _make_criterion(leaf, other_object_tag, default_rule_profile)
     counts = (
         _history_count("HistoricalCompetencyCriteriaGroup", leaf.id),
@@ -786,3 +784,23 @@ def test_delete_leaves_an_emptied_archived_group_that_has_its_own_status(
 
     assert result.archived is False
     assert CompetencyCriteriaGroup.objects.filter(pk__in=[leaf.id, root.id], archived=True).count() == 2
+
+
+def test_cascade_with_no_user_records_a_history_row_with_no_author(
+    tag: Tag, course_run: CourseRun, object_tag: ObjectTag, default_rule_profile: CompetencyRuleProfile,
+) -> None:
+    """With no user passed and no request, the cascade writes its archive history rows with a null history_user."""
+    # root > course level > leaf (archived rule)
+    root = CompetencyCriteriaGroup.objects.create(tag=tag)
+    course_level = CompetencyCriteriaGroup.objects.create(tag=tag, parent=root, course=course_run)
+    leaf = CompetencyCriteriaGroup.objects.create(tag=tag, parent=course_level)
+    CompetencyCriterion.objects.create(
+        group=leaf, object_tag=object_tag, rule_profile=default_rule_profile, archived=True,
+    )
+
+    _cascade_remove_from_group(leaf, None)
+
+    for group in (leaf, course_level, root):
+        group.refresh_from_db()
+        assert group.archived is True
+        assert _latest_history_user("HistoricalCompetencyCriteriaGroup", group.id) is None
