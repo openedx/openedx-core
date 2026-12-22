@@ -213,14 +213,12 @@ directly, then we'd have to do something convoluted to ensure it transitioned in
 after the fulfillment deadline. The dates are all auxiliary; the only business-critical flag
 on the status is ``is_fulfilled``.
 
-The same problem is why the roll-up picks the furthest-future deadline. When a learner has started several options,
-we want to show one they can still pass over one whose deadline has gone by. For example, a learner who did not
-pass run A but is working on run B should see run B, as "In Progress". The obvious rule would be "prefer an option
-whose deadline has not passed". But the effective update is stored, and nothing happens at the moment a deadline
-passes, so it would keep pointing at run A until something else happened to trigger a roll-up. Picking the
-furthest-future deadline gives the same answer without ever looking at today's date: if that deadline has passed,
-then so has every other one. The cost is that priority only decides between started options when their deadlines
-are the same.
+The roll-up picks the furthest-future deadline for the same reason. Say a learner has started run A, which ends in
+March, and run B, which ends in June. Until March, either could be shown. After March, we want run B, as
+"In Progress", and not run A, as "Not Passed". But the effective update is stored, and nothing happens in March to
+make the roll-up run again. So the roll-up picks run B from the start. Whenever the furthest-future deadline has
+passed, every other deadline has too, so the label is always right. The cost is that priority only decides between
+started options whose deadlines are the same.
 
 One case is deferred: a learner who did not pass run A and has not started run B. By the rules above, they
 are shown run A as "Not Passed". Whether and how to also show them that run B is available is a product
