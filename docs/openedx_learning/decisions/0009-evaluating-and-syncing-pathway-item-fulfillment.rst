@@ -29,7 +29,7 @@ Pathway version lists Items without pinning their versions, so the requirements 
 listed by the published Pathway version, each as defined by its own published version. An Item version holds zero or
 more fulfillment options. Meeting any one option fulfills the Item. An Item version's options are ordered by priority,
 the order plays no part in fulfillment; it just decides which option a learner starts on when they begin the Item, and
-which to show a learner who is working on several.
+breaks ties over which option to show them afterwards.
 
 **Course runs.** The only ``FulfillmentOption`` sub-type today is passing one specific course run. Authors list the
 runs that count for an Item one by one, and the runs may belong to different catalog courses. The list is explicit,
@@ -180,8 +180,9 @@ update from among those:
 * An update that **fulfills** the Item wins, whether or not its option is still offered.
 * Otherwise, an update that has **started** wins, but only if the published version still offers its option. So a
   learner partway through a course run that has since been removed is back to not having started.
-* Among started updates, one whose ``fulfillment_deadline`` has not passed beats one whose deadline has. So a
-  learner who did not pass run A but is working on run B is shown run B, as "In Progress".
+* Among started updates, the one with the latest ``fulfillment_deadline`` wins, and no deadline counts as the
+  latest. So a learner who did not pass run A but is working on run B is shown run B, as "In Progress". The roll-up
+  never looks at today's date, so the effective update can't go stale when a deadline passes.
 * Ties go to the option with the higher priority.
 
 If nothing qualifies, the status row is kept, with no effective update and ``is_fulfilled = False``.
