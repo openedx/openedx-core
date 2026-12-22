@@ -242,35 +242,37 @@ if the Item's status has changed.
     class FulfillmentOption(models.Model):
         type_code: ClassVar[str]
 
-    def register_fulfillment_option(sub_type: type[FulfillmentOption]) -> type[FulfillmentOption]:
-        """
-        Register a fulfillment option sub-type.
+        @staticmethod
+        def register_subclass(sub_type: type[FulfillmentOption]) -> type[FulfillmentOption]:
+            """
+            Register a fulfillment option sub-type.
 
-        Usage:
+            Usage:
 
-            @register_fulfillment_option
-            class MyFulfillmentOption(FulfillmentOption):
-                type_code = "my_type"
-        """
-        ...
+                @FulfillmentOption.register_subclass
+                class MyFulfillmentOption(FulfillmentOption):
+                    type_code = "my_type"
+            """
+            ...
 
-    def register_fulfillment_evaluator(type_code: str) -> Callable[[Callable], Callable]:
-        """
-        Register an evaluator for a fulfillment option sub-type.
+        @staticmethod
+        def register_evaluator(type_code: str) -> Callable[[Callable], Callable]:
+            """
+            Register an evaluator for a fulfillment option sub-type.
 
-        The evaluator should take fulfillment options of that sub-type, and users.
-        For each (option x user) pairing, it should return a fulfillment result.
+            The evaluator should take fulfillment options of that sub-type, and users.
+            For each (option x user) pairing, it should return a fulfillment result.
 
-        Usage:
+            Usage:
 
-            @register_fulfillment_evaluator("my_type")
-            def _evaluate_my_type_fulfillment(
-                options: QuerySet[MyFulfillmentOption],
-                users: QuerySet[User],
-            ) -> dict[tuple[FulfillmentOption, User], FulfillmentResult]:
-                ...
-        """
-        ...
+                @FulfillmentOption.register_evaluator("my_type")
+                def _evaluate_my_type_fulfillment(
+                    options: QuerySet[MyFulfillmentOption],
+                    users: QuerySet[User],
+                ) -> dict[tuple[FulfillmentOption, User], FulfillmentResult]:
+                    ...
+            """
+            ...
 
     def sync_item_fulfillments(options: QuerySet[FulfillmentOption], users: QuerySet[User]) -> None:
         """
@@ -397,7 +399,7 @@ not a specification.
 
 .. code-block:: python
 
-    @register_fulfillment_option
+    @FulfillmentOption.register_subclass
     class CompetencyFulfillmentOption(FulfillmentOption):
         """Met by demonstrating one competency."""
 
@@ -405,7 +407,7 @@ not a specification.
         competency = models.ForeignKey(Tag, ...)
 
 
-    @register_fulfillment_evaluator("competency")
+    @FulfillmentOption.register_evaluator("competency")
     def evaluate_competency_options(
         options: QuerySet[CompetencyFulfillmentOption], users: QuerySet[User],
     ) -> dict[tuple[FulfillmentOption, User], FulfillmentResult]:
