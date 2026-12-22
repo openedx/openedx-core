@@ -1,0 +1,178 @@
+digraph pathway_fulfillment_example {
+    rankdir=LR;
+    fontname="Helvetica";
+    nodesep=0.25;
+    node [shape=box, style="rounded", fontname="Helvetica", fontsize=11];
+    edge [fontname="Helvetica", fontsize=10];
+
+    // Each panel is one moment in time. Panels are declared last-first so that they render top to bottom.
+    // A green status is fulfilled, a red one is not. Dashed boxes are a superseded Item version, or an option
+    // that the published version no longer offers. There is one option row per course run throughout.
+    // The grade record is green when the learner is passing, red when not, and grey when not enrolled.
+    // Within a panel, nodes and edges are declared last-first (v3 before v1, run B before run A). That is what
+    // makes Graphviz draw v1 at the top and run A above run B.
+
+    subgraph cluster_8 {
+        label=<8. Staff waive the Item for the learner. A waiver update is added, and becomes the effective update.<BR ALIGN="LEFT"/><B>The Item is Passed ✅</B><BR ALIGN="LEFT"/>>;
+        labeljust=l; fontsize=11; style=dashed; color="#b3b3b3";
+        st8 [shape=plain, label=<<TABLE BORDER="1" CELLBORDER="0" CELLSPACING="0" CELLPADDING="4" BGCOLOR="#d9f2d9"><TR><TD><B>PathwayItemStatus</B><BR/>is_fulfilled: True</TD></TR><TR><TD><TABLE BORDER="1" CELLBORDER="0" CELLSPACING="0" CELLPADDING="3" BGCOLOR="white"><TR><TD><B>effective_update</B><BR/>fulfillment_option: none (a waiver)<BR/>is_fulfilled: True<BR/>is_started: False<BR/>reason: &quot;transfer credit&quot;<BR/>created_by: admin0</TD></TR></TABLE></TD></TR></TABLE>>];
+        item8 [label=<<B>PathwayItem</B>>];
+        v3_8 [label=<<B>v3</B>>];
+        v2_8 [label=<<B>v2</B>>, style="rounded,dashed"];
+        v1_8 [label=<<B>v1</B>>, style="rounded,dashed"];
+        optB8 [label=<<B>CourseRunFulfillmentOption</B><BR/>course_run: run B>];
+        gradeB8 [shape=note, style="filled", fillcolor="#f2f2f2", label="(openedx-platform records)\nlearner in run B: not enrolled"];
+        optA8 [label=<<B>CourseRunFulfillmentOption</B><BR/>course_run: run A>, style="rounded,dashed"];
+        gradeA8 [shape=note, style="filled", fillcolor="#d9f2d9", label="(openedx-platform records)\nlearner in run A: 75%, passing"];
+        st8 -> item8 [label="pathway_item"];
+        item8 -> v3_8 [label="published"];
+        item8 -> v2_8 [style=dashed];
+        item8 -> v1_8 [style=dashed];
+        v3_8 -> optB8 [label="offers"];
+        v2_8 -> optB8 [label="offers", style=dashed];
+        v2_8 -> optA8 [label="offers", style=dashed];
+        v1_8 -> optA8 [label="offers", style=dashed];
+        optA8 -> gradeA8 [label="not read: not offered,\nno longer fulfilled", style=dotted, arrowhead=open];
+        optB8 -> gradeB8 [label="not read: no event\nfrom run B", style=dotted, arrowhead=open];
+    }
+
+    subgraph cluster_7 {
+        label=<7. The learner passes run A again. Run A is not offered and the learner no longer fulfills through it, so it is not re-checked.<BR ALIGN="LEFT"/><B>The Item is Not Started 🔴</B><BR ALIGN="LEFT"/>>;
+        labeljust=l; fontsize=11; style=dashed; color="#b3b3b3";
+        st7 [shape=plain, label=<<TABLE BORDER="1" CELLBORDER="0" CELLSPACING="0" CELLPADDING="4" BGCOLOR="#f2d9d9"><TR><TD><B>PathwayItemStatus</B><BR/>is_fulfilled: False</TD></TR><TR><TD><TABLE BORDER="1" CELLBORDER="0" CELLSPACING="0" CELLPADDING="3" BGCOLOR="white"><TR><TD><B>effective_update</B>: none</TD></TR></TABLE></TD></TR></TABLE>>];
+        item7 [label=<<B>PathwayItem</B>>];
+        v3_7 [label=<<B>v3</B>>];
+        v2_7 [label=<<B>v2</B>>, style="rounded,dashed"];
+        v1_7 [label=<<B>v1</B>>, style="rounded,dashed"];
+        optB7 [label=<<B>CourseRunFulfillmentOption</B><BR/>course_run: run B>];
+        gradeB7 [shape=note, style="filled", fillcolor="#f2f2f2", label="(openedx-platform records)\nlearner in run B: not enrolled"];
+        optA7 [label=<<B>CourseRunFulfillmentOption</B><BR/>course_run: run A>, style="rounded,dashed"];
+        gradeA7 [shape=note, style="filled", fillcolor="#d9f2d9", label="(openedx-platform records)\nlearner in run A: 75%, passing"];
+        st7 -> item7 [label="pathway_item"];
+        item7 -> v3_7 [label="published"];
+        item7 -> v2_7 [style=dashed];
+        item7 -> v1_7 [style=dashed];
+        v3_7 -> optB7 [label="offers"];
+        v2_7 -> optB7 [label="offers", style=dashed];
+        v2_7 -> optA7 [label="offers", style=dashed];
+        v1_7 -> optA7 [label="offers", style=dashed];
+        optA7 -> gradeA7 [label="not read: not offered,\nno longer fulfilled", style=dotted, arrowhead=open];
+        optB7 -> gradeB7 [label="not read: no event\nfrom run B", style=dotted, arrowhead=open];
+    }
+
+    subgraph cluster_6 {
+        label=<6. The learner's grade in run A falls below passing. Their run A update no longer fulfills, and run A is not offered, so no update is effective.<BR ALIGN="LEFT"/><B>The Item is Not Started 🔴</B><BR ALIGN="LEFT"/>>;
+        labeljust=l; fontsize=11; style=dashed; color="#b3b3b3";
+        st6 [shape=plain, label=<<TABLE BORDER="1" CELLBORDER="0" CELLSPACING="0" CELLPADDING="4" BGCOLOR="#f2d9d9"><TR><TD><B>PathwayItemStatus</B><BR/>is_fulfilled: False</TD></TR><TR><TD><TABLE BORDER="1" CELLBORDER="0" CELLSPACING="0" CELLPADDING="3" BGCOLOR="white"><TR><TD><B>effective_update</B>: none</TD></TR></TABLE></TD></TR></TABLE>>];
+        item6 [label=<<B>PathwayItem</B>>];
+        v3_6 [label=<<B>v3</B>>];
+        v2_6 [label=<<B>v2</B>>, style="rounded,dashed"];
+        v1_6 [label=<<B>v1</B>>, style="rounded,dashed"];
+        optB6 [label=<<B>CourseRunFulfillmentOption</B><BR/>course_run: run B>];
+        gradeB6 [shape=note, style="filled", fillcolor="#f2f2f2", label="(openedx-platform records)\nlearner in run B: not enrolled"];
+        optA6 [label=<<B>CourseRunFulfillmentOption</B><BR/>course_run: run A>, style="rounded,dashed"];
+        gradeA6 [shape=note, style="filled", fillcolor="#f2d9d9", label="(openedx-platform records)\nlearner in run A: 55%, not passing"];
+        st6 -> item6 [label="pathway_item"];
+        item6 -> v3_6 [label="published"];
+        item6 -> v2_6 [style=dashed];
+        item6 -> v1_6 [style=dashed];
+        v3_6 -> optB6 [label="offers"];
+        v2_6 -> optB6 [label="offers", style=dashed];
+        v2_6 -> optA6 [label="offers", style=dashed];
+        v1_6 -> optA6 [label="offers", style=dashed];
+        optA6 -> gradeA6 [label="evaluator reads", style=dotted, arrowhead=open];
+        optB6 -> gradeB6 [label="not read: no event\nfrom run B", style=dotted, arrowhead=open];
+    }
+
+    subgraph cluster_5 {
+        label=<5. Item version 3 is published, offering only run B. The fulfillment is kept, <I>even though run A is no longer offered</I>.<BR ALIGN="LEFT"/><B>The Item is Passed ✅</B><BR ALIGN="LEFT"/>>;
+        labeljust=l; fontsize=11; style=dashed; color="#b3b3b3";
+        st5 [shape=plain, label=<<TABLE BORDER="1" CELLBORDER="0" CELLSPACING="0" CELLPADDING="4" BGCOLOR="#d9f2d9"><TR><TD><B>PathwayItemStatus</B><BR/>is_fulfilled: True</TD></TR><TR><TD><TABLE BORDER="1" CELLBORDER="0" CELLSPACING="0" CELLPADDING="3" BGCOLOR="white"><TR><TD><B>effective_update</B><BR/>fulfillment_option: run A<BR/>is_fulfilled: True<BR/>is_started: True</TD></TR></TABLE></TD></TR></TABLE>>];
+        item5 [label=<<B>PathwayItem</B>>];
+        v3_5 [label=<<B>v3</B>>];
+        v2_5 [label=<<B>v2</B>>, style="rounded,dashed"];
+        v1_5 [label=<<B>v1</B>>, style="rounded,dashed"];
+        optB5 [label=<<B>CourseRunFulfillmentOption</B><BR/>course_run: run B>];
+        gradeB5 [shape=note, style="filled", fillcolor="#f2f2f2", label="(openedx-platform records)\nlearner in run B: not enrolled"];
+        optA5 [label=<<B>CourseRunFulfillmentOption</B><BR/>course_run: run A>, style="rounded,dashed"];
+        gradeA5 [shape=note, style="filled", fillcolor="#d9f2d9", label="(openedx-platform records)\nlearner in run A: 82%, passing"];
+        st5 -> item5 [label="pathway_item"];
+        item5 -> v3_5 [label="published"];
+        item5 -> v2_5 [style=dashed];
+        item5 -> v1_5 [style=dashed];
+        v3_5 -> optB5 [label="offers"];
+        v2_5 -> optB5 [label="offers", style=dashed];
+        v2_5 -> optA5 [label="offers", style=dashed];
+        v1_5 -> optA5 [label="offers", style=dashed];
+        optA5 -> gradeA5 [label="not read: removing\nan option needs no sync", style=dotted, arrowhead=open];
+        optB5 -> gradeB5 [label="evaluator reads", style=dotted, arrowhead=open];
+        st5 -> optA5 [label="fulfillment_option", constraint=false];
+    }
+
+    subgraph cluster_4 {
+        label=<4. Item version 2 is published, offering run A and run B. It offers the same run A option, so nothing changes for the learner.<BR ALIGN="LEFT"/><B>The Item is Passed ✅</B><BR ALIGN="LEFT"/>>;
+        labeljust=l; fontsize=11; style=dashed; color="#b3b3b3";
+        st4 [shape=plain, label=<<TABLE BORDER="1" CELLBORDER="0" CELLSPACING="0" CELLPADDING="4" BGCOLOR="#d9f2d9"><TR><TD><B>PathwayItemStatus</B><BR/>is_fulfilled: True</TD></TR><TR><TD><TABLE BORDER="1" CELLBORDER="0" CELLSPACING="0" CELLPADDING="3" BGCOLOR="white"><TR><TD><B>effective_update</B><BR/>fulfillment_option: run A<BR/>is_fulfilled: True<BR/>is_started: True</TD></TR></TABLE></TD></TR></TABLE>>];
+        item4 [label=<<B>PathwayItem</B>>];
+        v2_4 [label=<<B>v2</B>>];
+        v1_4 [label=<<B>v1</B>>, style="rounded,dashed"];
+        optB4 [label=<<B>CourseRunFulfillmentOption</B><BR/>course_run: run B>];
+        gradeB4 [shape=note, style="filled", fillcolor="#f2f2f2", label="(openedx-platform records)\nlearner in run B: not enrolled"];
+        optA4 [label=<<B>CourseRunFulfillmentOption</B><BR/>course_run: run A>];
+        gradeA4 [shape=note, style="filled", fillcolor="#d9f2d9", label="(openedx-platform records)\nlearner in run A: 82%, passing"];
+        st4 -> item4 [label="pathway_item"];
+        item4 -> v2_4 [label="published"];
+        item4 -> v1_4 [style=dashed];
+        v2_4 -> optB4 [label="offers"];
+        v2_4 -> optA4 [label="offers"];
+        v1_4 -> optA4 [label="offers", style=dashed];
+        optA4 -> gradeA4 [label="evaluator reads", style=dotted, arrowhead=open];
+        optB4 -> gradeB4 [label="evaluator reads", style=dotted, arrowhead=open];
+        st4 -> optA4 [label="fulfillment_option", constraint=false];
+    }
+
+    subgraph cluster_3 {
+        label=<3. The learner passes run A, which the published Item version offers.<BR ALIGN="LEFT"/><B>The Item is Passed ✅</B><BR ALIGN="LEFT"/>>;
+        labeljust=l; fontsize=11; style=dashed; color="#b3b3b3";
+        st3 [shape=plain, label=<<TABLE BORDER="1" CELLBORDER="0" CELLSPACING="0" CELLPADDING="4" BGCOLOR="#d9f2d9"><TR><TD><B>PathwayItemStatus</B><BR/>is_fulfilled: True</TD></TR><TR><TD><TABLE BORDER="1" CELLBORDER="0" CELLSPACING="0" CELLPADDING="3" BGCOLOR="white"><TR><TD><B>effective_update</B><BR/>fulfillment_option: run A<BR/>is_fulfilled: True<BR/>is_started: True</TD></TR></TABLE></TD></TR></TABLE>>];
+        item3 [label=<<B>PathwayItem</B>>];
+        v1_3 [label=<<B>v1</B>>];
+        optA3 [label=<<B>CourseRunFulfillmentOption</B><BR/>course_run: run A>];
+        gradeA3 [shape=note, style="filled", fillcolor="#d9f2d9", label="(openedx-platform records)\nlearner in run A: 82%, passing"];
+        st3 -> item3 [label="pathway_item"];
+        item3 -> v1_3 [label="published"];
+        v1_3 -> optA3 [label="offers"];
+        optA3 -> gradeA3 [label="evaluator reads", style=dotted, arrowhead=open];
+        st3 -> optA3 [label="fulfillment_option", constraint=false];
+    }
+
+    subgraph cluster_2 {
+        label=<2. The learner enrolls in run A, which the published Item version offers. A status is recorded.<BR ALIGN="LEFT"/><B>The Item is In Progress ⏳</B><BR ALIGN="LEFT"/>>;
+        labeljust=l; fontsize=11; style=dashed; color="#b3b3b3";
+        st2 [shape=plain, label=<<TABLE BORDER="1" CELLBORDER="0" CELLSPACING="0" CELLPADDING="4" BGCOLOR="#f2d9d9"><TR><TD><B>PathwayItemStatus</B><BR/>is_fulfilled: False</TD></TR><TR><TD><TABLE BORDER="1" CELLBORDER="0" CELLSPACING="0" CELLPADDING="3" BGCOLOR="white"><TR><TD><B>effective_update</B><BR/>fulfillment_option: run A<BR/>is_fulfilled: False<BR/>is_started: True</TD></TR></TABLE></TD></TR></TABLE>>];
+        item2 [label=<<B>PathwayItem</B>>];
+        v1_2 [label=<<B>v1</B>>];
+        optA2 [label=<<B>CourseRunFulfillmentOption</B><BR/>course_run: run A>];
+        gradeA2 [shape=note, style="filled", fillcolor="#f2d9d9", label="(openedx-platform records)\nlearner in run A: 0%, not passing"];
+        st2 -> item2 [label="pathway_item"];
+        item2 -> v1_2 [label="published"];
+        v1_2 -> optA2 [label="offers"];
+        optA2 -> gradeA2 [label="evaluator reads", style=dotted, arrowhead=open];
+        st2 -> optA2 [label="fulfillment_option", constraint=false];
+    }
+
+    subgraph cluster_1 {
+        label=<1. The learner enrolls in the Pathway. They are not enrolled in run A, so nothing is recorded.<BR ALIGN="LEFT"/><B>The Item is Not Started 🔴</B><BR ALIGN="LEFT"/>>;
+        labeljust=l; fontsize=11; style=dashed; color="#b3b3b3";
+        st1 [shape=box, style="dashed", color="#b3b3b3", fontcolor="#4d4d4d", label="no PathwayItemStatus"];
+        item1 [label=<<B>PathwayItem</B>>];
+        v1_1 [label=<<B>v1</B>>];
+        optA1 [label=<<B>CourseRunFulfillmentOption</B><BR/>course_run: run A>];
+        gradeA1 [shape=note, style="filled", fillcolor="#f2f2f2", label="(openedx-platform records)\nlearner in run A: not enrolled"];
+        st1 -> item1 [style=invis];
+        item1 -> v1_1 [label="published"];
+        v1_1 -> optA1 [label="offers"];
+        optA1 -> gradeA1 [label="evaluator reads", style=dotted, arrowhead=open];
+    }
+
+}
