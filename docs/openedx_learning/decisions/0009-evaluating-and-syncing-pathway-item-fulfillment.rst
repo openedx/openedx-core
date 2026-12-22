@@ -347,22 +347,24 @@ handle the opposite case (fulfillment needs to be **granted by hand**), a
 *Waiver* can be used, described below.
 
 Two gaps are left for implementers:
-* **Concurrency.** Two syncs for the same learner and option can overlap, e.g. a
-  grade event arriving during a publish's background sync. Something needs to stop the staler result from landing
-  as the latest update, and to stop two roll-ups from overwriting each other.
-* **Studio-triggered syncs.** Studio actions can trigger a fulfillment sync,
-  but evaluation often will involve looking at tables from learner-facing apps
-  which may not be installed in CMS. Concretely: Pathway publish is handled in CMS,
-  but the course run fulfillment evaluator needs to look at grades. Three approaches
-  were discussed:
 
-  1. Mirror course run grades in the openedx_learning app--this aligns with our long-term direction
-     of moving essential, stable learner state models into openedx-core, but it may be the most work.
-  2. Trigger the sync from CMS but handle it in the LMS workers using ``ALTERNATE_ENV_TASKS``--this is the easiest
-     up-front but creates a situation where any environment which runs Celery in-process (notably, dev envs)
-     would still handle the task on the CMS process, thus creating insidiuos subtle drift between prod and dev.
-  3. Install the necessary LMS apps (possibly just ``grades``) into the CMS--this erodes the "Studio cannot
-     see learner state" boundary. We plan to knock that hard boundry down anyway by unifying LMS and CMS, but we'd want to replace it with more additional importlinting and developer docs in order to preserve the core layering architecture.
+* **Concurrency.** Two syncs for the same learner and option can overlap, e.g. a grade event arriving during a
+  publish's background sync. Something needs to stop the staler result from landing as the latest update, and to
+  stop two roll-ups from overwriting each other.
+* **Studio-triggered syncs.** Studio actions can trigger a fulfillment sync, but evaluation will often involve
+  looking at tables from learner-facing apps which may not be installed in the CMS. Concretely: Pathway publish is
+  handled in the CMS, but the course run fulfillment evaluator needs to look at grades. Three approaches were
+  discussed:
+
+  #. Mirror course run grades in ``openedx_learning``. This aligns with our long-term direction of moving
+     essential, stable learner state models into openedx-core, but it may be the most work.
+  #. Trigger the sync from the CMS but handle it on LMS workers using ``ALTERNATE_ENV_TASKS``. This is the easiest
+     up front, but any environment which runs Celery in-process (notably, dev envs) would still handle the task in
+     the CMS process, creating insidious, subtle drift between prod and dev.
+  #. Install the necessary LMS apps (possibly just ``grades``) into the CMS. This erodes the "Studio cannot see
+     learner state" boundary. We plan to knock that hard boundary down anyway by unifying LMS and CMS, but we'd
+     want to replace it with additional importlinting and developer docs in order to preserve the core layering
+     architecture.
 
 Waivers
 =======
