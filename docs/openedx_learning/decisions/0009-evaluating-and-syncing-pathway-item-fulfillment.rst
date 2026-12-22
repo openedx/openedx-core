@@ -311,7 +311,7 @@ Certain core actions can leave learners' Item statuses out of date. The core wil
   rolls up every enrolled learner's status again. Removing an option or changing
   priorities needs no sync, but can change which update is effective, e.g. sending
   anyone partway through a removed option back to "Not Started".
-* **A staff "sync" action** in the Django admin, on statuses or on enrollments.
+* **A staff "sync" action** in the Django admin, on statuses.
   This is the tool for the rare case where a status no longer matches its
   source, such as after an operation that changes grades without emitting an
   event.
