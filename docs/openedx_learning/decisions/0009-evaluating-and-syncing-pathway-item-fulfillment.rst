@@ -185,10 +185,15 @@ update from among those:
 
 If nothing qualifies, there is no effective update.
 
-Updates also carry optional dates, kept for display: ``started_on``, ``fulfilled_on``, and
+Updates also carry optional dates, kept for display and reporting: ``started_on``, ``fulfilled_on``, and
 ``fulfillment_deadline``, which is when this way of fulfilling the Item closes for the learner, such as a course's
-end date. The labels a learner sees are not stored. Pages derive them from the effective update, taking the
-first row that matches:
+end date. Evaluators set these dates from the source data when the source knows them, never from the time of the
+sync. For course runs, that means the course enrollment, the time the grade became passing, and the run's end
+date. Syncs often run long after the fact, e.g. on Pathway enrollment or on publish. If a learner fulfills an
+option, lapses, and fulfills it again, ``fulfilled_on`` is the latest time.
+
+The labels a learner sees are not stored. Pages derive them from the effective update, taking the first row that
+matches:
 
 +----------------------------------------------------------------------+-------------+
 | The learner's effective update for the Item...                       | Label       |
