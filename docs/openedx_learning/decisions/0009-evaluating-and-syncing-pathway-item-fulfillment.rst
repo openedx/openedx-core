@@ -157,11 +157,12 @@ and their reason. Rows are never changed or deleted. This history is the record 
 "why does this learner have credit for this Item?" or "when did they lose it?"
 
 ``PathwayItemStatus`` is the current answer, with one row per learner and Item. It is rolled up again from the
-history each time an update is added, and each time an Item version is published. It holds two things:
+history each time an update is added, and each time an Item version is published. It holds:
 
 * ``effective_update``, a pointer to the one update that currently speaks for the Item.
-* ``is_fulfilled``, copied from that update, so that checking whether a Pathway is fulfilled is cheap. Nothing
-  else about the status matters for that check.
+* ``is_fulfilled``, copied from that update, so that checking whether a Pathway is fulfilled is cheap.
+* (possibly) ``first_fulfilled_on``, the datetime of the *first* ever instance of the learner fulfilling
+  the Item, which can be useful for reporting in case the learner ever un-fulfills (and re-fulfills) the it.
 
 Once a status row is created, it is never deleted. A learner with no status row for an Item has not started it.
 
@@ -289,9 +290,10 @@ if the Item's status has changed.
           that the learner still fulfills.
         """
 
-Updates and statuses are written one row at a time with ``save()``, so that ``post_save`` listeners such as the
-Aspects sinks see every write. If a fan-out ever needs to write in bulk, it will need to send its own signal with
-the IDs it wrote.
+Updates and statuses generally should be written one row at a time with ``save()``,
+so that ``post_save`` listeners such as the Aspects sinks see every write. If
+we ever need to write in bulk using ``bulk_update``, we will need to explicitly
+emit the signal.
 
 One gap is left to implementers: concurrency. Two syncs for the same learner and option can overlap, e.g. a
 grade event arriving during a publish's background sync. Something needs to stop the staler result from landing
