@@ -272,7 +272,7 @@ if the Item's status has changed.
         """
         ...
 
-    def sync_item_fulfillments(options: Iterable[FulfillmentOption], users: Iterable[User]) -> None:
+    def sync_item_fulfillments(options: QuerySet[FulfillmentOption], users: QuerySet[User]) -> None:
         """
         Call the evaluator for the given options and users, and compare the result for
         each (option x user) with that pairing's latest PathwayItemStatusUpdate.
@@ -429,7 +429,7 @@ not a specification.
         learns of a change, in either direction, when this runs.
         """
         options = ...  # the CompetencyFulfillmentOptions for this tag
-        sync_item_fulfillments(options, [user])
+        sync_item_fulfillments(options, User.objects.filter(pk=user.pk))
 
 Fulfilling the Pathway as a whole
 =================================
