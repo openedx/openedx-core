@@ -287,6 +287,10 @@ if the Item's status has changed.
           that the learner still fulfills.
         """
 
+Updates and statuses are written one row at a time with ``save()``, so that ``post_save`` listeners such as the
+Aspects sinks see every write. If a fan-out ever needs to write in bulk, it will need to send its own signal with
+the IDs it wrote.
+
 One gap is left to implementers: concurrency. Two syncs for the same learner and option can overlap, e.g. a
 grade event arriving during a publish's background sync. Something needs to stop the staler result from landing
 as the latest update, and to stop two roll-ups from overwriting each other.
