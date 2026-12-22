@@ -163,7 +163,7 @@ history each time an update is added, and each time an Item version is published
 * ``is_fulfilled``, copied from that update, so that checking whether a Pathway is fulfilled is cheap. Nothing
   else about the status matters for that check.
 
-A learner with no status for an Item has not started it.
+Once a status row is created, it is never deleted. A learner with no status row for an Item has not started it.
 
 Both belong to the Item, not to a version of the Item or of the Pathway. Authors can publish new versions of
 either and a learner's status carries across.
@@ -183,7 +183,7 @@ update from among those:
   learner who did not pass run A but is working on run B is shown run B, as "In Progress".
 * Ties go to the option with the higher priority.
 
-If nothing qualifies, there is no effective update.
+If nothing qualifies, the status row is kept, with no effective update and ``is_fulfilled = False``.
 
 Updates also carry optional dates, kept for display and reporting: ``started_on``, ``fulfilled_on``, and
 ``fulfillment_deadline``, which is when this way of fulfilling the Item closes for the learner, such as a course's
