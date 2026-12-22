@@ -353,11 +353,12 @@ Two gaps are left for implementers:
   stop two roll-ups from overwriting each other.
 * **Studio-triggered syncs.** Studio actions can trigger a fulfillment sync, but evaluation will often involve
   looking at tables from learner-facing apps which may not be installed in the CMS. Concretely: Pathway publish is
-  handled in the CMS, but the course run fulfillment evaluator needs to look at grades. Three approaches were
-  discussed:
+  handled in the CMS, but the course run fulfillment evaluator needs to look at grades and enrollments.
+  Three approaches were discussed:
 
-  #. Mirror course run grades in ``openedx_learning``. This aligns with our long-term direction of moving
-     essential, stable learner state models into openedx-core, but it may be the most work.
+  #. Mirror course run grades and enrollments in an openedx-core app which CMS can see.
+     This aligns with our long-term direction of moving essential, stable learner state models into Core,
+     but it may be the most work.
   #. Trigger the sync from the CMS but handle it on LMS workers using ``ALTERNATE_ENV_TASKS``. This is the easiest
      up front, but any environment which runs Celery in-process (notably, dev envs) would still handle the task in
      the CMS process, creating insidious, subtle drift between prod and dev.
