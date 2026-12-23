@@ -16,5 +16,6 @@ These signals may be moved into openedx_events at some point.
 # These wildcard imports are okay because these api modules declare __all__
 # to define which symbols are public.
 # pylint: disable=wildcard-import
+from .applets.assets.signals import *
 from .applets.collections.signals import *
 from .applets.publishing.signals import *
