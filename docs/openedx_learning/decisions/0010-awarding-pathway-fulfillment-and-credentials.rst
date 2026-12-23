@@ -103,7 +103,11 @@ who made it and their reason.
 
 ``PathwayStatus`` is the current answer, with one row per learner and Pathway. It is rolled up from the history each
 time an update is added. It holds ``effective_update``, which is simply the newest update, and a copy of that
-update's ``is_fulfilled``. A learner with no status for a Pathway has not fulfilled it.
+update's ``is_fulfilled``. Once a status row is created, it is never deleted. A learner with no status row for a
+Pathway has not fulfilled it.
+
+As with Items, updates and statuses are written one row at a time with ``save()``, so that ``post_save`` listeners
+such as the Aspects sinks see every write.
 
 The two pairs are alike in shape and not in behaviour. An Item's status follows its sources and can lapse. A
 Pathway's status is set once, and after that changes only when staff change it.
@@ -152,8 +156,14 @@ Core calls ``sync_pathway_fulfillment`` whenever a learner may have newly qualif
 
 No plugin is involved in either. Unlike Items, there is nothing for a plugin to supply at this level.
 
-One gap is left to implementers, as it is for Items: concurrency. Two syncs for the same learner and Pathway can
-overlap, and only one of them should record the fulfillment.
+Two gaps are left for implementers, both of which :ref:`openedx-learning-adr-0009` also has for Items:
+
+* **Concurrency.** Two syncs for the same learner and Pathway can overlap, and only one of them should record the
+  fulfillment.
+* **Studio-triggered syncs.** A Pathway publish is handled in the CMS. The Pathway-level check reads only core
+  tables, so it can run there. But when the new version adds an Item, the Item sync has to run first, and that one
+  needs learner data which the CMS may not be able to see. Whichever approach is chosen for Items decides where
+  this sync runs too.
 
 After a learner has fulfilled a Pathway
 =======================================
