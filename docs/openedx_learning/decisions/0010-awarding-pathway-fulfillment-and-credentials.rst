@@ -117,6 +117,16 @@ version in force, and the effective update of each Item that it listed. This is 
 Those Item updates point at long-lived fulfillment options, so the evidence stays readable however the Pathway and
 its Items change later. It is also what a certificate would draw on to say what the learner did.
 
+That update also carries ``fulfilled_on``, the date the learner fulfilled the Pathway. Following the rule in
+:ref:`openedx-learning-adr-0009` that dates come from the source and never from the time of the sync, it is the
+latest ``fulfilled_on`` among those Item updates. So a learner who passed every course last spring and enrolls in
+the Pathway today fulfilled it last spring. This is the date a certificate shows as the date earned.
+
+.. warning::
+
+   **TODO (Kyle): follow up on this date.** It is a visible product choice. The alternative is the date the
+   fulfillment was recorded, which for the learner above would be today.
+
 A Pathway status is not a label shown to learners. The Pathway outline shows a label for each Item, and none for
 the Pathway as a whole.
 
@@ -130,20 +140,20 @@ The two terms carry over from :ref:`openedx-learning-adr-0009`, one level up:
 
 .. code-block:: python
 
-    def evaluate_pathway_fulfillment(pathway: Pathway, user: User) -> bool:
+    def evaluate_pathway_fulfillment(pathway: Pathway, users: QuerySet[User]) -> QuerySet[User]:
         """
-        Return whether the learner fulfills every Item that the published Pathway version lists.
+        Return those of the given learners who fulfill every Item that the published Pathway version lists.
 
-        False if nothing is published, or if the published version lists no Items.
+        Nobody, if nothing is published, or if the published version lists no Items.
         Reads PathwayItemStatus rows and nothing else. Runs no plugin code.
         """
 
-    def sync_pathway_fulfillment(pathway: Pathway, user: User) -> None:
+    def sync_pathway_fulfillment(pathway: Pathway, users: QuerySet[User]) -> None:
         """
-        If the learner is enrolled, has no PathwayStatus for the Pathway, and
-        evaluate_pathway_fulfillment is true, append a fulfilling PathwayStatusUpdate.
+        For each of the given learners who is enrolled, has no PathwayStatus for the Pathway, and is
+        returned by evaluate_pathway_fulfillment, append a fulfilling PathwayStatusUpdate.
 
-        Otherwise, do nothing. Sync only ever records a yes, and only once.
+        Do nothing for the rest. Sync only ever records a yes, and only once per learner.
         """
 
 Core calls ``sync_pathway_fulfillment`` whenever a learner may have newly qualified:
@@ -156,7 +166,7 @@ Core calls ``sync_pathway_fulfillment`` whenever a learner may have newly qualif
 
 No plugin is involved in either. Unlike Items, there is nothing for a plugin to supply at this level.
 
-Two gaps are left for implementers, both of which :ref:`openedx-learning-adr-0009` also has for Items:
+Three gaps are left for implementers. :ref:`openedx-learning-adr-0009` has the first two for Items as well:
 
 * **Concurrency.** Two syncs for the same learner and Pathway can overlap, and only one of them should record the
   fulfillment.
@@ -164,6 +174,9 @@ Two gaps are left for implementers, both of which :ref:`openedx-learning-adr-000
   tables, so it can run there. But when the new version adds an Item, the Item sync has to run first, and that one
   needs learner data which the CMS may not be able to see. Whichever approach is chosen for Items decides where
   this sync runs too.
+* **Certificates triggered from Studio.** Because a publish can fulfill learners, the event that announces it can
+  be emitted in the CMS. Certificates live in the LMS. Something has to carry that event across, or the
+  certificate is not issued until the platform next asks core who has fulfilled the Pathway.
 
 After a learner has fulfilled a Pathway
 =======================================
