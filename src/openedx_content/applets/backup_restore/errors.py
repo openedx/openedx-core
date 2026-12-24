@@ -13,6 +13,10 @@ The hierarchy is grouped by the pipeline stage that detects the problem:
 * :class:`ExtractionError` -- ``payload.py``, the archive's files are malformed
   in a way that stops us assembling the input document (unparseable TOML,
   missing mandatory files or tables, an entity we can't tell the type of).
+* :class:`SchemaError` -- ``validation.py``, a field failed pydantic validation.
+* :class:`ConsistencyError` -- ``validation.py``, a cross-reference check that
+  pydantic can't express (e.g. a container pointing at a child that isn't in the
+  archive).
 """
 from __future__ import annotations
 
@@ -106,3 +110,70 @@ class MalformedEntityRefError(ExtractionError):
 
 class TooManyEntitiesError(ExtractionError):
     """The archive holds more entities than we are willing to restore."""
+
+
+# --- Validation Errors (validation.py) ---
+
+
+class SchemaError(BackupRestoreError):
+    """
+    A field failed pydantic validation.
+
+    One of these is created for each entry in a ``pydantic.ValidationError``.
+
+    Args:
+        message: pydantic's error message for this entry.
+        path: Archive-relative path of the source file, if we know it.
+        location: Where the problem is *within* that file, e.g.
+            ``("versions", 0, "title")``.
+    """
+
+    def __init__(self, message: str, path: str | None = None, location: tuple = ()):
+        self.location = tuple(location)
+        super().__init__(message, path=path)
+
+    def __str__(self) -> str:
+        parts = []
+        if self.path:
+            parts.append(str(self.path))
+        if self.location:
+            parts.append(".".join(str(part) for part in self.location))
+        parts.append(self.message)
+        return ": ".join(parts)
+
+
+class ConsistencyError(BackupRestoreError):
+    """
+    A cross-reference in the archive doesn't hold up.
+
+    These are the checks that pydantic can't express, because they involve more
+    than one part of the document at once.
+    """
+
+
+class DuplicateKeyError(ConsistencyError):
+    """Two entities, or two collections, have the same key."""
+
+
+class UnknownContainerTypeError(ConsistencyError):
+    """The archive declares a container type this version of the code can't load."""
+
+
+class DuplicateEntityVersionError(ConsistencyError):
+    """An entity declares the same ``version_num`` more than once."""
+
+
+class MissingEntityVersionError(ConsistencyError):
+    """An entity's draft or published pointer names a version that isn't in the archive."""
+
+
+class UnresolvedChildError(ConsistencyError):
+    """A container version lists a child that isn't defined in the archive."""
+
+
+class ContainerCycleError(ConsistencyError):
+    """A container contains itself, either directly or through its children."""
+
+
+class UnresolvedCollectionMemberError(ConsistencyError):
+    """A collection lists an entity that isn't defined in the archive."""
