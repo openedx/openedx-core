@@ -19,6 +19,10 @@ The hierarchy is grouped by the pipeline stage that detects the problem:
   archive).
 * :class:`LoadError` -- ``loading.py``, the archive passed validation, but
   something in it was refused when we tried to save it.
+
+:class:`RestoreFailedError` is the aggregate that the public API raises when an
+archive doesn't validate. It holds all of the individual errors found during a
+single restore attempt.
 """
 from __future__ import annotations
 
@@ -194,3 +198,44 @@ class LoadError(BackupRestoreError):
     that decision by looking at the child's model. When a rule like that turns
     something away, the whole load is rolled back, and this is what's raised.
     """
+
+
+# --- Aggregate ---
+
+
+class RestoreFailedError(BackupRestoreError):
+    """
+    The archive didn't validate, so nothing was restored. Holds every error.
+
+    We deliberately gather as many problems as we can before raising, so that
+    someone fixing up an archive by hand doesn't have to discover their mistakes
+    one run at a time.
+    """
+
+    def __init__(
+        self,
+        errors: list[BackupRestoreError],
+        archive_root: str | None = None,
+    ):
+        self.errors = list(errors)
+        # The folder inside the archive we treated as the root, when the archive
+        # wrapped its contents in one. Every path below is relative to it, so
+        # saying so once up front saves a lot of confusion.
+        self.archive_root = archive_root
+        super().__init__(f"Restore failed with {len(self.errors)} error(s).")
+
+    def __str__(self) -> str:
+        return self.as_text()
+
+    def as_text(self) -> str:
+        """
+        Render every error as a block of text suitable for a log file.
+
+        The format matches what the pre-pydantic implementation wrote out, so
+        that existing consumers of the restore log keep working.
+        """
+        lines = ["Errors encountered during restore:"]
+        if self.archive_root:
+            lines.append(f"Archive root: {self.archive_root}/")
+        lines.extend(str(err) for err in self.errors)
+        return "\n".join(lines) + "\n"
