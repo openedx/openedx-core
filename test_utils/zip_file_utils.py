@@ -1,29 +1,7 @@
-"""Utility functions for working with in-memory zip files from folders."""
+"""Utility functions for making zip files from folders."""
 
-import io
 import zipfile
 from pathlib import Path
-
-
-def folder_to_inmemory_zip(folder_path: str) -> zipfile.ZipFile:
-    """
-    Read the contents of a folder and returns an in-memory ZipFile object.
-
-    Args:
-        folder_path (str): Path to the folder to zip.
-
-    Returns:
-        zipfile.ZipFile: An in-memory ZipFile containing the folder's contents.
-    """
-    buffer = io.BytesIO()
-    folder = Path(folder_path)
-    with zipfile.ZipFile(buffer, "w", compression=zipfile.ZIP_DEFLATED) as zipf:
-        for file_path in folder.rglob("*"):
-            if file_path.is_file():
-                arcname = file_path.relative_to(folder)
-                zipf.write(file_path, arcname=str(arcname))
-    buffer.seek(0)
-    return zipfile.ZipFile(buffer, "r")
 
 
 def folder_to_zip_path(
@@ -36,9 +14,9 @@ def folder_to_zip_path(
     """
     Write the contents of a folder out as a real zip file on disk.
 
-    Unlike ``folder_to_inmemory_zip``, this returns a *path*, which is what the
-    restore pipeline takes (it opens the archive itself, so that it can support
-    both zip files and plain directories).
+    This returns a *path*, which is what the restore pipeline takes (it opens
+    the archive itself, so that it can support both zip files and plain
+    directories).
 
     Args:
         folder_path (str): Path to the folder to zip.
