@@ -567,6 +567,27 @@ class TestApiTagging(TestTagTaxonomyMixin, TestCase):
         stored_export_ids = ObjectTag.objects.filter(object_id="obj1").values_list("_export_id", flat=True)
         assert list(stored_export_ids) == ["renamed_export_id"]
 
+    def test_changing_a_tag_in_an_unused_taxonomy_resyncs_nothing(self) -> None:
+        """
+        Adding or renaming a tag in a taxonomy without associations leaves other taxonomies' associations alone.
+        """
+        tagging_api.tag_object("obj1", self.taxonomy, [self.bacteria.value])
+        # Saved without a resync, so the association is stale and any resync that reaches it would change it.
+        self.bacteria.value = "Renamed bacteria"
+        self.bacteria.save()
+        stored_values = ObjectTag.objects.filter(object_id="obj1").values_list("_value", flat=True)
+        unused_taxonomy = tagging_api.create_taxonomy(name="Unused")
+
+        tagging_api.add_tag_to_taxonomy(unused_taxonomy, "New tag")
+        assert list(stored_values.all()) == ["Bacteria"]
+
+        tagging_api.update_tag_in_taxonomy(unused_taxonomy, "New tag", "Renamed tag")
+        assert list(stored_values.all()) == ["Bacteria"]
+
+        # Without a queryset, every association is still resynced.
+        assert tagging_api.resync_object_tags() == 1
+        assert list(stored_values.all()) == ["Renamed bacteria"]
+
     def test_tag_object(self):
         self.taxonomy.allow_multiple = True
 
