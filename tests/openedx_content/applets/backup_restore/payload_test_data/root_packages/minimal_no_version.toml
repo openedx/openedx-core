@@ -1,0 +1,8 @@
+# Both of the tables we require are here, but [meta] doesn't say which version
+# of the format this is, and without that we can't know how to read the rest.
+[meta]
+created_by = "eddy"
+
+[learning_package]
+title = "Fun Library"
+key = "lib:Axim:FunLib"
