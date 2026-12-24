@@ -1,11 +1,12 @@
-"""Tests for the lp_load management command."""
+"""
+Tests for LearningPackageUnzipper, the restore implementation that
+load_learning_package() used before the pipeline in test_restore_api.py.
+"""
 import os
 from datetime import datetime, timezone
-from io import StringIO
 from unittest.mock import patch
 
 from django.contrib.auth import get_user_model
-from django.core.management import call_command
 from django.test import TestCase
 
 from openedx_content.applets.backup_restore.zipper import LearningPackageUnzipper, generate_staged_package_ref
@@ -29,18 +30,11 @@ class RestoreTestCase(TestCase):
         self.user = User.objects.create_user(username='lp_user', password='12345')
 
 
-class RestoreLearningPackageCommandTest(RestoreTestCase):
-    """Tests for the lp_load management command."""
+class RestoreLearningPackageContentTest(RestoreTestCase):
+    """Tests for what LearningPackageUnzipper leaves in the database."""
 
-    @patch("openedx_content.applets.backup_restore.api.load_learning_package")
-    def test_restore_command(self, mock_load_learning_package):
-        # Mock load_learning_package to return our in-memory zip file
+    def test_restored_content(self):
         restore_result = LearningPackageUnzipper(self.zip_file, user=self.user).load()
-        mock_load_learning_package.return_value = restore_result
-
-        out = StringIO()
-        # You can pass any dummy path, since load_learning_package is mocked
-        call_command("lp_load", "dummy.zip", "lp_user", stdout=out)
 
         lp = self.verify_lp(restore_result["lp_restored_data"]["package_ref"])
         self.verify_containers(lp)
