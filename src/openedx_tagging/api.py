@@ -214,8 +214,9 @@ def resync_object_tags(object_tags: QuerySet | None = None) -> int:
     Reconciles ObjectTag entries with any changes made to their associated taxonomies and tags.
 
     By default, we iterate over all ObjectTags. Pass a filtered ObjectTags queryset to limit which tags are resynced.
+    An empty queryset resyncs nothing.
     """
-    if not object_tags:
+    if object_tags is None:
         object_tags = ObjectTag.objects.select_related("tag", "taxonomy")
 
     num_changed = 0
