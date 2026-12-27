@@ -301,10 +301,9 @@ def get_object_tag_counts(object_id_pattern: str, count_implicit=False) -> dict[
     if count_implicit:
         # Use tag__lineage to count implicit (ancestor) tags at any depth.
         # Each tag's lineage encodes its full ancestry path, e.g. "root\tchild\tgrandchild\t".
-        # Every prefix of that path (at each \t boundary) uniquely identifies one tag in the chain,
-        # so collecting prefixes into a set naturally deduplicates shared ancestors across multiple
-        # tags on the same object.
-        qs = qs.annotate(sort_key=F("tag__lineage")).values("object_id", "sort_key")
+        # A path prefix identifies a tag only within its taxonomy. Include the taxonomy ID
+        # so shared ancestors count once even when other taxonomies use the same paths.
+        qs = qs.annotate(sort_key=F("tag__lineage")).values("object_id", "taxonomy_id", "sort_key")
         result: dict = {}
         for row in qs:
             object_id = row["object_id"]
@@ -318,7 +317,7 @@ def get_object_tag_counts(object_id_pattern: str, count_implicit=False) -> dict[
                 # Add the sort_key prefix for each ancestor level
                 parts = sort_key.rstrip("\t").split("\t")
                 for i in range(1, len(parts) + 1):
-                    result[object_id]["paths"].add("\t".join(parts[:i]))
+                    result[object_id]["paths"].add((row["taxonomy_id"], "\t".join(parts[:i])))
         return {
             object_id: data["free_text"] + len(data["paths"])
             for object_id, data in result.items()

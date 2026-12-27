@@ -1134,6 +1134,16 @@ class TestApiTagging(TestTagTaxonomyMixin, TestCase):
         }
         assert tagging_api.get_object_tag_counts(other, count_implicit=True) == {other: 1}
 
+    def test_get_object_tag_counts_implicit_across_taxonomies(self) -> None:
+        """Identical paths in separate taxonomies count as distinct tags."""
+        for name in ("First", "Second"):
+            taxonomy = tagging_api.create_taxonomy(name)
+            tagging_api.add_tag_to_taxonomy(taxonomy, "Shared")
+            tagging_api.tag_object(object_id="obj1", taxonomy=taxonomy, tags=["Shared"])
+
+        assert tagging_api.get_object_tag_counts("obj1") == {"obj1": 2}
+        assert tagging_api.get_object_tag_counts("obj1", count_implicit=True) == {"obj1": 2}
+
     def test_get_object_tag_counts_deleted_disabled(self) -> None:
         """
         Test that get_object_tag_counts doesn't "count" disabled taxonomies or
