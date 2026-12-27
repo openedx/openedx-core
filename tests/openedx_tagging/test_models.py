@@ -1182,6 +1182,32 @@ class TestTagLineage(TestCase):
         assert mock_task_delay.call_count == 1
         assert mock_task_delay.call_args.kwargs["object_ids"] == [object_id]
 
+    @patch(OBJECT_IDS_TASK_PATCH_TARGET)
+    def test_delete_with_matching_lineage_in_another_taxonomy(self, mock_delay) -> None:
+        """Deleting an unused tag or taxonomy must not reindex objects from another taxonomy."""
+        api.tag_object("unaffected", self.alice.taxonomy, [self.alice.value])
+        other = api.create_taxonomy("Other")
+        tag = Tag.objects.create(taxonomy=other, value=self.charlie.value)
+
+        with self.captureOnCommitCallbacks(execute=True):
+            tag.delete()
+            Tag.objects.create(taxonomy=other, value=self.charlie.value)
+            other.delete()
+
+        mock_delay.assert_not_called()
+
+    @patch(OBJECT_IDS_TASK_PATCH_TARGET)
+    def test_bulk_delete_with_matching_lineage_in_another_taxonomy(self, mock_delay) -> None:
+        """A root in another taxonomy cannot cover an explicitly deleted child in this one."""
+        api.tag_object("affected", self.alice.taxonomy, [self.alice.value])
+        api.tag_object("unaffected", self.bob.taxonomy, [self.bob.value])
+        other_root = Tag.objects.create(taxonomy=api.create_taxonomy("Other"), value=self.charlie.value)
+
+        with self.captureOnCommitCallbacks(execute=True):
+            Tag.objects.filter(pk__in=[other_root.pk, self.alice.pk]).delete()
+
+        mock_delay.assert_called_once_with(object_ids=["affected"])
+
     @patch("openedx_tagging.tasks.CONTENT_OBJECT_ASSOCIATIONS_CHANGED", new_callable=MagicMock)
     def test_emit_content_object_associations_changed_for_object_ids_task(self, mock_signal) -> None:
         """Task emits one CONTENT_OBJECT_ASSOCIATIONS_CHANGED event per distinct object."""

@@ -60,7 +60,7 @@ def _is_explicit_tag_delete(
     if not ancestor_lineages:
         return True
 
-    return not explicit_tags.filter(lineage__in=ancestor_lineages).exists()
+    return not explicit_tags.filter(taxonomy_id=instance.taxonomy_id, lineage__in=ancestor_lineages).exists()
 
 
 @receiver(post_save, sender=Tag)
@@ -104,7 +104,7 @@ def tag_pre_delete(sender, **kwargs):  # pylint: disable=unused-argument
 
     object_ids = list(
         ObjectTag.objects.using(using)
-        .filter(tag__lineage__startswith=instance.lineage)
+        .filter(tag__taxonomy_id=instance.taxonomy_id, tag__lineage__startswith=instance.lineage)
         .values_list("object_id", flat=True)
         .distinct()
     )
