@@ -12,7 +12,7 @@ The hierarchy is grouped by the pipeline stage that detects the problem:
   all.
 * :class:`ExtractionError` -- ``payload.py``, the archive's files are malformed
   in a way that stops us assembling the input document (unparseable TOML,
-  missing mandatory files or tables).
+  missing mandatory files or tables, an entity we can't tell the type of).
 """
 from __future__ import annotations
 
@@ -98,3 +98,11 @@ class MissingFileError(ExtractionError):
 
 class UnsupportedFormatError(ExtractionError):
     """The archive declares a ``format_version`` we don't know how to read."""
+
+
+class MalformedEntityRefError(ExtractionError):
+    """We can't tell what kind of entity this is from its key."""
+
+
+class TooManyEntitiesError(ExtractionError):
+    """The archive holds more entities than we are willing to restore."""

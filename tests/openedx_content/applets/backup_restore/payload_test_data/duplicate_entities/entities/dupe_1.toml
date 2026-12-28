@@ -1,0 +1,4 @@
+[entity]
+can_stand_alone = true
+key = "xblock.v1:html:dupe-key"
+created = 2025-10-31T16:41:57.691331Z
