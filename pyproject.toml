@@ -41,6 +41,8 @@ dependencies = [
     "tomlkit",
     "edx-organizations",
     "django-simple-history",
+    # Used by openedx_content's backup_restore to read zip files and directories through one interface.
+    "fsspec",
 ]
 
 [project.urls]
