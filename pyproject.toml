@@ -43,6 +43,8 @@ dependencies = [
     "django-simple-history",
     # Used by openedx_content's backup_restore to read zip files and directories through one interface.
     "fsspec",
+    # Used by openedx_content's backup_restore to validate what it reads from an archive.
+    "pydantic",
 ]
 
 [project.urls]
