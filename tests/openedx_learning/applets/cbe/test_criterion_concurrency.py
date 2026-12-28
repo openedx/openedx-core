@@ -329,6 +329,7 @@ def test_create_for_the_same_competency_waits_and_its_criterion_survives(
     course_level_group_id = leaf.parent_id
     assert course_level_group_id is not None
     root_id = CompetencyCriteriaGroup.objects.get(pk=course_level_group_id).parent_id
+    assert root_id is not None
     pause = pause_before_the_walk(monkeypatch)
     try:
         delete = start(delete_or_archive_competency_criterion, criterion.id, user)
@@ -372,6 +373,7 @@ def test_two_deletes_of_sibling_criteria_leave_no_empty_leaf(
     course_level_group_id = leaf.parent_id
     assert course_level_group_id is not None
     root_id = CompetencyCriteriaGroup.objects.get(pk=course_level_group_id).parent_id
+    assert root_id is not None
     object_tag = ObjectTag.objects.create(
         object_id=sibling_object_id, taxonomy_id=first.object_tag.taxonomy_id, tag_id=first.object_tag.tag_id,
     )
