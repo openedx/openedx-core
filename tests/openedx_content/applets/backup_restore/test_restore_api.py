@@ -520,3 +520,37 @@ class LpLoadCommandTest(RestoreTestCase):
 
         assert "No such user" in str(ctx.exception)
         assert not LearningPackage.objects.exists()
+
+
+class RestoreUtilitiesTest(TestCase):
+    """Tests for utility functions used in the restore process."""
+
+    def test_generate_staged_package_ref(self):
+        """Test generating a staged learning package ref."""
+        user_mock = type("User", (), {"username": "dan"})
+        package_ref = "lib:WGU:LIB_C001"
+        staged_key = api.generate_staged_package_ref(package_ref, user_mock)
+
+        assert staged_key.startswith("lp-restore:dan:WGU:LIB_C001:")
+        parts = staged_key.split(":")
+        assert len(parts) == 5
+        timestamp_part = parts[-1]
+        assert timestamp_part.isdigit()
+
+    def test_generate_staged_lp_key_non_conventional_format(self):
+        """Test that a non-conventional package_ref falls back gracefully."""
+        user_mock = type("User", (), {"username": "dan"})
+        staged_key = api.generate_staged_package_ref("no-colons-here", user_mock)
+        assert staged_key.startswith("lp-restore:dan:no-colons-here:")
+
+    def test_unpack_package_ref(self):
+        assert api.unpack_package_ref("lib:WGU:LIB_C001") == ("WGU", "LIB_C001")
+        assert api.unpack_package_ref("lp-restore:dan:WGU:LIB_C001:1728575321") == ("dan", "WGU")
+        assert api.unpack_package_ref("no-colons-here") == (None, None)
+        assert api.unpack_package_ref("only:two") == (None, None)
+
+    def test_helpers_are_not_part_of_the_public_api(self):
+        """They're for this applet's own use."""
+        assert "generate_staged_package_ref" not in api.__all__
+        assert not hasattr(content_api, "generate_staged_package_ref")
+        assert not hasattr(content_api, "unpack_package_ref")
