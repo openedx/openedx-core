@@ -309,9 +309,10 @@ def test_create_generic_empty_container(lp: LearningPackage, admin_user) -> None
         assert_type(container, TestContainer)
 
         # Documenting status quo. We want `container.pk` to have type 'Container.ID', but we cannot do that because of
-        # how django-stubs overrides 'pk' when a model uses a OneToOneField as primary key. However, you should see that
-        # `pk` below is crossed out (if you use an IDE), to remind you to use 'id' instead.
-        assert_type(container.pk, Any)
+        # how django-stubs overrides 'pk' when a model uses a OneToOneField as primary key: it uses the related model's
+        # primary key type (django-stubs < 6.1.4 used 'Any'). However, you should see that `pk` below is crossed out (if
+        # you use an IDE), to remind you to use 'id' instead.
+        assert_type(container.pk, PublishableEntity.ID)
 
         # We use this to get the primary key instead. Properly typed.
         assert_type(container.id, Container.ID)
