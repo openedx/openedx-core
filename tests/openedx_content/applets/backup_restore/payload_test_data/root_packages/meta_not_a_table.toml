@@ -1,0 +1,8 @@
+# The problem here is the doubled brackets: [[meta]] declares an array of tables
+# with one entry, where we need [meta] to be a single table.
+[[meta]]
+format_version = 1
+
+[learning_package]
+title = "Fun Library"
+key = "lib:Axim:FunLib"

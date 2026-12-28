@@ -10,6 +10,9 @@ The hierarchy is grouped by the pipeline stage that detects the problem:
 
 * :class:`ArchiveNotReadableError` -- ``archive.py``, we can't open the thing at
   all.
+* :class:`ExtractionError` -- ``payload.py``, the archive's files are malformed
+  in a way that stops us assembling the input document (unparseable TOML,
+  missing mandatory files or tables).
 """
 from __future__ import annotations
 
@@ -42,3 +45,56 @@ class ArchiveNotReadableError(BackupRestoreError):
     a zip file), or it's a zip file that turned out to be corrupt. Here,
     ``path`` is the location of the archive itself, as the caller gave it to us.
     """
+
+
+# --- Extraction Errors (payload.py) ---
+
+
+class ExtractionError(BackupRestoreError):
+    """
+    Any error during the extraction process.
+
+    At the moment, any error is fatal. The point of the different errors is to
+    provide useful debug logging and to let us write tests that look for
+    specific errors.
+    """
+
+
+class InvalidTOMLError(ExtractionError):
+    """A file that should be TOML can't be parsed as TOML."""
+
+    def __init__(self, file_description: str, details: str, path: str):
+        message = f"Cannot decode TOML for {file_description}: {details}"
+        super().__init__(message, path=path)
+
+
+class TableNotFoundError(ExtractionError):
+    """A file doesn't have a table that we require it to have."""
+
+    def __init__(self, file_description: str, table: str, path: str):
+        self.table = table
+        message = f"Table [{table}] not found in {file_description}."
+        super().__init__(message, path=path)
+
+
+class FieldsNotInTable(ExtractionError):
+    """A file has fields at its top level, where we only expect tables."""
+
+    def __init__(self, file_description: str, fields: list[str], path: str):
+        self.fields = sorted(fields)
+        message = f"{file_description} has fields not in a table: {', '.join(self.fields)}"
+        super().__init__(message, path=path)
+
+
+class MissingFileError(ExtractionError):
+    """
+    A file we require is not in the archive.
+    """
+
+    def __init__(self, file_description: str, path: str):
+        message = f"{file_description} file not found at expected path"
+        super().__init__(message, path=path)
+
+
+class UnsupportedFormatError(ExtractionError):
+    """The archive declares a ``format_version`` we don't know how to read."""

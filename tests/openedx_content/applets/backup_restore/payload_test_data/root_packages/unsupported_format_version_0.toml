@@ -1,0 +1,8 @@
+# There was never a format_version 0. We only read 1 and its backwards compatible
+# successors (1.1, 1.2, ...).
+[meta]
+format_version = 0
+
+[learning_package]
+title = "Fun Library"
+key = "lib:Axim:FunLib"
