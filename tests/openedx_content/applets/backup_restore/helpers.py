@@ -4,12 +4,23 @@ up in the database.
 """
 from __future__ import annotations
 
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 from openedx_content.applets.collections import api as collections_api
+from openedx_content.applets.components import api as components_api
 from openedx_content.applets.containers import api as containers_api
+from openedx_content.applets.media import api as media_api
 from openedx_content.applets.publishing import api as publishing_api
-from openedx_content.models_api import ComponentVersionMedia, LearningPackage, PublishableEntityVersion
+from openedx_content.models_api import (
+    Component,
+    ComponentVersionMedia,
+    LearningPackage,
+    PublishableEntityVersion,
+    Section,
+    Subsection,
+    Unit,
+)
 
 PACKAGE_TOML = """\
 [meta]
@@ -225,3 +236,143 @@ def _version_snapshot(version: PublishableEntityVersion) -> dict:
     if hasattr(version, "containerversion"):
         snapshot["children"] = containers_api.get_container_children_entity_refs(version.containerversion)
     return snapshot
+
+
+def build_sample_learning_package(package_ref: str, user_id: int | None = None) -> LearningPackage:
+    """
+    Build a small Learning Package through the content APIs, to back up.
+
+    It's put together to have one of each situation that a backup has to carry:
+
+    * "plain": a Component that's published, with no changes since.
+    * "edited": published, and then edited. The draft dropped one of the two
+      static files that the published version has.
+    * "unpublished": a Component that has never been published.
+    * "deleted": published, and then deleted in the draft.
+    * "child-only": a Component that can't stand alone.
+    * "unit-1": a Unit whose draft has a child that its published version lacks.
+    * "unit-2": a Unit that can't stand alone.
+    * "subsection-1" and "section-1", to make a full tree.
+    * Two Collections, one of them empty.
+
+    Every version of every entity here is either its draft or its published
+    version, because those are the only versions that our backup writes.
+    """
+    created = datetime(2026, 1, 15, 9, 30, tzinfo=timezone.utc)
+    learning_package = publishing_api.create_learning_package(
+        package_ref, "Sample Library", description="Built by the tests.", created=created,
+    )
+    lp_id = learning_package.id
+
+    def media_ids(type_name: str, files: dict[str, str | bytes | None]) -> dict:
+        """Turn {path: contents} into {path: Media id}, the way that Studio saves them."""
+        ids: dict = {}
+        for path, contents in files.items():
+            if contents is None:
+                ids[path] = None  # i.e. take this file out of the next version
+            elif path == "block.xml":
+                assert isinstance(contents, str)
+                media_type = media_api.get_or_create_media_type(f"application/vnd.openedx.xblock.v1.{type_name}+xml")
+                ids[path] = media_api.get_or_create_text_media(lp_id, media_type.id, text=contents, created=created).id
+            else:
+                mime_type = "image/png" if path.endswith(".png") else "text/plain"
+                media_type = media_api.get_or_create_media_type(mime_type)
+                data = contents.encode("utf-8") if isinstance(contents, str) else contents
+                ids[path] = media_api.get_or_create_file_media(lp_id, media_type.id, data=data, created=created).id
+        return ids
+
+    def add_component(code: str, type_name: str, files: dict, minutes_later: int, **kwargs) -> Component:
+        component = components_api.create_component(
+            lp_id,
+            component_type=components_api.get_or_create_component_type("xblock.v1", type_name),
+            component_code=code,
+            # Give each entity a creation time of its own, so that we'd notice
+            # if a restore gave one entity's time to another.
+            created=created + timedelta(minutes=minutes_later),
+            created_by=user_id,
+            **kwargs,
+        )
+        components_api.create_next_component_version(
+            component.id,
+            title=f"{code.title()} Component",
+            media_to_replace=media_ids(type_name, files),
+            created=created,
+            created_by=user_id,
+        )
+        return component
+
+    def add_container(code: str, container_cls, children: list, minutes_later: int, **kwargs):
+        container = containers_api.create_container(
+            lp_id,
+            code,
+            created=created + timedelta(minutes=minutes_later),
+            created_by=user_id,
+            container_cls=container_cls,
+            **kwargs,
+        )
+        containers_api.create_next_container_version(
+            container, title=f"{code.title()} Container", entities=children, created=created, created_by=user_id,
+        )
+        return container
+
+    # Everything that gets published...
+    plain = add_component("plain", "html", {"block.xml": "<html>Plain</html>"}, 1)
+    edited = add_component(
+        "edited",
+        "html",
+        {
+            "block.xml": "<html>Before the edit</html>",
+            "static/kept.png": b"\x89PNG kept \xff\xfe",
+            "static/removed.png": b"\x89PNG removed \xff\xfe",
+            "static/notes.txt": "Olá, 世界\r\n",
+        },
+        2,
+    )
+    deleted = add_component("deleted", "html", {"block.xml": "<html>Deleted</html>"}, 3)
+    child_only = add_component(
+        "child-only", "problem", {"block.xml": "<problem>Child only</problem>"}, 4, can_stand_alone=False
+    )
+    unit_1 = add_container("unit-1", Unit, [plain, edited, deleted], 5)
+    unit_2 = add_container("unit-2", Unit, [child_only], 6, can_stand_alone=False)
+    subsection_1 = add_container("subsection-1", Subsection, [unit_1, unit_2], 7)
+    add_container("section-1", Section, [subsection_1], 8)
+
+    publishing_api.publish_all_drafts(lp_id, published_at=created + timedelta(hours=1), published_by=user_id)
+
+    # ...and everything that's happened since.
+    edited_at = created + timedelta(hours=2)
+    components_api.create_next_component_version(
+        edited.id,
+        title="Edited Component (edited)",
+        media_to_replace=media_ids("html", {"block.xml": "<html>After the edit</html>", "static/removed.png": None}),
+        created=edited_at,
+        created_by=user_id,
+    )
+    unpublished = add_component("unpublished", "problem", {"block.xml": "<problem>Unpublished</problem>"}, 9)
+    publishing_api.soft_delete_draft(deleted.publishable_entity_id, deleted_by=user_id)
+    containers_api.create_next_container_version(
+        unit_1,
+        title="Unit-1 Container (edited)",
+        entities=[unpublished, plain, edited],
+        created=edited_at,
+        created_by=user_id,
+    )
+
+    for code, title, description, members in (
+        ("favorites", "My Favorites", "The best ones.", [edited, unit_1]),
+        ("empty", "Nothing Yet", "", []),
+    ):
+        collections_api.create_collection(
+            lp_id, collection_code=code, title=title, created_by=user_id, description=description
+        )
+        if members:
+            collections_api.add_to_collection(
+                lp_id,
+                collection_code=code,
+                entities_qset=publishing_api.get_publishable_entities(lp_id).filter(
+                    id__in=[member.publishable_entity_id for member in members]
+                ),
+                created_by=user_id,
+            )
+
+    return learning_package
