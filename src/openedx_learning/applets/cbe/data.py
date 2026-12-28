@@ -41,6 +41,18 @@ class GradedObjectScore:
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
+class CompetencyCriteriaCopyResult:
+    """
+    How many rows :func:`copy_competency_criteria_for_course_rerun` created.
+
+    UNSTABLE: the criteria-authoring family is incomplete, so this shape may change without a deprecation cycle.
+    """
+
+    groups_created: int
+    criteria_created: int
+
+
+@dataclass(frozen=True, kw_only=True, slots=True)
 class CriterionDeletionResult:
     """
     The outcome of removing a CompetencyCriterion: whether its row was hard-deleted or archived.

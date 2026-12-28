@@ -4,7 +4,8 @@ Public API for Competency-Based Education (CBE).
 from __future__ import annotations
 
 import logging
-from collections.abc import Iterable, Sequence
+from collections import deque
+from collections.abc import Collection, Iterable, Sequence
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from decimal import Decimal
@@ -25,7 +26,13 @@ from openedx_tagging.api import create_taxonomy, get_ancestor_tags, get_descenda
 from openedx_tagging.models import ObjectTag, Tag, Taxonomy
 from openedx_tagging.rules import ObjectTagPermissionItem, UserType
 
-from .data import CriterionDeletionResult, EffectiveRule, GradedObjectScore, GroupDeletionResult
+from .data import (
+    CompetencyCriteriaCopyResult,
+    CriterionDeletionResult,
+    EffectiveRule,
+    GradedObjectScore,
+    GroupDeletionResult,
+)
 from .models import (
     CompetencyCourseRun,
     CompetencyCriteriaGroup,
@@ -43,6 +50,7 @@ from .statuses import raise_status
 
 __all__ = [
     "BlockedCourse",
+    "CompetencyCriteriaCopyResult",
     "CompetencyCriteriaGroupArchivedError",
     "CompetencyCriteriaTree",
     "CompetencyCriterionArchivedError",
@@ -52,6 +60,7 @@ __all__ = [
     "GroupDeletionResult",
     "associate_competency_criterion",
     "bulk_update_competency_criteria",
+    "copy_competency_criteria_for_course_rerun",
     "create_competency_criterion",
     "create_competency_taxonomy",
     "delete_or_archive_competency_criteria_group",
@@ -701,7 +710,8 @@ def create_competency_criterion(
     competency's Tag row lock itself, so a concurrent delete of a sibling criterion can't cascade
     this call's new rows away. It takes the lock here, not only in its caller, so a future direct
     caller of this public function can't bypass it: the delete path's correctness depends on every
-    creator holding it. The caller must also hold the course run lock that
+    authoring creator holding it. :func:`copy_competency_criteria_for_course_rerun` is the exception, and its
+    docstring says why. The caller must also hold the course run lock that
     associate_competency_criterion() takes, so the dominance check below can't race another create,
     and must take the Tag lock before the course run lock.
     """
@@ -1728,3 +1738,332 @@ def delete_or_archive_competency_criteria_group(group_id: int, user: UserType) -
             cascaded_group_count=len(subtree_ids) - 1,
             cascaded_criteria_count=len(criteria),
         )
+
+
+def copy_competency_criteria_for_course_rerun(
+    source_course_key: CourseKey,
+    destination_course_key: CourseKey,
+    *,
+    skipped_taxonomy_ids: Collection[int] = (),
+    user: UserType | None = None,
+) -> CompetencyCriteriaCopyResult:
+    """
+    Copy the source run's non-archived criteria tree, minus ``skipped_taxonomy_ids``, onto the destination run.
+
+    A source key with no CourseRun copies nothing and returns zero counts. A competency already on the destination
+    run is skipped with a warning. The destination run must have no criterion on a taxonomy ancestor or descendant
+    of a copied competency: the copy does not check for one. Everything runs in one transaction, so a failure copies
+    nothing.
+
+    A criterion on an archived tag association, tag, or taxonomy is left out, and so is any group left with no
+    criterion. ADR 0003 says an archived association behaves as gone, and the caller's tag copy leaves those
+    associations off the destination run, so this filter and that copy must agree.
+
+    The destination run gets its ``CompetencyCourseRun`` row when at least one group is created.
+
+    Every created row's history gets the change reason "Copied from <source course key>" and, when given,
+    ``user`` as its author. ``user`` is used for nothing else: no permission is checked, so a rerun never drops a
+    rule for lack of permission.
+
+    The caller, openedx-platform's course rerun task, must create the destination run's ObjectTags in the same
+    transaction, before calling this function. Unlike :func:`create_competency_criterion`, the copy takes no lock on
+    the competency's Tag row and relies on that instead: each ObjectTag insert holds a foreign-key lock on its Tag
+    row until commit, so the delete and archive paths, which lock that row, wait until the copy commits. Taking the
+    Tag lock here would upgrade those shared locks to exclusive ones and deadlock two overlapping reruns that share
+    a competency. A caller that creates the ObjectTags in an earlier transaction leaves the copy open to a race with
+    a concurrent delete or archive of the competency's last criterion.
+
+    UNSTABLE: the criteria-authoring family is incomplete, so this function's shape may change without a
+    deprecation cycle.
+
+    :raises CourseRun.DoesNotExist: if ``destination_course_key`` has no CourseRun.
+    :raises ObjectTag.DoesNotExist: if a live source tag association that a copied criterion uses has no
+        counterpart on the destination run.
+    :raises ValidationError: if a stored custom rule override no longer validates.
+    :raises InvalidKeyError: if a criterion's object id is not a usage key, such as a course key.
+    :raises ValueError: if a criterion's object id is a library block's usage key, which cannot be mapped into a
+        course.
+    :raises IntegrityError: if two copies race on the course-level group's unique constraint.
+    """
+    with transaction.atomic():
+        try:
+            source_run = get_course_run(source_course_key)
+        except CourseRun.DoesNotExist:
+            return CompetencyCriteriaCopyResult(groups_created=0, criteria_created=0)
+        destination_run = get_course_run(destination_course_key)
+
+        course_level_groups = _get_course_level_groups_to_copy(source_run, destination_run, skipped_taxonomy_ids)
+        if not course_level_groups:
+            return CompetencyCriteriaCopyResult(groups_created=0, criteria_created=0)
+        child_groups_by_parent_id, criteria = _load_subtrees_to_copy(course_level_groups)
+        group_ids_with_criteria = _get_group_ids_with_criteria(child_groups_by_parent_id, criteria)
+        if not group_ids_with_criteria:
+            return CompetencyCriteriaCopyResult(groups_created=0, criteria_created=0)
+        destination_object_tags = _get_destination_object_tags(criteria, destination_course_key)
+
+        # A run with criteria has this row; authoring creates it with the first criterion. Not locked: the row's lock
+        # only serializes authoring's per-run containment check, which the copy doesn't run.
+        CompetencyCourseRun.objects.get_or_create(course_run=destination_run)
+        change_reason = f"Copied from {source_course_key}"
+        pending = _create_course_level_groups(
+            [group for group in course_level_groups if group.id in group_ids_with_criteria],
+            destination_run,
+            user,
+            change_reason,
+        )
+        course_level_groups_created = len(pending)
+        subtree_groups_created, criteria_created = _create_subtrees(
+            pending,
+            child_groups_by_parent_id,
+            criteria,
+            group_ids_with_criteria=group_ids_with_criteria,
+            destination_object_tags=destination_object_tags,
+            user=user,
+            change_reason=change_reason,
+        )
+        return CompetencyCriteriaCopyResult(
+            groups_created=course_level_groups_created + subtree_groups_created, criteria_created=criteria_created,
+        )
+
+
+def _create_course_level_groups(
+    source_groups: list[CompetencyCriteriaGroup],
+    destination_run: CourseRun,
+    user: UserType | None,
+    change_reason: str,
+) -> deque[tuple[int, CompetencyCriteriaGroup]]:
+    """
+    Create a course-level group on ``destination_run`` for each of ``source_groups``.
+
+    Return (source group id, new group) pairs.
+    """
+    name_max_length = CompetencyCriteriaGroup._meta.get_field("name").max_length
+    created: deque[tuple[int, CompetencyCriteriaGroup]] = deque()
+    for source_group in source_groups:
+        copied_group = CompetencyCriteriaGroup(
+            tag=source_group.tag,
+            course=destination_run,
+            parent_id=source_group.parent_id,
+            # The name _create_leaf_group() gives a course-level group.
+            name=f"{source_group.tag.value} — {destination_run.title}"[:name_max_length],
+            ordering=source_group.ordering,
+            logic_operator=source_group.logic_operator,
+        )
+        _save_copied_row(copied_group, user, change_reason)
+        created.append((source_group.id, copied_group))
+    return created
+
+
+def _create_subtrees(
+    pending: deque[tuple[int, CompetencyCriteriaGroup]],
+    child_groups_by_parent_id: dict[int, list[CompetencyCriteriaGroup]],
+    criteria: list[CompetencyCriterion],
+    *,
+    group_ids_with_criteria: set[int],
+    destination_object_tags: dict[int, ObjectTag],
+    user: UserType | None,
+    change_reason: str,
+) -> tuple[int, int]:
+    """
+    Copy, level by level, the criteria and the groups in ``group_ids_with_criteria`` below each pair in ``pending``.
+
+    Each pair is (source group id, new group). Empties ``pending``. Returns how many groups and how many criteria it
+    created, not counting the groups ``pending`` started with.
+    """
+    criteria_by_group_id: dict[int, list[CompetencyCriterion]] = {}
+    for criterion in criteria:
+        criteria_by_group_id.setdefault(criterion.group_id, []).append(criterion)
+
+    groups_created = criteria_created = 0
+    while pending:
+        source_group_id, copied_group = pending.popleft()
+        for criterion in criteria_by_group_id.get(source_group_id, []):
+            # Keeps the source criterion's rule profile even when it is archived (ADR 0002 records this exception).
+            copied_criterion = CompetencyCriterion(
+                group=copied_group,
+                object_tag=destination_object_tags[criterion.id],
+                rule_profile_id=criterion.rule_profile_id,
+                rule_type_override=criterion.rule_type_override,
+                rule_payload_override=criterion.rule_payload_override,
+            )
+            _save_copied_row(copied_criterion, user, change_reason)
+            criteria_created += 1
+        for child in child_groups_by_parent_id.get(source_group_id, []):
+            if child.id not in group_ids_with_criteria:
+                continue
+            copied_child = CompetencyCriteriaGroup(
+                tag_id=child.tag_id,
+                parent=copied_group,
+                name=child.name,
+                ordering=child.ordering,
+                logic_operator=child.logic_operator,
+            )
+            _save_copied_row(copied_child, user, change_reason)
+            groups_created += 1
+            pending.append((child.id, copied_child))
+    return groups_created, criteria_created
+
+
+def _save_copied_row(
+    instance: CompetencyCriteriaGroup | CompetencyCriterion, user: UserType | None, change_reason: str,
+) -> None:
+    """Save a new copied row, recording ``user`` (when given) and ``change_reason`` in its history row."""
+    if user is not None:
+        _set_history_user(instance, user)
+    # The history manager and _change_reason are simple_history's, which the type stubs don't describe.
+    row: Any = instance
+    reason_max_length = row.history.model._meta.get_field("history_change_reason").max_length
+    row._change_reason = change_reason[:reason_max_length]  # pylint: disable=protected-access
+    instance.save()
+
+
+def _get_course_level_groups_to_copy(
+    source_run: CourseRun, destination_run: CourseRun, skipped_taxonomy_ids: Collection[int],
+) -> list[CompetencyCriteriaGroup]:
+    """
+    Return the source run's non-archived course-level groups, minus ``skipped_taxonomy_ids``, to copy.
+
+    A competency that already has a group on the destination run is left out with a warning.
+    """
+    source_course_level_groups = (
+        CompetencyCriteriaGroup.objects.filter(
+            course=source_run, archived=False, parent__isnull=False, parent__archived=False,
+        )
+        # create_competency_criterion() gives each criterion its group's tag, so this skips every criterion too.
+        .exclude(tag__taxonomy_id__in=skipped_taxonomy_ids)
+        .select_related("tag")
+        .order_by("id")
+    )
+    destination_tag_ids = set(
+        CompetencyCriteriaGroup.objects.filter(course=destination_run).values_list("tag_id", flat=True)
+    )
+    course_level_groups: list[CompetencyCriteriaGroup] = []
+    for source_group in source_course_level_groups:
+        # Lets a retry after a partly failed rerun finish instead of hitting the course-level unique constraint.
+        if source_group.tag_id in destination_tag_ids:
+            log.warning(
+                "Skipping competency %r (tag %s) in the copy from %s to %s: it already has a group on the "
+                "destination run.",
+                source_group.tag.value, source_group.tag_id, source_run.course_key, destination_run.course_key,
+            )
+        else:
+            course_level_groups.append(source_group)
+    return course_level_groups
+
+
+def _load_subtrees_to_copy(
+    course_level_groups: list[CompetencyCriteriaGroup],
+) -> tuple[dict[int, list[CompetencyCriteriaGroup]], list[CompetencyCriterion]]:
+    """
+    Return the non-archived groups below ``course_level_groups`` by parent id, and the criteria to copy.
+
+    The criteria are the non-archived ones in ``course_level_groups`` and in the groups below them, minus those on
+    an archived tag association, tag, or taxonomy, as :func:`copy_competency_criteria_for_course_rerun` explains.
+    """
+    child_groups_by_parent_id = _get_descendant_groups(course_level_groups)
+    group_ids = [group.id for group in course_level_groups]
+    for children in child_groups_by_parent_id.values():
+        group_ids.extend(child.id for child in children)
+    criteria = (
+        CompetencyCriterion.objects.filter(
+            group_id__in=group_ids, archived=False, object_tag__in=ObjectTag.objects.unarchived(),
+        )
+        .select_related("object_tag")
+        .order_by("id")
+    )
+    return child_groups_by_parent_id, list(criteria)
+
+
+def _get_descendant_groups(
+    course_level_groups: list[CompetencyCriteriaGroup],
+) -> dict[int, list[CompetencyCriteriaGroup]]:
+    """
+    Return the non-archived groups below ``course_level_groups``, keyed by parent id and sorted by ``ordering``.
+
+    Nothing below an archived group is returned.
+    """
+    # Loads every non-archived descendant of these competencies, on any run, so the depth costs no extra queries.
+    candidates = CompetencyCriteriaGroup.objects.filter(
+        tag_id__in={group.tag_id for group in course_level_groups},
+        course__isnull=True,
+        parent__isnull=False,
+        archived=False,
+    ).order_by("ordering", "id")
+    candidates_by_parent_id: dict[int, list[CompetencyCriteriaGroup]] = {}
+    for group in candidates:
+        assert group.parent_id is not None
+        candidates_by_parent_id.setdefault(group.parent_id, []).append(group)
+
+    child_groups_by_parent_id: dict[int, list[CompetencyCriteriaGroup]] = {}
+    pending = [group.id for group in course_level_groups]
+    while pending:
+        parent_id = pending.pop()
+        children = candidates_by_parent_id.get(parent_id, [])
+        child_groups_by_parent_id[parent_id] = children
+        pending.extend(child.id for child in children)
+    return child_groups_by_parent_id
+
+
+def _get_group_ids_with_criteria(
+    child_groups_by_parent_id: dict[int, list[CompetencyCriteriaGroup]],
+    criteria: list[CompetencyCriterion],
+) -> set[int]:
+    """
+    Return the ids of the groups that hold one of ``criteria`` or have one anywhere beneath them.
+    """
+    parent_id_by_group_id: dict[int, int] = {}
+    for parent_id, children in child_groups_by_parent_id.items():
+        for child in children:
+            parent_id_by_group_id[child.id] = parent_id
+
+    group_ids_with_criteria: set[int] = set()
+    for criterion in criteria:
+        group_id: int | None = criterion.group_id
+        # A course-level group has no parent entry, so the walk up stops there.
+        while group_id is not None and group_id not in group_ids_with_criteria:
+            group_ids_with_criteria.add(group_id)
+            group_id = parent_id_by_group_id.get(group_id)
+    return group_ids_with_criteria
+
+
+def _get_destination_object_tags(
+    criteria: list[CompetencyCriterion],
+    destination_course_key: CourseKey,
+) -> dict[int, ObjectTag]:
+    """
+    Return the destination run's ObjectTag for each criterion, keyed by criterion id.
+
+    Raises ObjectTag.DoesNotExist if the same block in ``destination_course_key`` lacks the criterion's tag.
+    """
+    destination_object_id_by_criterion_id: dict[int, str] = {}
+    for criterion in criteria:
+        destination_object_id = _map_object_id_into_course(criterion.object_tag.object_id, destination_course_key)
+        destination_object_id_by_criterion_id[criterion.id] = destination_object_id
+
+    candidate_object_tags = ObjectTag.objects.filter(
+        object_id__in=set(destination_object_id_by_criterion_id.values()),
+        tag_id__in={criterion.object_tag.tag_id for criterion in criteria},
+    )
+    object_tags_by_key: dict[tuple[str, int | None, int | None], ObjectTag] = {}
+    for object_tag in candidate_object_tags:
+        key = (object_tag.object_id, object_tag.taxonomy_id, object_tag.tag_id)
+        object_tags_by_key[key] = object_tag
+
+    destination_object_tags: dict[int, ObjectTag] = {}
+    for criterion in criteria:
+        source_object_tag = criterion.object_tag
+        destination_object_id = destination_object_id_by_criterion_id[criterion.id]
+        key = (destination_object_id, source_object_tag.taxonomy_id, source_object_tag.tag_id)
+        if key not in object_tags_by_key:
+            raise ObjectTag.DoesNotExist(f"No ObjectTag {key} on the destination run.")
+        destination_object_tags[criterion.id] = object_tags_by_key[key]
+    return destination_object_tags
+
+
+def _map_object_id_into_course(object_id: str, course_key: CourseKey) -> str:
+    """
+    Return the usage key string ``object_id`` rewritten to point at the same block in ``course_key``.
+    """
+    usage_key = UsageKey.from_string(object_id)
+    mapped_usage_key = usage_key.map_into_course(course_key)
+    return str(mapped_usage_key)
