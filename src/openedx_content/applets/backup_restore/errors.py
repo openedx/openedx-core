@@ -17,6 +17,8 @@ The hierarchy is grouped by the pipeline stage that detects the problem:
 * :class:`ConsistencyError` -- ``validation.py``, a cross-reference check that
   pydantic can't express (e.g. a container pointing at a child that isn't in the
   archive).
+* :class:`LoadError` -- ``loading.py``, the archive passed validation, but
+  something in it was refused when we tried to save it.
 """
 from __future__ import annotations
 
@@ -177,3 +179,18 @@ class ContainerCycleError(ConsistencyError):
 
 class UnresolvedCollectionMemberError(ConsistencyError):
     """A collection lists an entity that isn't defined in the archive."""
+
+
+# --- Loading Errors (loading.py) ---
+
+
+class LoadError(BackupRestoreError):
+    """
+    Something in the archive was refused when we tried to save it.
+
+    Validation is meant to catch everything that it can before we write to the
+    database, but some rules can only be checked against the models themselves.
+    For instance, each type of Container decides what it may hold, and it makes
+    that decision by looking at the child's model. When a rule like that turns
+    something away, the whole load is rolled back, and this is what's raised.
+    """
