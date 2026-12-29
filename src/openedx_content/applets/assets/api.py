@@ -10,9 +10,11 @@ from __future__ import annotations
 import logging
 import mimetypes
 from datetime import UTC, datetime
+from typing import Any
 
+from attrs import asdict, evolve
 from django.core.exceptions import ValidationError
-from django.db.models import Prefetch, Q, QuerySet
+from django.db.models import Prefetch, QuerySet
 from django.db.transaction import atomic
 from django.db.utils import IntegrityError
 
@@ -22,6 +24,7 @@ from ..media import api as media_api
 from ..media.models import Media
 from ..publishing import api as publishing_api
 from ..publishing.models import LearningPackage, PublishableEntityVersion
+from . import signals
 from .models import (
     INTERNAL_API,
     Asset,
@@ -32,6 +35,9 @@ from .models import (
 )
 
 ASSET_PATH_MAX_LENGTH = PATH_MAX_LENGTH
+
+# How many times to try updating an asset's settings if they're being changed concurrently.
+_MAX_UPDATE_ATTEMPTS = 5
 
 # The public API that will be re-exported by openedx_content.api
 # is listed in the __all__ entries below. Internal helper functions that are
@@ -336,7 +342,11 @@ def create_asset_and_version(
                     # Reset 'allow_scripts' to False unless specified, and update permissions iff specified.
                     # Set legacy_flat_path if specified and the asset doesn't have one yet (or raise if it differs).
                     update_asset(
-                        asset, permissions=permissions, allow_scripts=allow_scripts, legacy_flat_path=legacy_flat_path
+                        asset,
+                        permissions=permissions,
+                        allow_scripts=allow_scripts,
+                        legacy_flat_path=legacy_flat_path,
+                        updated_by=created_by,
                     )
                     try:
                         asset_version = create_asset_version(
@@ -412,9 +422,10 @@ def update_asset(
     permissions: AssetPermissions | None = None,
     allow_scripts: bool | None = None,
     legacy_flat_path: str | None = None,
+    updated_by: int | None = None,
 ) -> Asset:
     """
-    Update an asset.
+    Update an asset's settings (its unversioned fields).
 
     Any fields passed as ``None`` will keep their existing value.
 
@@ -425,38 +436,79 @@ def update_asset(
         different value raises ``ValidationError``. Raises
         ``LegacyFlatPathAlreadyExists`` if another asset in the learning package
         already has this value.
+    updated_by: the ID of the user making this change. It's not stored, but is
+        included in the ``ASSET_SETTINGS_CHANGED`` event for auditing purposes,
+        so please specify it whenever the user is known.
+
+    Emits ``ASSET_SETTINGS_CHANGED`` if any of the values actually changed.
     """
     asset = get_asset(asset_id)
-    fields: list[str] = []
-    with atomic():
-        # Do this first, so that if it fails, we haven't modified the caller's ``asset`` instance.
-        if legacy_flat_path is not None:
-            validate_legacy_flat_path(legacy_flat_path)
-            # Check and set in a single query, so a concurrent change can't be overwritten.
-            can_set = Q(legacy_flat_path__isnull=True) | Q(legacy_flat_path=legacy_flat_path)
-            try:
-                with atomic():
-                    updated = Asset.objects.filter(can_set, pk=asset.id).update(legacy_flat_path=legacy_flat_path)
-            except IntegrityError as e:
-                raise LegacyFlatPathAlreadyExists(legacy_flat_path) from e
-            if not updated:
-                existing_value = Asset.objects.get(pk=asset.id).legacy_flat_path
-                raise ValidationError(
-                    f'Cannot change the legacy path of asset "{asset.path}" from "{existing_value}" '
-                    f'to "{legacy_flat_path}".'
-                )
-            asset.legacy_flat_path = legacy_flat_path
-        if permissions is not None:
-            asset.permissions = permissions
-            fields.append("permissions")
-        if allow_scripts is not None:
-            asset.allow_scripts = allow_scripts
-            fields.append("allow_scripts")
-        if fields:
-            # legacy_flat_path is validated above, and its uniqueness is left to the database (to catch races).
-            asset.full_clean(exclude=["legacy_flat_path"])
-            asset.save(update_fields=fields, saved_from=INTERNAL_API)
+
+    changes: dict[str, Any] = {}
+    if permissions is not None:
+        Asset._meta.get_field("permissions").clean(permissions, asset)
+        changes["permissions"] = AssetPermissions(permissions).value  # A plain string, for the event data
+    if allow_scripts is not None:
+        changes["allow_scripts"] = Asset._meta.get_field("allow_scripts").clean(allow_scripts, asset)
+    if legacy_flat_path is not None:
+        validate_legacy_flat_path(legacy_flat_path)
+        changes["legacy_flat_path"] = legacy_flat_path
+    if not changes:
+        return asset
+
+    _save_asset_settings(asset.id, changes, updated_by=updated_by)
+
+    # Only modify the caller's ``asset`` instance once we know that the update succeeded.
+    for field, value in changes.items():
+        setattr(asset, field, value)
     return asset
+
+
+def _save_asset_settings(asset_id: Asset.ID, changes: dict[str, Any], *, updated_by: int | None) -> None:
+    """
+    Save the given (already validated) changes to an Asset's settings, and emit
+    ``ASSET_SETTINGS_CHANGED`` if they made any difference.
+
+    The event needs the exact old values, but the caller's ``Asset`` may be
+    stale, and another transaction may change the settings just after we read
+    them. So we read the current values and then only update the row if it still
+    has those values, or else start over. This avoids locking the row.
+    """
+    for _attempt in range(_MAX_UPDATE_ATTEMPTS):
+        current = Asset.objects.select_related("learning_package").get(pk=asset_id)
+        old = signals.AssetSettingsData(
+            permissions=current.permissions,
+            allow_scripts=current.allow_scripts,
+            legacy_flat_path=current.legacy_flat_path,
+        )
+        new = evolve(old, **changes)
+        if new == old:
+            return
+        if old.legacy_flat_path is not None and new.legacy_flat_path != old.legacy_flat_path:
+            raise ValidationError(
+                f'Cannot change the legacy path of asset "{current.path}" from "{old.legacy_flat_path}" '
+                f'to "{new.legacy_flat_path}".'
+            )
+        try:
+            with atomic():
+                updated = Asset.objects.filter(pk=asset_id, **asdict(old)).update(**changes)
+        except IntegrityError as e:
+            if "legacy_flat_path" in changes:
+                raise LegacyFlatPathAlreadyExists(changes["legacy_flat_path"]) from e
+            raise
+        if updated:
+            # .. event_implemented_name: ASSET_SETTINGS_CHANGED
+            # .. event_type: org.openedx.content.assets.asset_settings_changed.v1
+            signals.ASSET_SETTINGS_CHANGED.send_event(
+                learning_package=signals.LearningPackageEventData(
+                    id=current.learning_package.id, title=current.learning_package.title
+                ),
+                changed_by=signals.UserAttributionEventData(user_id=updated_by),
+                change=signals.AssetSettingsChangeData(asset_id=asset_id, path=current.path, old=old, new=new),
+                send_on_commit=True,
+            )
+            return
+    raise RuntimeError(f"Unable to update asset {asset_id}: its settings keep being changed by something else.")
 
 
 def get_asset(asset_id: Asset | Asset.ID, /) -> Asset:
