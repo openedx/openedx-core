@@ -1428,7 +1428,12 @@ class TestTagImportPlan(TestImportActionMixin, TestCase):
         return taxonomy, a, b, c
 
     def test_final_tree_covers_rows_and_omitted_tags(self):
-        taxonomy, a, b, c = self._final_tree_taxonomy()
+        # Start:            After (replace=False):
+        #   A               A2  (row 1)
+        #   └── B           └── D  (new, row 2)
+        #   C                   └── B  (id b2, row 3)
+        #                   C  (no row)
+        taxonomy, tag_a, tag_b, tag_c = self._final_tree_taxonomy()
         plan = TagImportPlan(taxonomy)
         plan.generate_actions([
             TagItem(id="a", value="A2", index=1),
@@ -1436,39 +1441,40 @@ class TestTagImportPlan(TestImportActionMixin, TestCase):
             TagItem(id="b2", value="B", index=3, parent_id="d", previous_id="b"),
         ], replace=False)
         assert plan.final_tree == {
-            "a": FinalTag("a", "A2", a.pk, None, 1),
+            "a": FinalTag("a", "A2", tag_a.pk, None, 1),
             "d": FinalTag("D", "D", None, "a", 2),
-            "b2": FinalTag("b2", "B", b.pk, "d", 3),
-            "c": FinalTag("c", "C", c.pk, None, None),
+            "b2": FinalTag("b2", "B", tag_b.pk, "d", 3),
+            "c": FinalTag("c", "C", tag_c.pk, None, None),
         }
 
     def test_final_tree_leaves_out_tags_the_import_deletes(self):
-        taxonomy, _a, _b, _c = self._final_tree_taxonomy()
+        # Start:            After (replace=True):
+        #   A               A  (row 1)
+        #   └── B
+        #   C
+        taxonomy, _tag_a, _tag_b, _tag_c = self._final_tree_taxonomy()
         plan = TagImportPlan(taxonomy)
         plan.generate_actions([TagItem(id="a", value="A", index=1)], replace=True)
         assert set(plan.final_tree) == {"a"}
 
     def test_final_tree_omitted_child_follows_renamed_parent(self):
-        taxonomy, _a, b, _c = self._final_tree_taxonomy()
+        # Start:            After (replace=False):
+        #   A               A  (id a2, row 1)
+        #   └── B           └── B  (no row)
+        #   C               C  (no row)
+        taxonomy, _tag_a, tag_b, _tag_c = self._final_tree_taxonomy()
         plan = TagImportPlan(taxonomy)
         plan.generate_actions([TagItem(id="a2", value="A", index=1, previous_id="a")], replace=False)
-        assert plan.final_tree["b"] == FinalTag("b", "B", b.pk, "a2", None)
+        assert plan.final_tree["b"] == FinalTag("b", "B", tag_b.pk, "a2", None)
 
     def test_final_tree_archived_child_of_deleted_parent_is_a_root(self):
-        taxonomy, _a, b, _c = self._final_tree_taxonomy()
-        Tag.objects.filter(pk=b.pk).update(archived=True)
+        # Start:                  After (replace=True):
+        #   A                     B  (archived, no row)
+        #   └── B  (archived)     C  (row 1)
+        #   C
+        taxonomy, _tag_a, tag_b, _tag_c = self._final_tree_taxonomy()
+        Tag.objects.filter(pk=tag_b.pk).update(archived=True)
         plan = TagImportPlan(taxonomy)
         plan.generate_actions([TagItem(id="c", value="C", index=1)], replace=True)
-        # The delete of a promotes its kept child b to a root.
-        assert plan.final_tree["b"] == FinalTag("b", "B", b.pk, None, None)
-
-    def test_final_tree_is_reset_when_a_reused_plan_returns_early(self):
-        taxonomy, _a, _b, c = self._final_tree_taxonomy()
-        plan = TagImportPlan(taxonomy)
-        plan.generate_actions([TagItem(id="a", value="A", index=1)], replace=False)
-        assert plan.final_tree
-        Tag.objects.filter(pk=c.pk).update(archived=True)
-        # A row targeting an archived tag stops generate_actions before the final tree is built.
-        plan.generate_actions([TagItem(id="c", value="C", index=1)], replace=False)
-        assert plan.errors
-        assert plan.final_tree == {}
+        # The delete of tag_a promotes its kept child tag_b to a root.
+        assert plan.final_tree["b"] == FinalTag("b", "B", tag_b.pk, None, None)

@@ -113,8 +113,9 @@ def import_tags(
     plan's own errors. A validator must not modify the plan or the database, and must return its errors
     rather than raise: an exception fails the import. It runs even when the plan already has errors, so it must
     tolerate a `final_tree` with a parent that is not a key of the tree, or with a parent cycle.
-    The `validators` parameter, `ImportValidator`, `TagImportPlan.final_tree` and `FinalTag` are UNSTABLE;
-    `import_tags` itself is stable.
+    The `validators` parameter, `ImportValidator`, `TagImportPlan.final_tree` and `FinalTag` are UNSTABLE: this
+    seam is new and has one consumer, so its shape may change without a deprecation cycle. `import_tags` itself is
+    stable.
     """
     if taxonomy.archived:
         raise ValueError(
@@ -164,7 +165,6 @@ def import_tags(
         task.log_start_planning()
         tag_import_plan = TagImportPlan(taxonomy)
         tag_import_plan.generate_actions(tags, replace)
-        # Before log_plan() so validator errors reach the task log shown to the administrator.
         for validator in validators or ():
             tag_import_plan.errors.extend(validator(tag_import_plan))
 

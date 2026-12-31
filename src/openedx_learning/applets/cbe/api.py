@@ -72,7 +72,7 @@ __all__ = [
     "roll_up_competency_statuses",
     "select_competency_taxonomies",
     "update_competency_criteria_group",
-    "validate_tag_import_dominance",
+    "validate_tag_import_competency_criteria_dominance",
 ]
 
 log = logging.getLogger(__name__)
@@ -576,8 +576,7 @@ def _ancestor_keys_after_import(plan: TagImportPlan, key: str) -> list[str] | No
     ancestors: list[str] = []
     visited = {key}
     parent = plan.final_tree[key].parent_key
-    # A parent missing from the final tree ends the walk: the import reports that parent as unknown, or deletes it
-    # and makes the child a root.
+    # A parent missing from the final tree ends the walk: the import reports that parent as unknown or as deleted.
     while parent is not None and parent in plan.final_tree:
         if parent in visited:
             return None if parent == key else ancestors
@@ -628,39 +627,49 @@ def _tags_with_criteria_in_file_order(
     Tags named in the file come first, in row order, and the other tags follow, ordered by key.
     """
     # A created tag has no pk and a deleted tag is not in the tree, so neither can form a pair.
-    tags_with_criteria = {
+    final_tag_and_course_keys_by_key = {
         key: (tag, course_keys_by_tag_id[tag.pk])
         for key, tag in plan.final_tree.items()
         if tag.pk is not None and tag.pk in course_keys_by_tag_id
     }
-    return {
-        key: tags_with_criteria[key]
-        for key in sorted(
-            tags_with_criteria,
-            key=lambda k: (tags_with_criteria[k][0].row is None, tags_with_criteria[k][0].row or 0, k),
-        )
-    }
+
+    rows_and_keys_of_tags_in_the_file = []
+    keys_of_tags_not_in_the_file = []
+    for key, (final_tag, _course_keys) in final_tag_and_course_keys_by_key.items():
+        if final_tag.row is None:
+            keys_of_tags_not_in_the_file.append(key)
+        else:
+            rows_and_keys_of_tags_in_the_file.append((final_tag.row, key))
+
+    final_tag_and_course_keys_in_file_order = {}
+    for _row, key in sorted(rows_and_keys_of_tags_in_the_file):
+        final_tag_and_course_keys_in_file_order[key] = final_tag_and_course_keys_by_key[key]
+    for key in sorted(keys_of_tags_not_in_the_file):
+        final_tag_and_course_keys_in_file_order[key] = final_tag_and_course_keys_by_key[key]
+    return final_tag_and_course_keys_in_file_order
 
 
 def _conflicts_with_ancestors(
-    plan: TagImportPlan, key: str, tags_with_criteria: dict[str, tuple[FinalTag, set[str]]],
+    plan: TagImportPlan,
+    descendant_key: str,
+    final_tag_and_course_keys_by_key: dict[str, tuple[FinalTag, set[str]]],
 ) -> list[TagImportError]:
     """
-    Return an error for each course run where the tag at ``key`` and one of its ancestors both hold live criteria.
+    Return an error for each course run where ``descendant_key``'s tag and one of its ancestors hold live criteria.
     """
-    descendant, descendant_courses = tags_with_criteria[key]
+    descendant, descendant_course_keys = final_tag_and_course_keys_by_key[descendant_key]
+    ancestor_keys = _ancestor_keys_after_import(plan, descendant_key) or []
     errors: list[TagImportError] = []
-    for ancestor_key in _ancestor_keys_after_import(plan, key) or []:
-        if ancestor_key in tags_with_criteria:
-            ancestor, ancestor_courses = tags_with_criteria[ancestor_key]
-            errors.extend(
-                _criteria_conflict_error(descendant, ancestor, course_key)
-                for course_key in sorted(descendant_courses & ancestor_courses)
-            )
+    for ancestor_key in ancestor_keys:
+        if ancestor_key in final_tag_and_course_keys_by_key:
+            ancestor, ancestor_course_keys = final_tag_and_course_keys_by_key[ancestor_key]
+            course_keys_where_both_hold_criteria = sorted(descendant_course_keys.intersection(ancestor_course_keys))
+            for course_key in course_keys_where_both_hold_criteria:
+                errors.append(_criteria_conflict_error(descendant, ancestor, course_key))
     return errors
 
 
-def validate_tag_import_dominance(plan: TagImportPlan) -> list[TagImportError]:
+def validate_tag_import_competency_criteria_dominance(plan: TagImportPlan) -> list[TagImportError]:
     """
     Return an error for each ancestor and descendant pair that both hold live criteria in the same course run.
 
@@ -670,10 +679,12 @@ def validate_tag_import_dominance(plan: TagImportPlan) -> list[TagImportError]:
 
     UNSTABLE: reads tagging's ``TagImportPlan.final_tree``, whose shape may change.
     """
-    tags_with_criteria = _tags_with_criteria_in_file_order(plan, _course_keys_by_tag_id(plan.taxonomy.pk))
+    final_tag_and_course_keys_by_key = _tags_with_criteria_in_file_order(
+        plan, _course_keys_by_tag_id(plan.taxonomy.pk)
+    )
     errors: list[TagImportError] = []
-    for key in tags_with_criteria:
-        errors.extend(_conflicts_with_ancestors(plan, key, tags_with_criteria))
+    for key in final_tag_and_course_keys_by_key:
+        errors.extend(_conflicts_with_ancestors(plan, key, final_tag_and_course_keys_by_key))
     return errors
 
 
