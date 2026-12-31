@@ -347,10 +347,21 @@ Finally, for rare cases where a learner got credit through an option that
 should never have counted, staff can use Django admin to **withdraw fulfillment
 by hand**. They do so by adding a ``PathwayItemStatusUpdate`` with
 ``is_fulfilled = False``. However, the next sync that finds otherwise will
-overwrite it back to ``is_fulfilled = True``. So, this action only lasts when
-coupled with removing the fulfillment option from the Item, since a removed
-option is only synced for learners who still fulfill the Item through it. To
-handle the opposite case (fulfillment needs to be **granted by hand**), a
+overwrite it back to ``is_fulfilled = True``. So, this action only lasts in
+two cases:
+
+#. When coupled with removing the fulfillment option from the Item, since a
+   removed option is only synced for learners who still fulfill the Item
+   through it.
+#. When the option's plugin can no longer sync to core (it was uninstalled, it
+   is broken, or its data is messed up). The withdrawal lasts until the plugin
+   manages to sync again, which may undo it.
+
+.. warning::
+
+   **TODO (Kyle): review.** Case 2 above was added after this ADR merged.
+
+To handle the opposite case (fulfillment needs to be **granted by hand**), a
 *Waiver* can be used, described below.
 
 Two gaps are left for implementers:
