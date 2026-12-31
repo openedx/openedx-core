@@ -51,7 +51,7 @@ def test_deleting_a_tag_also_deletes_its_competency_criteria_groups(tag: Tag, gr
 
 
 def test_deleting_a_course_run_also_deletes_its_course_scoped_criteria_groups(
-    tag: Tag, course_run: CourseRun
+    tag: Tag, course_run: CourseRun, django_capture_on_commit_callbacks
 ) -> None:
     """
     Deleting a CourseRun cascades to any CompetencyCriteriaGroup scoped to it via `course`, and
@@ -71,7 +71,9 @@ def test_deleting_a_course_run_also_deletes_its_course_scoped_criteria_groups(
     group_pks = [group.pk, *(leaf.pk for leaf in leaves)]
     assert CompetencyCriteriaGroup.objects.filter(pk__in=group_pks).count() == 3
 
-    course_run.delete()
+    # The cleanup of the root runs once the delete commits.
+    with django_capture_on_commit_callbacks(execute=True):
+        course_run.delete()
 
     assert not CompetencyCriteriaGroup.objects.filter(pk__in=group_pks).exists()
     assert not CompetencyCriteriaGroup.objects.filter(pk=root.pk).exists()
