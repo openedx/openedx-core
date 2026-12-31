@@ -33,8 +33,9 @@ class LearningConfig(AppConfig):
 
     def ready(self):
         """
-        Currently used to register publishable models.
-
-        May later be used to register signal handlers as well.
+        Register publishable models and signal handlers.
         """
+        # Importing the module registers its @receiver callbacks.
+        from .applets.cbe import signal_handlers  # pylint: disable=unused-import
+
         self.register_publishable_models()
