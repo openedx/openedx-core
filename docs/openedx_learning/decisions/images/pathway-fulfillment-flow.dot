@@ -1,0 +1,65 @@
+digraph pathway_fulfillment_flow {
+    rankdir=TB;
+    fontname="Helvetica";
+    nodesep=0.25;
+    ranksep=0.4;
+    node [shape=box, style=rounded, fontname="Helvetica", fontsize=11];
+    edge [fontname="Helvetica", fontsize=10];
+
+    // Every arrow runs in the direction that cause and data flow. Read each label as: tail, label, head.
+    // The main chain runs top to bottom down one column. What prompts each step sits beside it.
+    // The triggers are held in a two-by-two block by invisible edges.
+
+    subgraph cluster_triggers {
+        label="any of these prompts a sync";
+        fontsize=10;
+        fontcolor="#4d4d4d";
+        style=dashed;
+        color="#b3b3b3";
+        publish [label="Item version published,\nor Item added to a Pathway", shape=ellipse];
+        event [label="event from the source\n(e.g. course passing status)", shape=ellipse];
+        enroll [label="Pathway enrollment", shape=ellipse];
+        reevaluate [label="staff sync action", shape=ellipse];
+    }
+
+    subgraph cluster_plugin {
+        label="the only place plugin code runs";
+        labelloc=b;
+        fontsize=10;
+        fontcolor="#4d4d4d";
+        style=dashed;
+        color="#b3b3b3";
+        sourcedata [label="source data\n(e.g. grades)", shape=cylinder, style=""];
+        evaluator [label="the sub-type's\nevaluator"];
+    }
+
+    sync [label="sync_item_fulfillments"];
+    updates [label=<<B>PathwayItemStatusUpdate</B><BR/>(append-only)>, shape=cylinder, style=""];
+    rollup [label="roll-up"];
+    rows [label=<<B>PathwayItemStatus</B>>, shape=cylinder, style=""];
+    pages [label="learner pages\n(outline, dashboard)"];
+    pathway [label="Pathway fulfillment\n(a separate ADR)"];
+    waiver [label="staff waiver\nor withdrawal", shape=ellipse];
+    removed [label="an option is removed\nfrom the published Item", shape=ellipse];
+
+    // The main chain.
+    sourcedata -> evaluator [label="is read by", weight=10];
+    evaluator -> sync [label="reports who meets\neach option to", weight=10];
+    sync -> updates [label="appends to", weight=10];
+    updates -> rollup [label="each new one\ntriggers", weight=10];
+    rollup -> rows [label="writes", weight=10];
+    rows -> pages [label="is read by"];
+    rows -> pathway [label="is read by"];
+
+    // Triggers.
+    event -> sync;
+    enroll -> sync;
+    reevaluate -> sync;
+    publish -> sync;
+    publish -> enroll [style=invis];
+    event -> reevaluate [style=invis];
+    removed -> rollup [label="triggers,\nwith no sync", style=dashed];
+
+    // Staff.
+    waiver -> updates [label="appends to"];
+}

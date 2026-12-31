@@ -1,0 +1,32 @@
+digraph pathway_item_status_models {
+    rankdir=LR;
+    fontname="Helvetica";
+    nodesep=0.4;
+    ranksep=0.8;
+    node [shape=box, style="rounded,filled", fillcolor=white, fontname="Helvetica", fontsize=11];
+    edge [fontname="Helvetica", fontsize=10];
+
+    // A solid arrow, A -> B, means A holds a reference to B. A dashed arrow is optional.
+    // A hollow arrowhead means "extends".
+
+    extension [label="extra detail,\ndefined by a plugin", style="rounded,dashed,filled"];
+
+    subgraph cluster_status {
+        label="Learner status"; labeljust=l; fontsize=11; fontcolor="#4d4d4d";
+        style="rounded,filled"; fillcolor="#f2faf2"; color="#8fbf8f";
+        update [label=<<B>PathwayItemStatusUpdate</B><BR/>(append-only)<BR/><BR/>is_fulfilled, is_started<BR/>dates, for display<BR/>cause, and who and why if staff>];
+        status [label=<<B>PathwayItemStatus</B><BR/><BR/>is_fulfilled>];
+    }
+
+    option [label=<<B>FulfillmentOption</B>>];
+    item [label=<<B>PathwayItem</B>>];
+    user [label=<<B>User</B>>];
+
+    extension -> update [label="extends", arrowhead=onormal, style=dashed];
+    update -> status [label="history of"];
+    status -> update [label="effective_update", constraint=false];
+
+    update -> option [label="tracks\n(NULL for waiver)"];
+    status -> item [label="status for"];
+    status -> user [label="learner"];
+}

@@ -25,7 +25,7 @@ Decisions
 2. A Pathway Item has its own identity and lifecycle. An Item may be fulfilled by one thing today (e.g. passing a
    course) and by something else tomorrow (e.g. a competency attainment, or an admin override) without changing its
    identity - and therefore without changing the Pathway that contains it. How fulfillment is modeled is a separate
-   decision (:ref:`openedx-learning-adr-0006`).
+   decision (:ref:`openedx-learning-adr-0009`).
 
 3. Pathway to Item relationships do not break new ground structurally. We already have precedent for modeling
    parent-child relations in ``openedx_content`` containers; Pathway/PathwayItem will not use Container directly,
@@ -35,13 +35,14 @@ Decisions
    fulfillment rules; the Pathway's completion is computed from Item completion.
 
 5. In the MVP, Pathway completion is not configurable: a Pathway is complete when *all* of its Items are complete.
-   Because every Item is fulfilled by passing a course (:ref:`openedx-learning-adr-0006`), this means the learner has
-   passed every course in the Pathway, with grade and passed/failed state read directly from each course. Configurable
+   Because every Item is fulfilled by passing a course, this means the learner has passed every course in the
+   Pathway. How fulfillment is evaluated and stored is described in :ref:`openedx-learning-adr-0009`. Configurable
    criteria (e.g. "complete 4 of these 5 Items") are expected in later iterations, and the intent is for them to be
    expressed in terms of Item completion rather than the Pathway-specific definition of what fulfills each Item.
 
 6. The Item completion contract is deliberately minimal for now - complete or not. It can be extended later to carry
    grades or other metadata, if more complex Pathway-level criteria or learner-facing displays need it.
+   :ref:`openedx-learning-adr-0009` extends it with dates, from which learner-facing statuses are derived.
 
 .. Run `dot -Tsvg images/pathway-and-items.dot > images/pathway-and-items.svg` to regenerate the diagram after making
    changes to `images/pathway-and-items.dot`.
@@ -60,3 +61,12 @@ Consequences
 - Interventions like admin overrides act on Item completion and are automatically respected by Pathway completion.
 - Extending the Item completion contract beyond a yes/no is an additive change, so nothing here has to be revisited
   to do it.
+
+Changelog
+---------
+
+2026-12-08:
+
+* Decisions 2 and 5 now point to :ref:`openedx-learning-adr-0009`, which supersedes
+  :ref:`openedx-learning-adr-0006`. Decision 5 no longer says that passed state is read directly from each course.
+* Decision 6 notes that :ref:`openedx-learning-adr-0009` extends the Item completion contract.

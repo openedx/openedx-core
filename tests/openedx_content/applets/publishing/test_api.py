@@ -2156,7 +2156,7 @@ class GetDescendantComponentEntityIdsTestCase(PublishingHistoryMixin, TestCase):
             container_cls=TestContainer,
         )
         containers_api.create_container_version(
-            container.pk,
+            container.id,
             1,
             title=key,
             entities=children,
