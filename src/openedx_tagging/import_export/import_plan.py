@@ -43,6 +43,20 @@ class ExistingTag(NamedTuple):
     parent_pk: int | None
 
 
+class FinalTag(NamedTuple):
+    """
+    A tag of the final tree, as it will be once the import is applied.
+
+    UNSTABLE: this seam is new and has one consumer, so its shape may change without a deprecation cycle.
+    """
+
+    external_id: str
+    value: str
+    pk: int | None  # None for a tag the import creates
+    parent_key: str | None  # casefolded final id of the parent, None for a root
+    row: int | None  # 1-based file row, None for a tag the file does not mention
+
+
 # Stands in for the pk of a tag the import creates. Never equal to a real pk or to None.
 NEW_TAG = -1
 
@@ -87,6 +101,10 @@ class TagImportPlan:
       (``_order_rows_parent_first``), so the per-action parent validation and the
       execution both find the parent.
 
+    ``final_tree`` exposes the final tree to import validators. It is keyed by casefolded final id, and tags the
+    import deletes are absent from it. UNSTABLE: this seam is new and has one consumer, so its shape may change
+    without a deprecation cycle.
+
     "Row N" in an error is the N-th data row of the file, counting from 1: in a CSV file
     that is spreadsheet line N + 1, because the header is line 1.
     """
@@ -96,6 +114,7 @@ class TagImportPlan:
     indexed_actions: dict
     actions_dict: dict
     taxonomy: Taxonomy
+    final_tree: dict[str, FinalTag]
 
     # A row adds up to four query parameters, so a chunk stays under the 999 that
     # Django's SQLite backend assumes.
@@ -104,6 +123,7 @@ class TagImportPlan:
     def __init__(self, taxonomy: Taxonomy):
         self.actions = []
         self.errors = []
+        self.final_tree = {}
         self.taxonomy = taxonomy
         self.actions_dict = {}
         self._init_indexed_actions()
@@ -409,12 +429,47 @@ class TagImportPlan:
             # replace=True. A renamed tag is not among
             # them: the loop above added it under its final id. These tags are kept
             # because they still count toward the depth and toward cycles. Each stays
-            # under the same parent tag, recorded by that parent's final id.
+            # under the same parent tag, recorded by that parent's final id, unless the
+            # import deletes that parent: then _build_delete_actions promotes it to a root.
             pk_of[key] = info.pk
             parent_of[key] = None
-            if info.parent_pk is not None:
+            if info.parent_pk is not None and key_of_pk[info.parent_pk] not in deleted:
                 parent_of[key] = vacated_pks.get(info.parent_pk, key_of_pk[info.parent_pk]).casefold()
         return parent_of, pk_of, row_of
+
+    @staticmethod
+    def _build_final_tree(
+        tags: list[TagItem],
+        existing_tags_by_casefolded_id: dict[str, ExistingTag],
+        parent_key_by_casefolded_final_id: dict[str, str | None],
+        pk_by_casefolded_final_id: dict[str, int],
+        row_position_by_casefolded_final_id: dict[str, int],
+    ) -> dict[str, FinalTag]:
+        """
+        Combine the dicts from ``_end_state`` into one FinalTag per final id.
+        """
+        final_tree: dict[str, FinalTag] = {}
+        for casefolded_final_id, pk_or_new_tag_placeholder in pk_by_casefolded_final_id.items():
+            tag_has_a_file_row = casefolded_final_id in row_position_by_casefolded_final_id
+            if tag_has_a_file_row:
+                tag_from_file_row = tags[row_position_by_casefolded_final_id[casefolded_final_id]]
+                external_id = tag_from_file_row.id
+                value = tag_from_file_row.value
+                one_based_file_row = row_position_by_casefolded_final_id[casefolded_final_id] + 1
+            else:
+                # A stored tag that the file does not mention and the import keeps:
+                # an archived subtree in replace mode, or any omitted tag otherwise.
+                external_id = existing_tags_by_casefolded_id[casefolded_final_id].external_id
+                value = existing_tags_by_casefolded_id[casefolded_final_id].value
+                one_based_file_row = None
+            final_tree[casefolded_final_id] = FinalTag(
+                external_id,
+                value,
+                None if pk_or_new_tag_placeholder == NEW_TAG else pk_or_new_tag_placeholder,
+                parent_key_by_casefolded_final_id[casefolded_final_id],
+                one_based_file_row,
+            )
+        return final_tree
 
     def _validate_hierarchy(
         self,
@@ -642,6 +697,7 @@ class TagImportPlan:
         # Reject a cycle, an overflow of the final tree, or a parent the import deletes,
         # then detach every moved tag.
         parent_of, pk_of, row_of = self._end_state(tags, existing)
+        self.final_tree = self._build_final_tree(tags, existing, parent_of, pk_of, row_of)
         self._validate_hierarchy(tags, existing, parent_of, row_of)
         self._validate_no_parent_is_deleted(tags, parent_of, existing)
         self._build_detach_actions(existing, parent_of, pk_of)
